@@ -119,6 +119,18 @@ python web_hook/install_hook.py <stock-web-root>
 - Route hashes: `#baseband_setting`, `#band_lock`, `#cell_lock`, `#cmd_debug`, `#nic_config`. Band lock uses the new `#band_lock` hash so the stock `#network_info` page and its links remain fully functional.
 - `hook.js` overrides `$.i18n.prop` to supply 143 added/changed translations (Chinese and English, including our five pages plus the `copyright` / SIM-selection label overrides) across language switches, and keeps the JSON parse fallback (`errorType:"Unknown"`) used by `com.js`.
 - Stock `index.html` gets only the single hook script tag; `js/main.js`, `js/ext/menu*.js`, `js/com.js`, `subpg/*.html` and `i18n/*.properties` are not modified.
+- **Multi-SDK support**: `hook.js` checks whether the stock route table contains `#band_selection` (F231 SDK, e.g. `cr_version=F231ZC_*`); if so, the z39ext tool pages hide the FOTA/USSD/DDNS sidebar entries and add the 「频段选择」 (`#band_selection`) entry to match the stock F231 sidebar. The MZ805 SDK keeps FOTA/USSD/DDNS. `z39webd` accepts a 14-character alphanumeric SN (`AT+BOARDNUM?`, e.g. `XF251402003292` on F231), and the page SN validation is relaxed to `[0-9A-Za-z]{14}`.
+
+
+## Windows installer (installer/)
+
+`installer/` contains `Z39WebInstaller.exe`, a Windows 7+ (.NET Framework 3.5, CLR v2) WinForms tool that installs `web_hook/` and `z39webd` through a bundled `adb.exe` (not tracked in git) on devices with a writable jffs2 rootfs:
+
+- **Detect device**: `adb devices` → `cr_version`, `/proc/mounts` rootfs type, `/etc_ro/web` presence and the `#band_selection` menu entry for SDK detection.
+- **Install**: `mount -o remount,rw /` → back up `/etc_ro/web/index.html` and `/etc/rc` to `/mnt/userdata/z39_bak/` → push `/usr/bin/z39webd` (755) plus `js/z39ext/*` and `subpg/z39ext/*` → inject the hook tag into `index.html` → append the z39webd startup block to `/etc/rc` and `chmod 755 /etc/rc` (adb push resets the exec bit) → start z39webd → verify port 39 `/auth/status` via `adb forward` → restore `mount -o remount,ro /`.
+- **Uninstall / restore**: remove pushed files and restore `index.html` and `/etc/rc` from the backup.
+
+Build: run `./build.sh` for `device/z39webd`, then `cd installer && ./build.sh` (.NET SDK, `TargetFramework=net35`). `adb.exe`, `AdbWinApi.dll` and `AdbWinUsbApi.dll` are not committed; place them under `dist/adb/` when packaging (see `installer/README.md`). Only jffs2 rootfs devices with `remount,rw` are supported for now; squashfs devices are rejected with a message.
 
 ## Authentication
 

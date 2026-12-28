@@ -681,7 +681,7 @@ void handle_client(int cfd, const char *client_ip) {
         if (query) get_param(query, pkey, val, sizeof(val));
         if (!val[0]) get_param(body, pkey, val, sizeof(val));
         if (is_sn) {
-            if (!all_digits_len(val, 14)) { send_err(cfd, "invalid_sn"); sys_close(cfd); return; }
+            if (!all_alnum_len(val, 14)) { send_err(cfd, "invalid_sn"); sys_close(cfd); return; }
             if (write_sn(val) == 0) {
                 logmsg("[z39webd] set_sn ok\n");
                 send_json(cfd, 200, "{\"result\":\"success\"}");

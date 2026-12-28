@@ -156,10 +156,19 @@ int get_param(const char *src, const char *key, char *out, int outsz) {
     }
     return -1;
 }
+int is_alnum(char c) {
+    return is_digit(c) || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
 int all_digits_len(const char *s, int n) {
     int i;
     if ((int)slen(s) != n) return 0;
     for (i = 0; i < n; i++) if (!is_digit(s[i])) return 0;
+    return 1;
+}
+int all_alnum_len(const char *s, int n) {
+    int i;
+    if ((int)slen(s) != n) return 0;
+    for (i = 0; i < n; i++) if (!is_alnum(s[i])) return 0;
     return 1;
 }
 int write_sysfs_str(const char *path, const char *val) {

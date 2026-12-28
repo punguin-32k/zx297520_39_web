@@ -63,7 +63,7 @@ int read_sn(char *out, int outsz) {
     p = buf + i + 10;
     while (*p == ' ' || *p == '\t') p++;
     i = 0;
-    while (is_digit(*p) && i < outsz - 1) { out[i++] = *p++; }
+    while (is_alnum(*p) && i < outsz - 1) { out[i++] = *p++; }
     out[i] = 0;
     return i > 0 ? 0 : -1;
 }

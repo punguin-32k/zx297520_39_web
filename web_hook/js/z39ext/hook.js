@@ -16,6 +16,7 @@
     { hash: "#nic_config", path: "z39ext/nic_config", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false }
   ];
 
+  Z.hasBandSelection = false;
   Z.menuItems = [
     { href: "#baseband_setting", key: "baseband_setting" },
     { href: "#band_lock", key: "band_lock" },
@@ -46,7 +47,7 @@
   "baseband_saving": "正在保存...",
   "baseband_saved": "保存成功，请重启设备生效",
   "baseband_unchanged": "内容未修改",
-  "baseband_sn_invalid": "SN必须为14位数字",
+  "baseband_sn_invalid": "SN必须为14位字母或数字",
   "baseband_imei_invalid": "IMEI必须为15位数字",
   "baseband_not_login": "登录状态失效，请重新登录",
   "baseband_fail": "操作失败",
@@ -191,7 +192,7 @@
   "baseband_saving": "Saving...",
   "baseband_saved": "Saved. Please reboot the device.",
   "baseband_unchanged": "No change",
-  "baseband_sn_invalid": "SN must be 14 digits",
+  "baseband_sn_invalid": "SN must be 14 letters or digits",
   "baseband_imei_invalid": "IMEI must be 15 digits",
   "baseband_not_login": "Session expired, please login again",
   "baseband_fail": "Operation failed",
@@ -372,8 +373,15 @@
   };
 
   /* Register our routes into the stock route table (ext/menu or ext/menu_pppoe). */
+  function noteMenuSdk(arr) {
+    if (!arr || typeof arr.length !== "number") { return; }
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].hash === "#band_selection") { Z.hasBandSelection = true; return; }
+    }
+  }
   function addRoutes(arr) {
     if (!arr || typeof arr.length !== "number") { return; }
+    noteMenuSdk(arr);
     for (var i = 0; i < Z.routes.length; i++) {
       var r = Z.routes[i], exists = false;
       for (var j = 0; j < arr.length; j++) {
@@ -419,9 +427,45 @@
     if (patchTries > 600) { clearInterval(patchTimer); }
   }, 50);
 
+  function i18nText(key, fallback) {
+    try {
+      if (window.jQuery && jQuery.i18n && jQuery.i18n.prop) {
+        var t = jQuery.i18n.prop(key);
+        if (t && t !== key) { return t; }
+      }
+    } catch (e) {}
+    return fallback;
+  }
+  /* Adapt the z39ext tool pages' sidebar to the running SDK:
+     F231-style SDKs list 网络频段选择 (#band_selection) where MZ805-style ones list FOTA/USSD/DDNS. */
+  function adaptSidebar(ul) {
+    if (ul.getAttribute("data-z39ext-sdk") === "1") { return; }
+    var drops = ul.querySelectorAll('a[href="#usat"], a[href="#fota"], a[href="#dynamic_dns"]');
+    for (var i = 0; i < drops.length; i++) {
+      var li = drops[i].parentNode;
+      if (li && li.parentNode === ul) { ul.removeChild(li); }
+    }
+    if (!ul.querySelector('a[href="#band_selection"]')) {
+      var a = document.createElement("a");
+      a.setAttribute("href", "#band_selection");
+      a.setAttribute("data-trans", "network_band_selection");
+      a.textContent = i18nText("network_band_selection", "网络频段选择");
+      var nli = document.createElement("li");
+      nli.appendChild(a);
+      var more = ul.querySelector('a[href="#more"]');
+      var moreLi = (more && more.parentNode && more.parentNode.parentNode === ul) ? more.parentNode : null;
+      if (moreLi) { ul.insertBefore(nli, moreLi); } else { ul.appendChild(nli); }
+    }
+    ul.setAttribute("data-z39ext-sdk", "1");
+  }
+
   /* Inject the five menu entries into the stock advanced-settings sidebar. */
   Z.injectMenu = function () {
     if (!document.querySelectorAll) { return; }
+    if (Z.hasBandSelection) {
+      var zuls = document.querySelectorAll('#innerContainer[data-z39ext="1"] .nav_right ul');
+      for (var zi = 0; zi < zuls.length; zi++) { adaptSidebar(zuls[zi]); }
+    }
     var uls = document.querySelectorAll(".nav_right ul");
     for (var i = 0; i < uls.length; i++) {
       var ul = uls[i];

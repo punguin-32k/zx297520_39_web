@@ -1,0 +1,55 @@
+# Z39WebInstaller（Windows 7+ / .NET Framework 3.5）
+
+通过 ADB 快速把 z39ext Web 扩展（`web_hook/`）+ 39 端口后端 `z39webd` 安装到 ZX297520 设备上的 Windows 小工具。
+程序为 .NET Framework 3.5（CLR v2）WinForms，Windows 7 自带运行时即可直接打开。
+
+## 发布目录结构
+
+```
+Z39WebInstaller.exe         # 程序本体（installer/dist 生成，不入库）
+Z39WebInstaller.exe.config
+payload/
+  z39webd                   # device/z39webd 交叉编译产物
+  js/z39ext/*.js            # web_hook/js/z39ext/*
+  subpg/z39ext/*.html       # web_hook/subpg/z39ext/*
+adb/                        # 自备 Android platform-tools（不入库）
+  adb.exe
+  AdbWinApi.dll
+  AdbWinUsbApi.dll
+```
+
+`adb.exe` 与 `AdbWin*.dll` 不提交到 git，发布时从本机 platform-tools 拷入 `dist/adb/`（或运行时使用 PATH 中的 `adb`）。
+
+## 构建
+
+```sh
+cd .. && ./build.sh            # 先编译 device/z39webd
+cd installer && ./build.sh     # 编译安装器 + 组装 dist/（可用 ADB_SRC=... 指定 platform-tools 目录）
+```
+
+需要 .NET SDK（`dotnet build`，`TargetFramework=net35`，通过 `Microsoft.NETFramework.ReferenceAssemblies.net35` 引用程序集）。
+
+## 使用
+
+1. 设备用 USB 连接电脑并确认 `adb devices` 可见（`adb` 驱动已装）。
+2. 运行 `Z39WebInstaller.exe` → 「检测设备」：显示序列号、`cr_version`、rootfs 类型与 SDK 识别结果。
+3. 「安装 Web 扩展」：
+   - `mount -o remount,rw /` 把可写的 jffs2 rootfs 临时改为可写（仅支持 jffs2 设备；squashfs 设备会提示不支持）。
+   - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rc.stock`，只在首次备份）。
+   - 推送 `z39webd` → `/usr/bin/z39webd`（chmod 755）。
+   - 推送 `js/z39ext/*`、`subpg/z39ext/*` → `/etc_ro/web/` 对应目录。
+   - `index.html` 在 `</body>` 前注入 `<script src="js/z39ext/hook.js"></script>`（已存在则跳过）。
+   - `/etc/rc` 末尾追加 z39webd 开机自启段（已存在则跳过），并 **chmod 755 `/etc/rc`**（adb push 会覆盖执行位，必须补回）。
+   - 启动 `/usr/bin/z39webd`，通过 `adb forward` 请求 `/auth/status` 校验版本，然后恢复 `mount -o remount,ro /`。
+4. 「卸载 / 恢复」：杀掉 z39webd，删除推送的文件，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/etc/rc`（chmod 755）。
+
+## 适配的 SDK 差异（web_hook）
+
+- **MZ805 SDK**（如 qrzl 固件）：侧栏 = 省电/路由/防火墙/5 个扩展页/FOTA/USSD/DDNS/其他。
+- **F231 SDK**（band_selection 版，SZXF 固件）：侧栏 = 省电/路由/防火墙/5 个扩展页/频段选择/其他。
+  `hook.js` 检测原版路由表是否含 `#band_selection`，在 z39ext 工具页上自动去掉 USSD/FOTA/DDNS 项并插入「频段选择」项。
+- 设备 SN（`AT+BOARDNUM?`）在 F231 上为 14 位字母数字（如 `XF251402003292`），z39webd 与页面的 SN 校验已从纯数字放宽为 `[0-9A-Za-z]{14}`。
+
+## 已知限制
+
+- 仅支持 rootfs 可 `remount,rw` 的 jffs2 设备；squashfs 设备（如 MZ805_V5-XUNYOU）需走镜像重打包/其它路径。

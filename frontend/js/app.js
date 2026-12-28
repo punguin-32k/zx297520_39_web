@@ -97,7 +97,7 @@
   function errText(r) {
     var map = {
       not_login: "未登录", invalid_password: "密码错误", missing_password: "请输入密码",
-      invalid_sn: "SN 必须为 14 位数字", invalid_imei: "IMEI 必须为 15 位数字",
+      invalid_sn: "SN 必须为 14 位字母或数字", invalid_imei: "IMEI 必须为 15 位数字",
       invalid_wifi_mac: "Wi-Fi MAC 格式错误", invalid_lan_mac: "LAN MAC 格式错误",
       invalid_band_list: "频段列表无效", invalid_cell_lock: "频段或 PCI 参数无效",
       invalid_at_cmd: "AT 命令格式错误", invalid_cmd: "命令为空", cmd_too_long: "命令过长",
@@ -458,7 +458,7 @@
   }
   function basebandErrText(r) {
     var code = r && r.error ? String(r.error) : "";
-    if (code === "invalid_sn") { return "SN必须为14位数字"; }
+    if (code === "invalid_sn") { return "SN必须为14位字母或数字"; }
     if (code === "invalid_imei") { return "IMEI必须为15位数字"; }
     if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") { return "MAC地址必须为12位十六进制"; }
     if (code === "not_login") { return "登录状态失效，请重新登录"; }
@@ -487,7 +487,7 @@
     var orig = state.baseband || { sn: "", imei: "", wifi_mac: "", lan_mac: "" };
     var steps = [];
     if (sn !== orig.sn) {
-      if (!/^\d{14}$/.test(sn)) { bbMsg("SN必须为14位数字", false); return; }
+      if (!/^[0-9A-Za-z]{14}$/.test(sn)) { bbMsg("SN必须为14位字母或数字", false); return; }
       steps.push({ kind: "sn", path: "/baseband/set_sn", payload: { sn: sn }, value: sn });
     }
     if (imei !== orig.imei) {

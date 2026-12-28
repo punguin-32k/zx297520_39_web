@@ -117,6 +117,18 @@ python web_hook/install_hook.py <原版 web 根目录>
 - 路由 hash：`#baseband_setting`、`#band_lock`、`#cell_lock`、`#cmd_debug`、`#nic_config`。频段锁定使用新 hash `#band_lock`，原版 `#network_info`（网络信息）页面及其链接保持原样可用。
 - `hook.js` 通过覆盖 `$.i18n.prop` 注入 143 条新增/改值翻译（中英文，含我们 5 个页面的文案与原 `copyright` / 卡选择文案覆盖），切换语言后依然生效；并保留原版 `com.js` JSON 解析异常时返回 `errorType:"Unknown"` 的兼容行为。
 - 未修改原版 `index.html`、`js/main.js`、`js/ext/menu*.js`、`js/com.js`、`subpg/*.html`、`i18n/*.properties` 等任何基础内容（仅 `index.html` 增加一行外挂脚本标签）。
+- **多 SDK 适配**：`hook.js` 检测原版路由表是否含 `#band_selection`（F231 SDK，如 `cr_version=F231ZC_*`）：是则 z39ext 工具页侧栏自动隐藏 FOTA/USSD/DDNS 项并插入「频段选择」（`#band_selection`）项，与 F231 原版高级设置侧栏一致；MZ805 SDK 保持 FOTA/USSD/DDNS 项。`z39webd` 读取模组 SN（`AT+BOARDNUM?`）接受 14 位字母数字（F231 的 SN 形如 `XF251402003292`），页面 SN 校验同步放宽为 `[0-9A-Za-z]{14}`。
+
+
+## Windows 安装器（installer/）
+
+`installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，通过自带的 `adb.exe`（不入库）把 `web_hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
+
+- 「检测设备」：`adb devices` → 读 `cr_version`、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK；
+- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/etc/rc` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/etc/rc` 追加 z39webd 自启段并 `chmod 755 /etc/rc`（adb push 会覆盖执行位）→ 启动 z39webd → 通过 `adb forward` 请求 39 端口 `/auth/status` 校验 → 恢复 `remount,ro`；
+- 「卸载 / 恢复」：删除推送文件并用备份还原 `index.html`、`/etc/rc`。
+
+构建：先 `./build.sh` 编译 `device/z39webd`，再 `cd installer && ./build.sh`（.NET SDK，`TargetFramework=net35`）；`adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 不提交仓库，发布时放到 `dist/adb/`（详见 `installer/README.md`）。当前版本仅支持 jffs2 且可 `remount,rw` 的设备，squashfs 设备会提示不支持。
 
 ## 鉴权
 

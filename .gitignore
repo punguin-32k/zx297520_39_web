@@ -12,3 +12,8 @@ server.py
 selftest.py
 nv_state.json
 device/goahead/
+
+# Windows installer build outputs (adb.exe is not redistributed in this repo)
+installer/dist/
+installer/obj/
+installer/bin/

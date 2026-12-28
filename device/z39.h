@@ -117,6 +117,8 @@ int digits_only(const char *s, int minlen, int maxlen);
 int hex_val(char c);
 int get_param(const char *src, const char *key, char *out, int outsz);
 int all_digits_len(const char *s, int n);
+int is_alnum(char c);
+int all_alnum_len(const char *s, int n);
 int write_sysfs_str(const char *path, const char *val);
 int strncasecmp_ascii(const char *a, const char *b, int n);
 
