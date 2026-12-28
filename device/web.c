@@ -1,8 +1,9 @@
 #include "z39.h"
 
 /* static web file server on the z39webd listening port.
- * Root defaults to /etc_ro/web (stock web root); -s/--s <dir> overrides it. */
-static char g_web_root[192] = "/etc_ro/web";
+ * Root defaults to /etc_ro/z39_web (standalone frontend); -s/--s <dir> overrides it.
+ * When the directory does not exist the port serves API/not_found only. */
+static char g_web_root[192] = "/etc_ro/z39_web";
 
 void web_set_root(const char *dir) {
     if (!dir || !*dir) return;

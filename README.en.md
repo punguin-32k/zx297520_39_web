@@ -40,7 +40,7 @@ NIC mode / port function / NIC type switching.
 | `device/nic.c` | USB mode / functions / NIC type switching and NV persistence |
 | `device/http.c` | Minimal HTTP responses, binary responses and CORS headers |
 | `device/loginpage.c` | Login-page/theme config storage (`/etc_rw/z39web_login.conf`), avatar and login-page background save/read (`/etc_rw/z39web_avatar`, `/etc_rw/z39web_bg`) |
-| `device/web.c` | Static web file server on the listening port (default root `/etc_ro/web`, overridable via `-s/--s`) |
+| `device/web.c` | Static web file server on the listening port (default root `/etc_ro/z39_web`, overridable via `-s/--s`) |
 | `device/routes.c` | Request parsing, routing and endpoint handlers |
 | `device/main.c` | Listening socket, main loop and `_start` entry |
 | `device/syscall.S` | `syscall6` (ARM AAPCS 7-argument syscall bridge) |
@@ -83,7 +83,7 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
 | `-h`, `--help` | Show help, version and project URL, then exit |
 | `-V`, `--version` | Show version and project URL, then exit (`-v` also accepted) |
 | `-p`, `--port <port>` | TCP listen port, default `39` (`1-65535`) |
-| `-s`, `--s <dir>` | Run web files separately: serve static web files from `<dir>` on the listening port (default `/etc_ro/web`; alias `--serve`) |
+| `-s`, `--s <dir>` | Run web files separately: serve static web files from `<dir>` on the listening port (default `/etc_ro/z39_web`, the standalone frontend directory; when it does not exist non-API requests return `not_found`; alias `--serve`) |
 | `-i`, `--ignore-lock` | Ignore the single-instance lock (allow multiple instances; alias `--no-lock`) |
 | `-f`, `--lock-file <path>` | Lock file path, default `/tmp/z39webd.lock` |
 
@@ -101,7 +101,7 @@ adb push device/z39webd /tmp/z39webd
 adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /tmp/z39_web >/tmp/z39webd.log 2>&1 < /dev/null &"'
 ```
 
-- Listens on `0.0.0.0:39`; without `-s` the static root falls back to `/etc_ro/web`.
+- Listens on `0.0.0.0:39`; without `-s` the static root defaults to `/etc_ro/z39_web` (standalone frontend directory). When that directory does not exist (e.g. web_hook-only installs) non-API requests return `{"result":"failure","error":"not_found"}` instead of falling back to the stock `/etc_ro/web`.
 - Open `http://<device-ip>:39/`; login is required first (device admin password, default `admin`, sharing the goahead NV login state). The login page shows the hint “在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”.
 - Login-page settings (welcome names, login hint, theme color, full-panel stripes toggle, avatar, login-page background) can be edited with live preview in **登录页管理** after login and persist in `/etc_rw/z39web_login.conf` (`/etc_rw` -> `/mnt/userdata/etc_rw`), `/etc_rw/z39web_avatar` and `/etc_rw/z39web_bg`; the avatar (max side 512) and background (max side 1280) are scaled on a browser canvas and re-encoded as JPEG before upload (targets 180 KB / 300 KB, server limits 200 KB / 320 KB).
 - Logs go to stdout (redirected to `/tmp/z39webd.log` above); run `killall z39webd` before restarting; `/tmp` is wiped on reboot.
@@ -127,7 +127,7 @@ python web_hook/install_hook.py <stock-web-root>
 `installer/` contains `Z39WebInstaller.exe`, a Windows 7+ (.NET Framework 3.5, CLR v2) WinForms tool that installs `web_hook/` and `z39webd` through a bundled `adb.exe` (not tracked in git) on devices with a writable jffs2 rootfs:
 
 - **Detect device**: `adb devices` → `cr_version`, `/proc/mounts` rootfs type, `/etc_ro/web` presence and the `#band_selection` menu entry for SDK detection.
-- **Install**: `mount -o remount,rw /` → back up `/etc_ro/web/index.html` and `/sbin/rm_dev.sh` to `/mnt/userdata/z39_bak/` → push `/usr/bin/z39webd` (755) plus `js/z39ext/*` and `subpg/z39ext/*` → inject the hook tag into `index.html` → append the z39webd startup block to `/sbin/rm_dev.sh` (the stock `/etc/rc` runs `sh /sbin/rm_dev.sh`; editing that file instead of `/etc/rc` is safer — a broken hook only skips z39webd startup and never blocks boot) and `chmod 755 /sbin/rm_dev.sh` (adb push resets the exec bit) → start z39webd → verify port 39 `/auth/status` via `adb forward` → restore `mount -o remount,ro /`.
+- **Install**: `mount -o remount,rw /` → back up `/etc_ro/web/index.html` and `/sbin/rm_dev.sh` to `/mnt/userdata/z39_bak/` → push `/usr/bin/z39webd` (755) plus `js/z39ext/*` and `subpg/z39ext/*` → inject the hook tag into `index.html` → append the z39webd startup block to `/sbin/rm_dev.sh` (the stock `/etc/rc` runs `sh /sbin/rm_dev.sh`; editing that file instead of `/etc/rc` is safer — a broken hook only skips z39webd startup and never blocks boot) and `chmod 755 /sbin/rm_dev.sh` (adb push resets the exec bit) → start z39webd with `-s /etc_ro/z39_web` (no standalone frontend directory in web_hook mode, so requesting `/` on port 39 returns `not_found` instead of the stock web) → verify port 39 `/auth/status` via `adb forward` → restore `mount -o remount,ro /`.
 - **Uninstall / restore**: remove pushed files and restore `index.html` and `/sbin/rm_dev.sh` from the backup.
 - **CLI mode**: `Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall` (writes `installer.log` next to the exe, `RESULT=OK/FAIL`, exit code 0/1).
 
@@ -179,7 +179,7 @@ All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
 | `POST /loginpage/bg/delete` | Login required | Deletes the custom login-page background (falls back to the default gradient) |
 | `GET /loginpage/bg` | — | No login required; returns the uploaded login-page background (`image/png` or `image/jpeg`, `Cache-Control: no-store`); `not_found` when none is uploaded |
 
-Static files: `GET`/`HEAD` requests that do not match an API route are served from the static root (default `/etc_ro/web`, overridden by `-s/--s <dir>`); `/` maps to `index.html`, and paths containing `..` or backslashes are rejected.
+Static files: `GET`/`HEAD` requests that do not match an API route are served from the static root (default `/etc_ro/z39_web`, overridden by `-s/--s <dir>`); `/` maps to `index.html`, missing files/directories return `not_found`, and paths containing `..` or backslashes are rejected.
 
 ### Behaviour notes
 

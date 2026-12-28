@@ -50,7 +50,7 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
    - 推送 `js/z39ext/*`、`subpg/z39ext/*` → `/etc_ro/web/` 对应目录。
    - `index.html` 在 `</body>` 前注入 `<script src="js/z39ext/hook.js"></script>`（已存在则跳过）。
    - `/sbin/rm_dev.sh` 末尾追加 z39webd 开机自启段（已存在则跳过）并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）。原版 `/etc/rc` 中有 `sh /sbin/rm_dev.sh` 调用，改它不动 `/etc/rc`，即使脚本出问题也只会导致 z39webd 不自启，不会影响系统启动；若检测到旧版安装器写进 `/etc/rc` 的 z39webd 段会自动从 `rc.stock` 还原。
-   - 启动 `/usr/bin/z39webd`，通过 `adb forward` 请求 `/auth/status` 校验版本，然后恢复 `mount -o remount,ro /`。
+   - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（web_hook 模式不部署独立前端目录，直接访问 39 端口根路径返回 `not_found`，不再展示原版 Web；旧版安装器写的不带 `-s` 的启动行会自动升级），通过 `adb forward` 请求 `/auth/status` 校验版本，然后恢复 `mount -o remount,ro /`。
 4. 「卸载 / 恢复」：杀掉 z39webd，删除推送的文件，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。
 
 ## 适配的 SDK 差异（web_hook）

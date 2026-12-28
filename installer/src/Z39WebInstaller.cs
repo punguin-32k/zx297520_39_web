@@ -302,7 +302,7 @@ namespace Z39Web
                     string rm = Encoding.GetEncoding(28591).GetString(rb);
                     string block = "\n# z39webd: 39-port API helper for the z39ext web hook\n" +
                         "if [ -x /usr/bin/z39webd ]; then\n" +
-                        "    (sh -c 'trap \"\" HUP; /usr/bin/z39webd >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
+                        "    (sh -c 'trap \"\" HUP; /usr/bin/z39webd -s /etc_ro/z39_web >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
                         "fi\n";
                     rm = rm + block;
                     File.WriteAllBytes(localRm, Encoding.GetEncoding(28591).GetBytes(rm));
@@ -311,7 +311,23 @@ namespace Z39Web
                 }
                 else
                 {
-                    Say("/sbin/rm_dev.sh 已包含 z39webd，跳过");
+                    // upgrade older startup line that lacked the explicit -s web root
+                    string localRm = Path.Combine(tmp, "rm_dev.sh");
+                    bool upgraded = false;
+                    if (Pull(S, "/sbin/rm_dev.sh", localRm, out o))
+                    {
+                        byte[] rb2 = File.ReadAllBytes(localRm);
+                        string rm2 = Encoding.GetEncoding(28591).GetString(rb2);
+                        if (rm2.IndexOf("-s /etc_ro/z39_web") < 0 && rm2.IndexOf("/usr/bin/z39webd >/tmp/z39webd.log") >= 0)
+                        {
+                            rm2 = rm2.Replace("/usr/bin/z39webd >/tmp/z39webd.log", "/usr/bin/z39webd -s /etc_ro/z39_web >/tmp/z39webd.log");
+                            File.WriteAllBytes(localRm, Encoding.GetEncoding(28591).GetBytes(rm2));
+                            if (!Push(S, localRm, "/sbin/rm_dev.sh", out o)) { err = "写回 /sbin/rm_dev.sh 失败: " + o; return false; }
+                            Say("/sbin/rm_dev.sh 启动参数已更新 (-s /etc_ro/z39_web)");
+                            upgraded = true;
+                        }
+                    }
+                    if (!upgraded) { Say("/sbin/rm_dev.sh 已包含 z39webd，跳过"); }
                 }
                 // keep the original exec bit (adb push resets it to 644)
                 Shell(S, "chmod 755 /sbin/rm_dev.sh", out o);
@@ -598,7 +614,7 @@ namespace Z39Web
         void OnInstallClick(object sender, EventArgs e)
         {
             if (busy) { return; }
-            if (MessageBox.Show("将向设备写入 z39webd 并修改 /etc_ro/web 与 /etc/rc，继续？", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
+            if (MessageBox.Show("将向设备写入 z39webd 并修改 /etc_ro/web 与 /sbin/rm_dev.sh，继续？", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
             SetState("正在安装...");
             Thread t = new Thread(delegate()
@@ -638,7 +654,7 @@ namespace Z39Web
         void OnUninstallClick(object sender, EventArgs e)
         {
             if (busy) { return; }
-            if (MessageBox.Show("将删除已安装的扩展并恢复备份的 index.html / rc，继续？", "卸载 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
+            if (MessageBox.Show("将删除已安装的扩展并恢复备份的 index.html 与 /sbin/rm_dev.sh，继续？", "卸载 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
             SetState("正在卸载...");
             Thread t = new Thread(delegate()

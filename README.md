@@ -38,7 +38,7 @@
 | `device/nic.c` | USB 模式/functions/网卡类型切换与 NV 持久化 |
 | `device/http.c` | 极简 HTTP 响应、二进制响应与 CORS 头 |
 | `device/loginpage.c` | 登录页/主题配置读写（`/etc_rw/z39web_login.conf`）、头像与登录页背景保存与读取（`/etc_rw/z39web_avatar`、`/etc_rw/z39web_bg`） |
-| `device/web.c` | 39 端口静态 Web 文件服务（默认根目录 `/etc_ro/web`，`-s/--s` 可覆盖） |
+| `device/web.c` | 39 端口静态 Web 文件服务（默认根目录 `/etc_ro/z39_web`，`-s/--s` 可覆盖） |
 | `device/routes.c` | 请求解析、路由分发与各接口处理 |
 | `device/main.c` | 监听 socket、主循环与 `_start` 入口 |
 | `device/syscall.S` | `syscall6`（ARM AAPCS 7 参数系统调用桥） |
@@ -81,7 +81,7 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
 | `-h`, `--help` | 显示帮助、版本与项目地址并退出 |
 | `-V`, `--version` | 显示版本与项目地址并退出（同时兼容 `-v`） |
 | `-p`, `--port <port>` | 监听端口，默认 `39`（`1-65535`） |
-| `-s`, `--s <dir>` | Run web files separately：在监听端口上提供静态 Web 文件；省略时默认 `/etc_ro/web`，别名 `--serve` |
+| `-s`, `--s <dir>` | Run web files separately：在监听端口上提供静态 Web 文件；省略时默认 `/etc_ro/z39_web`（独立前端目录；目录不存在时除 API 外的请求返回 `not_found`），别名 `--serve` |
 | `-i`, `--ignore-lock` | 忽略单实例进程锁（允许同时运行多个实例；别名 `--no-lock`） |
 | `-f`, `--lock-file <path>` | 单实例锁文件路径，默认 `/tmp/z39webd.lock` |
 
@@ -99,7 +99,7 @@ adb push device/z39webd /tmp/z39webd
 adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /tmp/z39_web >/tmp/z39webd.log 2>&1 < /dev/null &"'
 ```
 
-- 监听 `0.0.0.0:39`；不带 `-s` 时静态根目录回退为 `/etc_ro/web`。
+- 监听 `0.0.0.0:39`；不带 `-s` 时静态根目录默认为 `/etc_ro/z39_web`（独立前端目录）。该目录不存在时（例如只装了 `web_hook/` 外挂）除 API 外的请求一律返回 `{"result":"failure","error":"not_found"}`，不会回落到原版 `/etc_ro/web`。
 - 浏览器访问 `http://<设备IP>:39/`，首次进入需登录（设备管理密码，默认 `admin`，与 goahead Web 共用 NV 登录态）；登录页提示“在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”。
 - 登录页配置（欢迎语称呼、登录提示、主题色、整面斜纹开关、头像、登录页背景）可在登录后于「登录页管理」中修改并实时预览，配置持久化在 `/etc_rw/z39web_login.conf`（/etc_rw -> /mnt/userdata/etc_rw）、`/etc_rw/z39web_avatar` 与 `/etc_rw/z39web_bg`；头像（最大边 512）与背景（最大边 1280）由浏览器端画布自动缩放并重编码为 JPEG 后上传（分别控制在 180KB / 300KB 以内，服务端上限 200KB / 320KB）。
 - 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
@@ -125,7 +125,7 @@ python web_hook/install_hook.py <原版 web 根目录>
 `installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，通过自带的 `adb.exe`（不入库）把 `web_hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
 
 - 「检测设备」：`adb devices` → 读 `cr_version`、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK；
-- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 启动 z39webd → 通过 `adb forward` 请求 39 端口 `/auth/status` 校验 → 恢复 `remount,ro`；
+- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 以 `z39webd -s /etc_ro/z39_web` 启动（web_hook 模式不部署独立前端目录，直接访问 39 端口根路径返回 `not_found`，不再展示原版 Web）→ 通过 `adb forward` 请求 39 端口 `/auth/status` 校验 → 恢复 `remount,ro`；
 - 「卸载 / 恢复」：删除推送文件并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
 - 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1）。
 
@@ -177,7 +177,7 @@ python web_hook/install_hook.py <原版 web 根目录>
 | `POST /loginpage/bg/delete` | 需登录 | 删除自定义登录页背景（回退到默认渐变背景） |
 | `GET /loginpage/bg` | — | 无需登录；返回已上传登录页背景（`image/png` 或 `image/jpeg`，`Cache-Control: no-store`）；未上传返回 `not_found` |
 
-静态文件：`GET`/`HEAD` 请求未匹配任何 API 路由时，会从静态根目录（默认 `/etc_ro/web`，`-s/--s <dir>` 覆盖）读取并返回文件；`/` 映射到 `index.html`，拒绝包含 `..` 或反斜杠的路径。
+静态文件：`GET`/`HEAD` 请求未匹配任何 API 路由时，会从静态根目录（默认 `/etc_ro/z39_web`，`-s/--s <dir>` 覆盖）读取并返回文件；`/` 映射到 `index.html`，目录或文件不存在时返回 `not_found`；拒绝包含 `..` 或反斜杠的路径。
 
 ### 关键行为说明
 

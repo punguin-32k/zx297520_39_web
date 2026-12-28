@@ -23,7 +23,7 @@ static void show_help(void) {
     logmsg("  -V, --version           Show version and project information and exit\n");
     logmsg("  -p, --port <port>       TCP listen port (default: 39)\n");
     logmsg("  -s, --s <dir>           Run web files separately: serve static web files from\n");
-    logmsg("                          <dir> on the listening port (default: /etc_ro/web;\n");
+    logmsg("                          <dir> on the listening port (default: /etc_ro/z39_web;\n");
     logmsg("                          alias: --serve)\n");
     logmsg("  -i, --ignore-lock       Ignore the single-instance lock\n");
     logmsg("  -f, --lock-file <path>  Lock file path (default: /tmp/z39webd.lock)\n");
