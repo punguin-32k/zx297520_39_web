@@ -315,10 +315,24 @@
                     <div>
                       <button type="button" class="btn" id="lpAvatarPick">更换图片</button>
                       <button type="button" class="btn" id="lpAvatarReset">恢复默认</button>
-                      <div class="field-tip" style="margin-top:6px;">建议正方形图片，PNG / JPG，不超过 200KB</div>
+                      <div class="field-tip" style="margin-top:6px;">建议正方形图片，PNG / JPG / WebP，自动压缩后上传（≤200KB）</div>
                     </div>
                   </div>
-                  <input type="file" id="lpAvatarFile" accept="image/png,image/jpeg" style="display:none">
+                  <input type="file" id="lpAvatarFile" accept="image/png,image/jpeg,image/webp" style="display:none">
+                </div>
+              </div>
+              <div class="form-row top">
+                <label>登录页背景</label>
+                <div class="field-wrap">
+                  <div class="avatar-row">
+                    <div class="bg-thumb" id="lpBgThumb" title="默认渐变背景"></div>
+                    <div>
+                      <button type="button" class="btn" id="lpBgPick">更换图片</button>
+                      <button type="button" class="btn" id="lpBgReset">恢复默认</button>
+                      <div class="field-tip" style="margin-top:6px;">替代登录页左侧深青渐变背景（自动压缩为 JPEG 保存到设备，建议横向图片）</div>
+                    </div>
+                  </div>
+                  <input type="file" id="lpBgFile" accept="image/png,image/jpeg,image/webp" style="display:none">
                 </div>
               </div>
               <div class="form-actions">

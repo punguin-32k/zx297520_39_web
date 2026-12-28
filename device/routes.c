@@ -1,6 +1,21 @@
 #include "z39.h"
 
 int strncasecmp_ascii(const char *a, const char *b, int n);
+
+/* Discard unread request body so the error response is not lost to a TCP reset. */
+static void drain_body(int cfd, const char *body, int buffered, int total) {
+    char sink[2048];
+    int left = total - buffered;
+    if (left <= 0) return;
+    if (left > 8 * 1024 * 1024) return;
+    while (left > 0) {
+        int want = left > (int)sizeof(sink) ? (int)sizeof(sink) : left;
+        long r = sys_read(cfd, sink, (unsigned)want);
+        if (r <= 0) break;
+        left -= (int)r;
+    }
+}
+
 void handle_client(int cfd, const char *client_ip) {
     static char req[8192];
     long n = 0;
@@ -124,6 +139,8 @@ void handle_client(int cfd, const char *client_ip) {
         jp = append(jp, cfg.stripes ? "true" : "false");
         jp = append(jp, ",\"has_avatar\":");
         jp = append(jp, lp_has_avatar() ? "true" : "false");
+        jp = append(jp, ",\"has_bg\":");
+        jp = append(jp, lp_has_bg() ? "true" : "false");
         jp = append(jp, "}");
         *jp = 0;
         send_json(cfd, 200, json);
@@ -132,6 +149,11 @@ void handle_client(int cfd, const char *client_ip) {
 
     if (seq(method, "GET") == 0 && seq(path, "/loginpage/avatar") == 0) {
         if (!lp_avatar_serve(cfd)) send_err(cfd, "not_found");
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/loginpage/bg") == 0) {
+        if (!lp_bg_serve(cfd)) send_err(cfd, "not_found");
         sys_close(cfd); return;
     }
 
@@ -185,6 +207,7 @@ void handle_client(int cfd, const char *client_ip) {
         lp_config_defaults(&cfg);
         if (lp_config_save(&cfg) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
         lp_avatar_remove();
+        lp_bg_remove();
         logmsg("[z39webd] loginpage reset ok\n");
         send_json(cfd, 200, "{\"result\":\"success\"}");
         sys_close(cfd); return;
@@ -198,18 +221,46 @@ void handle_client(int cfd, const char *client_ip) {
         sys_close(cfd); return;
     }
 
+    if (seq(method, "POST") == 0 && seq(path, "/loginpage/bg/delete") == 0) {
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        lp_bg_remove();
+        logmsg("[z39webd] loginpage bg reset\n");
+        send_json(cfd, 200, "{\"result\":\"success\"}");
+        sys_close(cfd); return;
+    }
+
     if (seq(method, "POST") == 0 && seq(path, "/loginpage/avatar") == 0) {
         int buffered, rc;
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
         if (content_len <= 0) { send_err(cfd, "invalid_image"); sys_close(cfd); return; }
-        if (content_len > LP_AVATAR_MAX) { send_err(cfd, "avatar_too_large"); sys_close(cfd); return; }
         buffered = (int)(n - (long)(body - req));
+        if (content_len > LP_AVATAR_MAX) { drain_body(cfd, body, buffered, content_len); send_err(cfd, "avatar_too_large"); sys_close(cfd); return; }
         rc = lp_avatar_store_body(cfd, body, buffered, content_len);
         if (rc == 0) {
             logmsg("[z39webd] loginpage avatar ok\n");
             send_json(cfd, 200, "{\"result\":\"success\"}");
         } else if (rc == -2) {
             send_err(cfd, "avatar_too_large");
+        } else if (rc == -3) {
+            send_err(cfd, "invalid_image");
+        } else {
+            send_err(cfd, "upload_failed");
+        }
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/loginpage/bg") == 0) {
+        int buffered, rc;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        if (content_len <= 0) { send_err(cfd, "invalid_image"); sys_close(cfd); return; }
+        buffered = (int)(n - (long)(body - req));
+        if (content_len > LP_BG_MAX) { drain_body(cfd, body, buffered, content_len); send_err(cfd, "bg_too_large"); sys_close(cfd); return; }
+        rc = lp_bg_store_body(cfd, body, buffered, content_len);
+        if (rc == 0) {
+            logmsg("[z39webd] loginpage bg ok\n");
+            send_json(cfd, 200, "{\"result\":\"success\"}");
+        } else if (rc == -2) {
+            send_err(cfd, "bg_too_large");
         } else if (rc == -3) {
             send_err(cfd, "invalid_image");
         } else {

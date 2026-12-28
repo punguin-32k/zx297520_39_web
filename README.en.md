@@ -21,7 +21,7 @@ NIC mode / port function / NIC type switching.
 - **Command debug**: `/debug/at` (`/bin/gsmtty`) and `/debug/shell` (`/bin/sh -c`, with timeout and output cap)
 - **NIC config**: USB mode (user/debug/factory/amt), function combination (network/DIAG/ADB/SERIAL/ACM) and
   NIC type (RNDIS/ECM/MBIM, writes NV `select_type` + re-enumerates immediately)
-- **Standalone web console**: `frontend/` (vanilla HTML/CSS/JS, no external dependencies, layout F dark-teal sidebar with configurable `#39C5BB` theme color), served directly by `z39webd` on its listening port; login with the device admin password is required first (login page shares the NV login state with the stock web UI and supports configurable greeting/hint/avatar), with pages for module settings (模组设置), band lock, cell lock/neighbors, command debug, NIC config, login-page management and about (field order and help texts follow the modified stock web pages)
+- **Standalone web console**: `frontend/` (vanilla HTML/CSS/JS, no external dependencies, layout F dark-teal sidebar with configurable `#39C5BB` theme color), served directly by `z39webd` on its listening port; login with the device admin password is required first (login page shares the NV login state with the stock web UI and supports configurable greeting/hint/avatar and login-page background, with images auto-compressed in the browser before upload), with pages for module settings (模组设置), band lock, cell lock/neighbors, command debug, NIC config, login-page management and about (field order and help texts follow the modified stock web pages)
 - **CLI extensions**: GNU-style short/long options (`--help`, `--version`, `--port`, `--s/--serve`, `--ignore-lock`, `--lock-file`) and a single-instance file lock
 - Every external command has a 5 s timeout and kills its process group, so a hung `gsmtty` never blocks the single-threaded server
 
@@ -39,7 +39,7 @@ NIC mode / port function / NIC type switching.
 | `device/debug.c` | AT output cleanup and debug output buffers |
 | `device/nic.c` | USB mode / functions / NIC type switching and NV persistence |
 | `device/http.c` | Minimal HTTP responses, binary responses and CORS headers |
-| `device/loginpage.c` | Login-page/theme config storage (`/etc_rw/z39web_login.conf`) and avatar save/read (`/etc_rw/z39web_avatar`) |
+| `device/loginpage.c` | Login-page/theme config storage (`/etc_rw/z39web_login.conf`), avatar and login-page background save/read (`/etc_rw/z39web_avatar`, `/etc_rw/z39web_bg`) |
 | `device/web.c` | Static web file server on the listening port (default root `/etc_ro/web`, overridable via `-s/--s`) |
 | `device/routes.c` | Request parsing, routing and endpoint handlers |
 | `device/main.c` | Listening socket, main loop and `_start` entry |
@@ -103,7 +103,7 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 
 - Listens on `0.0.0.0:39`; without `-s` the static root falls back to `/etc_ro/web`.
 - Open `http://<device-ip>:39/`; login is required first (device admin password, default `admin`, sharing the goahead NV login state). The login page shows the hint “在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”.
-- Login-page settings (welcome names, login hint, theme color, full-panel stripes toggle, avatar) can be edited with live preview in **登录页管理** after login and persist in `/etc_rw/z39web_login.conf` (`/etc_rw` -> `/mnt/userdata/etc_rw`) and `/etc_rw/z39web_avatar`.
+- Login-page settings (welcome names, login hint, theme color, full-panel stripes toggle, avatar, login-page background) can be edited with live preview in **登录页管理** after login and persist in `/etc_rw/z39web_login.conf` (`/etc_rw` -> `/mnt/userdata/etc_rw`), `/etc_rw/z39web_avatar` and `/etc_rw/z39web_bg`; the avatar (max side 512) and background (max side 1280) are scaled on a browser canvas and re-encoded as JPEG before upload (targets 180 KB / 300 KB, server limits 200 KB / 320 KB).
 - Logs go to stdout (redirected to `/tmp/z39webd.log` above); run `killall z39webd` before restarting; `/tmp` is wiped on reboot.
 
 ## Stock ZTE Web external hook (web_hook/)
@@ -156,12 +156,15 @@ All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
 | `POST /nic/set_mode` | `mode=0..3` | Compatibility endpoint; runtime switch only (NIC type from NV `select_type`), does not write NV; `invalid_mode` |
 | `POST /nic/set_adb` | `enable=1/0` | Compatibility endpoint, equivalent to `mode=1/0` |
 | `POST /nic/apply` | `mode=0..3&net=rndis/ecm/mbim&adb=0/1&rndis=0/1&diag=0/1&serial=0/1&acm=0/1` | Applies mode + NIC type + functions, writes NV `select_type` and re-enumerates. `net` optional (current type or rndis); when network is checked, `net` is the first `functions` entry (e.g. `mbim,diag,adb,serial`); at least one function is required. Returns `changed/mode/mode_name/net/net_nv/functions`; errors `invalid_mode` / `invalid_net` / `invalid_funcs` |
-| `GET /loginpage/config` | — | No login required; returns `user`, `mate`, `hint1`, `hint2`, `theme` (`#RRGGBB`), `stripes` (full-panel stripes toggle) and `has_avatar` |
+| `GET /loginpage/config` | — | No login required; returns `user`, `mate`, `hint1`, `hint2`, `theme` (`#RRGGBB`), `stripes` (full-panel stripes toggle), `has_avatar` and `has_bg` |
 | `POST /loginpage/set` | Login required; `user`, `mate`, `hint1`, `hint2`, `theme=#RRGGBB`, `stripes=0/1` | Saves login-page/theme config to `/etc_rw/z39web_login.conf`; errors `invalid_user` / `invalid_mate` / `invalid_hint` / `invalid_theme` / `invalid_stripes` / `write_failed` |
-| `POST /loginpage/reset` | Login required | Restores defaults (管理员/初音, default hint, `#39C5BB`, stripes on) and deletes the custom avatar |
+| `POST /loginpage/reset` | Login required | Restores defaults (管理员/初音, default hint, `#39C5BB`, stripes on) and deletes the custom avatar and login-page background |
 | `POST /loginpage/avatar` | Login required; raw PNG/JPG body (≤ 200 KB) | Validates magic bytes and saves to `/etc_rw/z39web_avatar`; errors `avatar_too_large` / `invalid_image` / `upload_failed` |
 | `POST /loginpage/avatar/delete` | Login required | Deletes the custom avatar (login page falls back to the bundled default) |
 | `GET /loginpage/avatar` | — | No login required; returns the uploaded avatar (`image/png` or `image/jpeg`, `Cache-Control: no-store`); `not_found` when none is uploaded |
+| `POST /loginpage/bg` | Login required; raw PNG/JPG body (≤ 320 KB) | Validates magic bytes and saves to `/etc_rw/z39web_bg` (replaces the default gradient on the left login panel, stripes and dark scrim stay layered on top); errors `bg_too_large` / `invalid_image` / `upload_failed` |
+| `POST /loginpage/bg/delete` | Login required | Deletes the custom login-page background (falls back to the default gradient) |
+| `GET /loginpage/bg` | — | No login required; returns the uploaded login-page background (`image/png` or `image/jpeg`, `Cache-Control: no-store`); `not_found` when none is uploaded |
 
 Static files: `GET`/`HEAD` requests that do not match an API route are served from the static root (default `/etc_ro/web`, overridden by `-s/--s <dir>`); `/` maps to `index.html`, and paths containing `..` or backslashes are rejected.
 

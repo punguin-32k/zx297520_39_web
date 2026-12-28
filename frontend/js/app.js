@@ -105,8 +105,8 @@
       write_failed: "写入失败", read_failed: "读取失败", exec_failed: "执行失败", not_found: "接口不存在",
       invalid_user: "用户称呼不能为空或过长（最多 16 字）", invalid_mate: "角色称呼不能为空或过长（最多 16 字）",
       invalid_hint: "登录提示无效（最多两行，每行不超过 160 字节）", invalid_theme: "主题色格式错误（#RRGGBB）",
-      invalid_stripes: "背景纹理参数无效", avatar_too_large: "头像不能超过 200KB", invalid_image: "仅支持 PNG / JPG 图片",
-      upload_failed: "头像上传失败"
+      invalid_stripes: "背景纹理参数无效", avatar_too_large: "头像不能超过 200KB", bg_too_large: "背景图片过大",
+      invalid_image: "仅支持图片文件", upload_failed: "上传失败"
     };
     var code = r && r.error ? String(r.error) : "unknown";
     return map[code] || ("操作失败: " + code);
@@ -118,13 +118,14 @@
     user: "管理员", mate: "初音",
     hint1: "在原有web登陆后直接访问39web可以无需登录",
     hint2: "此处登陆也会登陆原web",
-    theme: "#39C5BB", stripes: true, has_avatar: false
+    theme: "#39C5BB", stripes: true, has_avatar: false, has_bg: false
   };
   var loginCfg = {
     user: DEFAULT_CFG.user, mate: DEFAULT_CFG.mate, hint1: DEFAULT_CFG.hint1, hint2: DEFAULT_CFG.hint2,
-    theme: DEFAULT_CFG.theme, stripes: true, has_avatar: false
+    theme: DEFAULT_CFG.theme, stripes: true, has_avatar: false, has_bg: false
   };
   var avatarTs = 0;
+  var bgTs = 0;
 
   function normHex(v) {
     var s = String(v == null ? "" : v).replace(/^\s+|\s+$/g, "");
@@ -210,6 +211,81 @@
     var ta = $("lpAvatarThumb"); if (ta) { ta.src = src; }
     var pa = $("lpPreviewAvatar"); if (pa) { pa.src = src; }
   }
+  function setLoginBg(has, bust) {
+    loginCfg.has_bg = !!has;
+    if (bust) { bgTs = Date.now(); }
+    var url = loginCfg.has_bg ? ("/loginpage/bg?t=" + bgTs) : "";
+    var cssUrl = url ? ("url(\"" + url + "\")") : "";
+    var ll = $("loginLeft");
+    if (ll) {
+      ll.classList.toggle("has-bg", !!url);
+      if (url) { ll.style.setProperty("--login-bg-url", cssUrl); } else { ll.style.removeProperty("--login-bg-url"); }
+    }
+    var p = $("lpPreview");
+    if (p) {
+      p.classList.toggle("has-bg", !!url);
+      if (url) { p.style.setProperty("--login-bg-url", cssUrl); } else { p.style.removeProperty("--login-bg-url"); }
+    }
+    var th = $("lpBgThumb");
+    if (th) {
+      if (url) {
+        th.style.backgroundImage = cssUrl;
+        th.classList.add("has-img");
+        th.setAttribute("title", "已自定义登录页背景");
+      } else {
+        th.style.backgroundImage = "";
+        th.classList.remove("has-img");
+        th.setAttribute("title", "默认渐变背景");
+      }
+    }
+  }
+  function loadImageFile(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var img = new Image();
+        img.onload = function () { resolve(img); };
+        img.onerror = function () { reject(new Error("invalid_image")); };
+        img.src = fr.result;
+      };
+      fr.onerror = function () { reject(new Error("read")); };
+      fr.readAsDataURL(file);
+    });
+  }
+  /* Resize + JPEG re-encode in the browser until the blob fits maxBytes. */
+  function compressImage(file, maxSide, maxBytes) {
+    return loadImageFile(file).then(function (img) {
+      var w = img.naturalWidth || img.width;
+      var h = img.naturalHeight || img.height;
+      if (!w || !h) { throw new Error("invalid_image"); }
+      return new Promise(function (resolve, reject) {
+        function attempt(dim) {
+          var scale = Math.min(1, dim / Math.max(w, h));
+          var cw = Math.max(1, Math.round(w * scale));
+          var ch = Math.max(1, Math.round(h * scale));
+          var canvas = document.createElement("canvas");
+          canvas.width = cw; canvas.height = ch;
+          var ctx = canvas.getContext("2d");
+          if (!ctx) { reject(new Error("canvas")); return; }
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, cw, ch);
+          try { ctx.drawImage(img, 0, 0, cw, ch); } catch (e) { reject(e); return; }
+          var q = 0.9;
+          function tryQ() {
+            canvas.toBlob(function (blob) {
+              if (!blob) { reject(new Error("blob")); return; }
+              if (blob.size <= maxBytes) { resolve(blob); return; }
+              if (q > 0.45) { q -= 0.08; tryQ(); return; }
+              if (cw > 96 && ch > 96) { attempt(Math.round(dim * 0.8)); return; }
+              resolve(blob);
+            }, "image/jpeg", q);
+          }
+          tryQ();
+        }
+        attempt(Math.max(1, maxSide));
+      });
+    });
+  }
   function updateSwatch(hex) {
     var sw = document.querySelectorAll("#lpSwatches i");
     var h = normHex(hex);
@@ -241,6 +317,7 @@
     updateLoginPreviewTheme(loginCfg.theme);
     lpUpdatePreviewText();
     setAvatar(!!loginCfg.has_avatar, false);
+    setLoginBg(!!loginCfg.has_bg, false);
   }
   function applyLoginCfg(cfg) {
     if (!cfg) { return; }
@@ -255,8 +332,11 @@
     if (ll) { ll.classList.toggle("stripes-on", loginCfg.stripes); }
     fillWelcome($("loginWelcome"), loginCfg.user, loginCfg.mate);
     fillHint($("loginHint"), loginCfg.hint1, loginCfg.hint2);
+    loginCfg.has_bg = !!cfg.has_bg;
     avatarTs = Date.now();
+    bgTs = Date.now();
     setAvatar(!!cfg.has_avatar, false);
+    setLoginBg(!!cfg.has_bg, false);
     fillLoginAdmin();
   }
   function loadLoginCfg() {
@@ -1044,18 +1124,23 @@
   $("lpRefresh").addEventListener("click", function () {
     loadLoginCfg().then(function () { toast("已刷新"); });
   });
+  function isImageFile(f) {
+    return !!(f && (/^image\//.test(f.type || "") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || "")));
+  }
   $("lpAvatarPick").addEventListener("click", function () { $("lpAvatarFile").click(); });
   $("lpAvatarFile").addEventListener("change", function () {
     var f = this.files && this.files[0];
     var input = this;
     if (!f) { return; }
-    if (f.size > 200 * 1024) { toast("头像不能超过 200KB", "warn"); input.value = ""; return; }
-    if (!/^image\/(png|jpeg)$/.test(f.type) && !/\.(png|jpe?g)$/i.test(f.name)) { toast("仅支持 PNG / JPG 图片", "warn"); input.value = ""; return; }
-    setBusy(true, "正在上传头像...");
-    fetch("/loginpage/avatar", {
-      method: "POST",
-      headers: { "Content-Type": f.type || "application/octet-stream" },
-      body: f
+    if (!isImageFile(f)) { toast("仅支持图片文件", "warn"); input.value = ""; return; }
+    setBusy(true, "正在压缩头像...");
+    compressImage(f, 512, 180 * 1024).then(function (blob) {
+      setBusy(true, "正在上传头像...");
+      return fetch("/loginpage/avatar", {
+        method: "POST",
+        headers: { "Content-Type": "image/jpeg" },
+        body: blob
+      });
     }).then(function (res) { return res.json(); }).then(function (r) {
       setBusy(false); input.value = "";
       if (r && r.result === "success") { loginCfg.has_avatar = true; setAvatar(true, true); toast("头像已更新", "success"); }
@@ -1072,6 +1157,38 @@
         if (r && r.result === "success") { loginCfg.has_avatar = false; setAvatar(false, true); toast("已恢复默认头像", "success"); }
         else { toast(errText(r), "error"); }
       }).catch(function (e) { if (!e.authLost) { toast("恢复默认头像失败", "error"); } });
+    });
+  });
+  $("lpBgPick").addEventListener("click", function () { $("lpBgFile").click(); });
+  $("lpBgFile").addEventListener("change", function () {
+    var f = this.files && this.files[0];
+    var input = this;
+    if (!f) { return; }
+    if (!isImageFile(f)) { toast("仅支持图片文件", "warn"); input.value = ""; return; }
+    setBusy(true, "正在压缩背景...");
+    compressImage(f, 1280, 300 * 1024).then(function (blob) {
+      setBusy(true, "正在上传背景...");
+      return fetch("/loginpage/bg", {
+        method: "POST",
+        headers: { "Content-Type": "image/jpeg" },
+        body: blob
+      });
+    }).then(function (res) { return res.json(); }).then(function (r) {
+      setBusy(false); input.value = "";
+      if (r && r.result === "success") { loginCfg.has_bg = true; setLoginBg(true, true); toast("登录页背景已更新", "success"); }
+      else { toast(errText(r), "error"); }
+    }).catch(function () {
+      setBusy(false); input.value = "";
+      toast("背景上传失败", "error");
+    });
+  });
+  $("lpBgReset").addEventListener("click", function () {
+    confirmDialog("恢复默认背景", "确定恢复为默认渐变背景吗？").then(function (ok) {
+      if (!ok) { return; }
+      api("/loginpage/bg/delete", {}).then(function (r) {
+        if (r && r.result === "success") { loginCfg.has_bg = false; setLoginBg(false, true); toast("已恢复默认背景", "success"); }
+        else { toast(errText(r), "error"); }
+      }).catch(function (e) { if (!e.authLost) { toast("恢复默认背景失败", "error"); } });
     });
   });
   $("lpSave").addEventListener("click", function () {
@@ -1098,7 +1215,7 @@
     });
   });
   $("lpReset").addEventListener("click", function () {
-    confirmDialog("恢复默认设置", "将恢复默认主题色、欢迎语、登录提示、背景纹理与默认头像，确定继续？").then(function (ok) {
+    confirmDialog("恢复默认设置", "将恢复默认主题色、欢迎语、登录提示、背景纹理、头像与登录页背景，确定继续？").then(function (ok) {
       if (!ok) { return; }
       api("/loginpage/reset", {}).then(function (r) {
         if (r && r.result === "success") { toast("已恢复默认设置", "success"); loadLoginCfg(); }

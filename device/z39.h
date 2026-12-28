@@ -65,6 +65,9 @@ extern long syscall6(long n, long a, long b, long c, long d, long e, long f);
 #define LP_AVATAR_PATH "/etc_rw/z39web_avatar"
 #define LP_AVATAR_TMP  "/etc_rw/z39web_avatar.tmp"
 #define LP_AVATAR_MAX  (200 * 1024)
+#define LP_BG_PATH     "/etc_rw/z39web_bg"
+#define LP_BG_TMP      "/etc_rw/z39web_bg.tmp"
+#define LP_BG_MAX      (320 * 1024)
 
 struct sockaddr_in { u16 family; u16 port; u32 addr; u8 pad[8]; };
 struct lp_config {
@@ -195,6 +198,10 @@ int lp_has_avatar(void);
 int lp_avatar_store_body(int cfd, const char *first, int firstlen, int total);
 void lp_avatar_remove(void);
 int lp_avatar_serve(int fd);
+int lp_has_bg(void);
+int lp_bg_store_body(int cfd, const char *first, int firstlen, int total);
+void lp_bg_remove(void);
+int lp_bg_serve(int fd);
 
 /* http.c */
 u16 htons16(u16 v);

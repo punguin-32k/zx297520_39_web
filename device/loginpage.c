@@ -125,12 +125,15 @@ int lp_config_save(const struct lp_config *c) {
     return 0;
 }
 
-int lp_has_avatar(void) {
-    int fd = sys_open(LP_AVATAR_PATH, 0);
+static int lp_has_file(const char *path) {
+    int fd = sys_open(path, 0);
     if (fd < 0) return 0;
     sys_close(fd);
     return 1;
 }
+
+int lp_has_avatar(void) { return lp_has_file(LP_AVATAR_PATH); }
+int lp_has_bg(void) { return lp_has_file(LP_BG_PATH); }
 
 static int lp_img_kind(const unsigned char *d, int n) {
     if (n >= 8 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G' &&
@@ -150,57 +153,71 @@ static int lp_wr(int fd, const char *p, int n) {
 }
 
 /* returns 0 ok, -2 too large, -3 invalid image, -4 read/write failure */
-int lp_avatar_store_body(int cfd, const char *first, int firstlen, int total) {
+static int lp_store_body(int cfd, const char *first, int firstlen, int total,
+                         const char *tmp_path, const char *final_path, int max_size) {
     char chunk[4096];
     unsigned char magic[8];
     int mlen = 0, received = 0, fd, kind;
     long r;
     if (total <= 0) return -3;
-    if (total > LP_AVATAR_MAX) return -2;
+    if (total > max_size) return -2;
     if (firstlen < 0) firstlen = 0;
     if (firstlen > total) firstlen = total;
-    fd = (int)sc6(SYS_open, (long)LP_AVATAR_TMP, 1 | 64 | 512 /*O_WRONLY|O_CREAT|O_TRUNC*/, 0644, 0, 0, 0);
+    fd = (int)sc6(SYS_open, (long)tmp_path, 1 | 64 | 512 /*O_WRONLY|O_CREAT|O_TRUNC*/, 0644, 0, 0, 0);
     if (fd < 0) return -4;
     if (firstlen > 0) {
         int mc = firstlen < 8 ? firstlen : 8;
         memcpy(magic, first, (unsigned)mc);
         mlen = mc;
-        if (lp_wr(fd, first, firstlen) != 0) { sys_close(fd); sys_unlink(LP_AVATAR_TMP); return -4; }
+        if (lp_wr(fd, first, firstlen) != 0) { sys_close(fd); sys_unlink(tmp_path); return -4; }
         received = firstlen;
     }
     while (received < total) {
         int want = total - received;
         if (want > (int)sizeof(chunk)) want = (int)sizeof(chunk);
         r = sys_read(cfd, chunk, (unsigned)want);
-        if (r <= 0) { sys_close(fd); sys_unlink(LP_AVATAR_TMP); return -4; }
+        if (r <= 0) { sys_close(fd); sys_unlink(tmp_path); return -4; }
         if (mlen < 8) {
             int i = 0;
             while (i < (int)r && mlen < 8) magic[mlen++] = (unsigned char)chunk[i++];
         }
-        if (lp_wr(fd, chunk, (int)r) != 0) { sys_close(fd); sys_unlink(LP_AVATAR_TMP); return -4; }
+        if (lp_wr(fd, chunk, (int)r) != 0) { sys_close(fd); sys_unlink(tmp_path); return -4; }
         received += (int)r;
     }
     sys_close(fd);
     kind = lp_img_kind(magic, mlen);
-    if (!kind) { sys_unlink(LP_AVATAR_TMP); return -3; }
-    if (sys_rename(LP_AVATAR_TMP, LP_AVATAR_PATH) != 0) {
-        sys_unlink(LP_AVATAR_TMP);
+    if (!kind) { sys_unlink(tmp_path); return -3; }
+    if (sys_rename(tmp_path, final_path) != 0) {
+        sys_unlink(tmp_path);
         return -4;
     }
     return 0;
 }
 
-void lp_avatar_remove(void) {
-    sys_unlink(LP_AVATAR_PATH);
+static int lp_serve_file(int fd, const char *path, char *buf, int bufsz) {
+    int n, kind;
+    n = read_file_all(path, buf, bufsz);
+    if (n <= 0) return 0;
+    kind = lp_img_kind((const unsigned char *)buf, n);
+    if (!kind) return 0;
+    send_binary(fd, kind == 1 ? "image/png" : "image/jpeg", buf, (unsigned)n);
+    return 1;
 }
 
+int lp_avatar_store_body(int cfd, const char *first, int firstlen, int total) {
+    return lp_store_body(cfd, first, firstlen, total, LP_AVATAR_TMP, LP_AVATAR_PATH, LP_AVATAR_MAX);
+}
+void lp_avatar_remove(void) { sys_unlink(LP_AVATAR_PATH); }
 int lp_avatar_serve(int fd) {
     static char g_lp_avatar[LP_AVATAR_MAX + 1];
-    int n, kind;
-    n = read_file_all(LP_AVATAR_PATH, g_lp_avatar, (int)sizeof(g_lp_avatar));
-    if (n <= 0) return 0;
-    kind = lp_img_kind((const unsigned char *)g_lp_avatar, n);
-    if (!kind) return 0;
-    send_binary(fd, kind == 1 ? "image/png" : "image/jpeg", g_lp_avatar, (unsigned)n);
-    return 1;
+    return lp_serve_file(fd, LP_AVATAR_PATH, g_lp_avatar, (int)sizeof(g_lp_avatar));
+}
+
+int lp_bg_store_body(int cfd, const char *first, int firstlen, int total) {
+    return lp_store_body(cfd, first, firstlen, total, LP_BG_TMP, LP_BG_PATH, LP_BG_MAX);
+}
+void lp_bg_remove(void) { sys_unlink(LP_BG_PATH); }
+int lp_bg_serve(int fd) {
+    static char g_lp_bg[LP_BG_MAX + 1];
+    return lp_serve_file(fd, LP_BG_PATH, g_lp_bg, (int)sizeof(g_lp_bg));
 }
