@@ -1,6 +1,6 @@
 # Z39WebInstaller（Windows 7+ / .NET Framework 3.5）
 
-通过 ADB 快速把 z39ext Web 扩展（`web_hook/`）+ 39 端口后端 `z39webd` 安装到 ZX297520 设备上的 Windows 小工具。
+通过 ADB 快速把 z39ext Web 扩展（`web_hook/`，挂载在原版 Web 上）+ 39 端口后端 `z39webd` + 独立前端「ZX297520 控制台」（`frontend/` → `/etc_ro/z39_web`，浏览器访问 `http://设备:39/`）安装到 ZX297520 设备上的 Windows 小工具。
 程序为 .NET Framework 3.5（CLR v2）WinForms，Windows 7 自带运行时即可直接打开。
 
 ## 发布目录结构
@@ -12,6 +12,9 @@ payload/
   z39webd                   # device/z39webd 交叉编译产物
   js/z39ext/*.js            # web_hook/js/z39ext/*
   subpg/z39ext/*.html       # web_hook/subpg/z39ext/*
+  frontend/                 # frontend/*（ZX297520 控制台，装入 /etc_ro/z39_web）
+    index.html favicon.svg
+    css/style.css  js/app.js  assets/head_cyan.png
 adb/                        # 自备 Android platform-tools（不入库）
   adb.exe
   AdbWinApi.dll
@@ -42,16 +45,17 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 ## 使用
 
 1. 设备用 USB 连接电脑并确认 `adb devices` 可见（`adb` 驱动已装）。
-2. 运行 `Z39WebInstaller.exe` → 「检测设备」：显示序列号、`cr_version`、rootfs 类型与 SDK 识别结果。
+2. 运行 `Z39WebInstaller.exe` → 「检测设备」：显示序列号、`cr_version`、rootfs 类型、SDK 识别结果以及「扩展 / 控制台」安装状态。
 3. 「安装 Web 扩展」：
    - `mount -o remount,rw /` 把可写的 jffs2 rootfs 临时改为可写（仅支持 jffs2 设备；squashfs 设备会提示不支持）。
    - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rm_dev.sh.stock`，只在首次备份）。
    - 推送 `z39webd` → `/usr/bin/z39webd`（chmod 755）。
    - 推送 `js/z39ext/*`、`subpg/z39ext/*` → `/etc_ro/web/` 对应目录。
+   - 推送 `frontend/*` → `/etc_ro/z39_web/`（独立前端「ZX297520 控制台」，直接访问 `http://设备:39/`；未安装时 39 根路径返回 `not_found`）。
    - `index.html` 在 `</body>` 前注入 `<script src="js/z39ext/hook.js"></script>`（已存在则跳过）。
    - `/sbin/rm_dev.sh` 末尾追加 z39webd 开机自启段（已存在则跳过）并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）。原版 `/etc/rc` 中有 `sh /sbin/rm_dev.sh` 调用，改它不动 `/etc/rc`，即使脚本出问题也只会导致 z39webd 不自启，不会影响系统启动；若检测到旧版安装器写进 `/etc/rc` 的 z39webd 段会自动从 `rc.stock` 还原。
-   - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（web_hook 模式不部署独立前端目录，直接访问 39 端口根路径返回 `not_found`，不再展示原版 Web；旧版安装器写的不带 `-s` 的启动行会自动升级），通过 `adb forward` 请求 `/auth/status` 校验版本，然后恢复 `mount -o remount,ro /`。
-4. 「卸载 / 恢复」：杀掉 z39webd，删除推送的文件，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。
+   - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（服务独立控制台；旧版安装器写的不带 `-s` 的启动行会自动升级），通过 `adb forward` 请求 `/auth/status` 校验版本与控制台首页，然后恢复 `mount -o remount,ro /`。
+4. 「卸载 / 恢复」：杀掉 z39webd，删除 `/usr/bin/z39webd`、`/etc_ro/web/{js,subpg}/z39ext` 与 `/etc_ro/z39_web`，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。
 
 ## 适配的 SDK 差异（web_hook）
 

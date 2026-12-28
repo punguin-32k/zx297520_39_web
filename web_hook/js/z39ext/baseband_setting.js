@@ -40,7 +40,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
   function errorText(r) {
     var code = r && r.error ? String(r.error) : "";
     if (code === "not_login") { return ti("baseband_not_login", "登录状态失效，请重新登录"); }
-    if (code === "invalid_sn") { return ti("baseband_sn_invalid", "SN必须为14位数字"); }
+    if (code === "invalid_sn") { return ti("baseband_sn_invalid", "SN必须为14位字母或数字"); }
     if (code === "invalid_imei") { return ti("baseband_imei_invalid", "IMEI必须为15位数字"); }
     if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") {
       return ti("baseband_mac_invalid", "MAC地址必须为12位十六进制");

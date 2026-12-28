@@ -162,19 +162,21 @@ namespace Z39Web
             Shell(Dev.Serial, "nv get cr_version", out o);
             Dev.CrVersion = FirstLine(o);
             // web index
-            Shell(Dev.Serial, "ls /etc_ro/web/index.html", out o);
-            Dev.WebIndex = (o.IndexOf("index.html") >= 0) ? "/etc_ro/web/index.html" : "";
+            Shell(Dev.Serial, "[ -f /etc_ro/web/index.html ] && echo WEB_YES || echo WEB_NO", out o);
+            Dev.WebIndex = (o.IndexOf("WEB_YES") >= 0) ? "/etc_ro/web/index.html" : "";
             // sdk signature: band_selection menu entry
             Shell(Dev.Serial, "grep band_selection /etc_ro/web/js/ext/menu.js", out o);
             Dev.BandSelectionSdk = o.IndexOf("band_selection") >= 0;
             Dev.Sdk = Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK";
 
             // installed state: z39webd binary + boot hook in /sbin/rm_dev.sh
-            Shell(Dev.Serial, "grep z39webd /sbin/rm_dev.sh", out o);
+            Shell(Dev.Serial, "grep z39webd /sbin/rm_dev.sh 2>/dev/null", out o);
             bool bootHook = o.IndexOf("z39webd") >= 0;
-            Shell(Dev.Serial, "ls /usr/bin/z39webd", out o);
-            bool hasBin = o.IndexOf("z39webd") >= 0;
+            Shell(Dev.Serial, "[ -x /usr/bin/z39webd ] && echo BIN_YES || echo BIN_NO", out o);
+            bool hasBin = o.IndexOf("BIN_YES") >= 0;
             Dev.Installed = bootHook && hasBin;
+            Shell(Dev.Serial, "[ -f /etc_ro/z39_web/index.html ] && echo CTL_YES || echo CTL_NO", out o);
+            bool hasConsole = o.IndexOf("CTL_YES") >= 0;
 
             StringBuilder mb = new StringBuilder();
             mb.Append("设备: ").Append(Dev.Serial).Append("\n");
@@ -182,7 +184,8 @@ namespace Z39Web
             mb.Append("rootfs: ").Append(Dev.RootFs).Append("  (").Append(Dev.RootMount).Append(")\n");
             mb.Append("Web: ").Append(Dev.WebIndex.Length > 0 ? "/etc_ro/web (OK)" : "/etc_ro/web 未找到").Append("\n");
             mb.Append("SDK: ").Append(Dev.Sdk).Append("\n");
-            mb.Append("扩展: ").Append(Dev.Installed ? "已安装" : "未安装");
+            mb.Append("扩展: ").Append(Dev.Installed ? "已安装" : "未安装").Append("\n");
+            mb.Append("控制台: ").Append(hasConsole ? "已安装" : "未安装");
             msg = mb.ToString();
             return Dev.WebIndex.Length > 0;
         }
@@ -212,6 +215,11 @@ namespace Z39Web
                 err = "缺少 payload/z39webd（请把发布包完整解压）";
                 return false;
             }
+            if (!File.Exists(Path.Combine(Path.Combine(payload, "frontend"), "index.html")))
+            {
+                err = "缺少 payload/frontend（ZX297520 控制台前端，请把发布包完整解压）";
+                return false;
+            }
             if (Dev.RootFs != "jffs2")
             {
                 err = "当前 rootfs 类型为 " + Dev.RootFs + "，本版本仅支持 jffs2 设备（remount rw 后写入）。";
@@ -233,7 +241,7 @@ namespace Z39Web
                 "mkdir -p /mnt/userdata/z39_bak\n" +
                 "[ -f /mnt/userdata/z39_bak/index.html.stock ] || cp /etc_ro/web/index.html /mnt/userdata/z39_bak/index.html.stock\n" +
                 "[ -f /mnt/userdata/z39_bak/rm_dev.sh.stock ] || cp /sbin/rm_dev.sh /mnt/userdata/z39_bak/rm_dev.sh.stock\n" +
-                "mkdir -p /etc_ro/web/js/z39ext /etc_ro/web/subpg/z39ext /usr/bin\n" +
+                "mkdir -p /etc_ro/web/js/z39ext /etc_ro/web/subpg/z39ext /etc_ro/z39_web /etc_ro/z39_web/css /etc_ro/z39_web/js /etc_ro/z39_web/assets /usr/bin\n" +
                 "echo PREP_OK\n";
             if (!RunRemoteScript(S, "z39prep.sh", prep, out o)) { err = "准备步骤失败: " + o; return false; }
             Say("备份与目录准备完成");
@@ -263,6 +271,19 @@ namespace Z39Web
                 }
             }
             Say("web_hook 文件已推送");
+
+            // 4b. push standalone console (ZX297520 控制台) to /etc_ro/z39_web
+            {
+                string feDir = Path.Combine(payload, "frontend");
+                string[] feFiles = new string[] { "index.html", "favicon.svg", "css/style.css", "js/app.js", "assets/head_cyan.png" };
+                foreach (string rel in feFiles)
+                {
+                    string src = Path.Combine(feDir, rel.Replace('/', Path.DirectorySeparatorChar));
+                    if (!Push(S, src, "/etc_ro/z39_web/" + rel, out o)) { err = "推送控制台文件 " + rel + " 失败: " + o; return false; }
+                }
+                Shell(S, "chmod 644 /etc_ro/z39_web/index.html /etc_ro/z39_web/favicon.svg /etc_ro/z39_web/css/style.css /etc_ro/z39_web/js/app.js /etc_ro/z39_web/assets/head_cyan.png", out o);
+                Say("ZX297520 控制台已推送 (/etc_ro/z39_web)");
+            }
 
             // 5. inject index.html (pull - edit - push)
             string tmp = Path.Combine(Path.GetTempPath(), "z39inst_" + DateTime.Now.Ticks.ToString());
@@ -370,6 +391,13 @@ namespace Z39Web
                 return false;
             }
             Say("接口校验通过: " + api.Trim());
+            string consoleRoot = HttpViaForward(S, 39, "/", out o);
+            if (consoleRoot == null || consoleRoot.IndexOf("ZX297520") < 0)
+            {
+                err = "控制台首页校验失败（http://设备:39/ 未返回 ZX297520 控制台）";
+                return false;
+            }
+            Say("控制台首页校验通过 (http://<设备>:39/)");
 
             // 9. restore ro mount
             Shell(S, "mount -o remount,ro /", out o);
@@ -389,14 +417,14 @@ namespace Z39Web
                 "killall z39webd 2>/dev/null\n" +
                 "sleep 1\n" +
                 "rm -f /usr/bin/z39webd\n" +
-                "rm -rf /etc_ro/web/js/z39ext /etc_ro/web/subpg/z39ext\n" +
+                "rm -rf /etc_ro/web/js/z39ext /etc_ro/web/subpg/z39ext /etc_ro/z39_web\n" +
                 "if [ -f /mnt/userdata/z39_bak/index.html.stock ]; then cp /mnt/userdata/z39_bak/index.html.stock /etc_ro/web/index.html; chmod 644 /etc_ro/web/index.html; fi\n" +
                 "if [ -f /mnt/userdata/z39_bak/rm_dev.sh.stock ]; then cp /mnt/userdata/z39_bak/rm_dev.sh.stock /sbin/rm_dev.sh; chmod 755 /sbin/rm_dev.sh; fi\n" +
                 "if [ -f /mnt/userdata/z39_bak/rc.stock ]; then cp /mnt/userdata/z39_bak/rc.stock /etc/rc; chmod 755 /etc/rc; fi\n" +
                 "echo UNINSTALLED\n";
             if (!RunRemoteScript(S, "z39uninst.sh", sh, out o)) { err = "卸载失败: " + o; return false; }
             Shell(S, "mount -o remount,ro /", out o);
-            Say("已卸载并恢复原始 index.html / rm_dev.sh");
+            Say("已卸载并恢复原始 index.html / rm_dev.sh（并删除 /etc_ro/z39_web 控制台）");
             return true;
         }
 

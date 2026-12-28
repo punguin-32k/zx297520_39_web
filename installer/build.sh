@@ -10,9 +10,14 @@ cd "$(dirname "$0")"
 dotnet build -c Release -v m
 
 mkdir -p dist/payload/js/z39ext dist/payload/subpg/z39ext dist/adb
+mkdir -p dist/payload/frontend/css dist/payload/frontend/js dist/payload/frontend/assets
 cp -f ../device/z39webd dist/payload/z39webd
 cp -f ../web_hook/js/z39ext/*.js dist/payload/js/z39ext/
 cp -f ../web_hook/subpg/z39ext/*.html dist/payload/subpg/z39ext/
+cp -f ../frontend/index.html ../frontend/favicon.svg dist/payload/frontend/
+cp -f ../frontend/css/style.css dist/payload/frontend/css/
+cp -f ../frontend/js/app.js dist/payload/frontend/js/
+cp -f ../frontend/assets/head_cyan.png dist/payload/frontend/assets/
 
 ADB_SRC="${ADB_SRC:-C:/Android/platform-tools}"
 if [ -f "$ADB_SRC/adb.exe" ]; then

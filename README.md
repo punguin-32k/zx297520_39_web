@@ -125,8 +125,8 @@ python web_hook/install_hook.py <原版 web 根目录>
 `installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，通过自带的 `adb.exe`（不入库）把 `web_hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
 
 - 「检测设备」：`adb devices` → 读 `cr_version`、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK；
-- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 以 `z39webd -s /etc_ro/z39_web` 启动（web_hook 模式不部署独立前端目录，直接访问 39 端口根路径返回 `not_found`，不再展示原版 Web）→ 通过 `adb forward` 请求 39 端口 `/auth/status` 校验 → 恢复 `remount,ro`；
-- 「卸载 / 恢复」：删除推送文件并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
+- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立前端 `frontend/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动 → 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
+- 「卸载 / 恢复」：删除推送文件（含 `/etc_ro/z39_web` 控制台）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
 - 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1）。
 
 构建：先 `./build.sh` 编译 `device/z39webd`，再 `cd installer && ./build.sh`（.NET SDK，`TargetFramework=net35`）；`adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 不提交仓库，发布时放到 `dist/adb/`（详见 `installer/README.md`）。当前版本仅支持 jffs2 且可 `remount,rw` 的设备，squashfs 设备会提示不支持。
@@ -152,7 +152,7 @@ python web_hook/install_hook.py <原版 web 根目录>
 | `POST /auth/login` | `password=<管理密码>` | 校验 NV `admin_Password` 并写入 goahead 登录态（`loginfo=ok`/`user_ip_addr`/`user_login_timemark`）；成功 `{"result":"success","login":true,"timeout":600}`；错误 `missing_password` / `invalid_password` |
 | `POST /auth/logout` | — | 清除登录态并返回 `{"result":"success"}` |
 | `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |
-| `POST /baseband/set_sn` | `sn=<14 位数字>` | 写 `AT+BOARDNUM` + `nv set sn=...`；错误 `invalid_sn`/`write_failed` |
+| `POST /baseband/set_sn` | `sn=<14 位字母/数字>` | 写 `AT+BOARDNUM` + `nv set sn=...`；错误 `invalid_sn`/`write_failed` |
 | `POST /baseband/set_imei` | `imei=<15 位数字>` | 写 `/dev/cpnv`（0x13/0/8/BCD）并重挂载 nvrofs，建议重启；`invalid_imei` |
 | `POST /baseband/set_wifi_mac` | `wifi_mac=<12 位十六进制，可带冒号或连字符>` | `AT+MAC=...`；`invalid_wifi_mac` |
 | `POST /baseband/set_lan_mac` | `lan_mac=<12 位十六进制，可带冒号或连字符>` | `AT+MAC2=...`；`invalid_lan_mac` |
