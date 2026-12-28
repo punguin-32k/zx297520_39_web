@@ -11,277 +11,390 @@
 
 <!-- 登录界面 -->
 <div id="loginView" class="login-view hidden">
-  <div class="login-card">
-    <div class="brand-badge">Z39</div>
-    <h1>ZX297520 控制台</h1>
-    <p class="login-sub">z39webd 独立 Web 控制台 · 请先登录</p>
-    <form id="loginForm" autocomplete="off">
-      <label for="loginPassword">设备管理密码</label>
-      <input type="password" id="loginPassword" maxlength="64" placeholder="请输入设备管理密码" autocomplete="current-password" required>
-      <button type="submit" class="btn primary block" id="loginBtn">登录</button>
-      <div class="login-error" id="loginError"></div>
-    </form>
-    <div class="login-foot">
-      <span id="loginBanner">zx297520_39_webd By punguin-32k</span>
-      <a id="loginProject" href="https://github.com/punguin-32k/zx297520_39_web" target="_blank" rel="noopener">GitHub</a>
+  <div class="login-left" id="loginLeft">
+    <div class="login-brand">
+      <div class="t">ZX297520 控制台</div>
+      <div class="s">MIKU EDITION</div>
+    </div>
+    <div class="login-greet">
+      <div class="login-avatar"><img id="loginAvatar" src="assets/head_cyan.png" alt=""></div>
+      <div class="login-welcome">
+        <div class="welcome-line" id="loginWelcome"></div>
+        <div class="small">MIKU EDITION</div>
+      </div>
+    </div>
+    <div class="login-meta">By punguin-32k &nbsp;·&nbsp; V1.0.0 &nbsp;·&nbsp; <a id="loginProject" href="https://github.com/punguin-32k/zx297520_39_web" target="_blank" rel="noopener">GitHub</a></div>
+  </div>
+  <div class="login-right">
+    <div class="login-box">
+      <h2>管理登录</h2>
+      <div class="tip">请输入设备管理密码</div>
+      <form id="loginForm" autocomplete="off">
+        <label for="loginPassword">设备管理密码</label>
+        <input type="password" id="loginPassword" maxlength="64">
+        <button type="submit" class="btn-login" id="loginBtn">登 录</button>
+        <div class="login-error" id="loginError"></div>
+        <div class="login-hint" id="loginHint"></div>
+      </form>
     </div>
   </div>
 </div>
 
 <!-- 主界面 -->
 <div id="appView" class="app hidden">
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-badge small">Z39</div>
-      <div>
-        <div class="brand-title">ZX297520 控制台</div>
-        <div class="brand-sub" id="appVersion">z39webd</div>
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="t">ZX297520 控制台</div>
+      <div class="s">MIKU EDITION</div>
+    </div>
+    <nav class="side-nav" id="tabs">
+      <button type="button" class="tab active" data-tab="baseband">设备信息</button>
+      <button type="button" class="tab" data-tab="band">频段锁定</button>
+      <button type="button" class="tab" data-tab="cell">小区锁定</button>
+      <button type="button" class="tab" data-tab="debug">命令调试</button>
+      <button type="button" class="tab" data-tab="nic">网卡配置</button>
+      <button type="button" class="tab" data-tab="loginpage">登录页管理</button>
+      <button type="button" class="tab" data-tab="about">关于</button>
+    </nav>
+    <div class="side-bottom">By punguin-32k &nbsp;·&nbsp; V1.0.0<br><a id="sideProject" href="https://github.com/punguin-32k/zx297520_39_web" target="_blank" rel="noopener">GitHub</a></div>
+  </aside>
+  <div class="main">
+    <div class="topbar">
+      <span class="title" id="pageTitle">设备信息</span>
+      <span class="crumb">ZX297520 控制台</span>
+      <div class="actions">
+        <button type="button" class="top-link" id="btnRefreshAll">刷新当前页</button>
+        <span class="sep">|</span>
+        <button type="button" class="top-link" id="btnLogout">退出登录</button>
       </div>
     </div>
-    <div class="top-actions">
-      <button class="btn ghost sm" id="btnRefreshAll">刷新当前页</button>
-      <button class="btn ghost sm" id="btnLogout">退出登录</button>
+    <div class="content">
+
+      <!-- 设备信息 -->
+      <section class="panel active" id="panel-baseband">
+        <div class="card">
+          <div class="card-head">
+            <h2>设备信息</h2>
+            <button type="button" class="btn ghost sm" id="bbRefresh">刷新</button>
+          </div>
+          <div class="form-row"><label>SN</label><div class="val" id="bbSn">--</div></div>
+          <div class="form-row"><label>IMEI</label><div class="val" id="bbImei">--</div></div>
+          <div class="form-row"><label>Wi-Fi MAC</label><div class="val" id="bbWifiMac">--</div></div>
+          <div class="form-row"><label>LAN MAC</label><div class="val" id="bbLanMac">--</div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>修改基带信息</h2></div>
+          <div class="form-row">
+            <label for="inSn">SN（14 位数字）</label>
+            <div class="inline">
+              <input type="text" id="inSn" maxlength="14" inputmode="numeric" placeholder="14 位数字">
+              <button type="button" class="btn primary" id="btnSetSn">保存</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="inImei">IMEI（15 位数字）</label>
+            <div class="inline">
+              <input type="text" id="inImei" maxlength="15" inputmode="numeric" placeholder="15 位数字">
+              <button type="button" class="btn primary" id="btnSetImei">保存</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="inWifiMac">Wi-Fi MAC</label>
+            <div class="inline">
+              <input type="text" id="inWifiMac" maxlength="17" placeholder="XX:XX:XX:XX:XX:XX">
+              <button type="button" class="btn primary" id="btnSetWifi">保存</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="inLanMac">LAN MAC</label>
+            <div class="inline">
+              <input type="text" id="inLanMac" maxlength="17" placeholder="XX:XX:XX:XX:XX:XX">
+              <button type="button" class="btn primary" id="btnSetLan">保存</button>
+            </div>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div>IMEI 写入后建议重启设备生效；修改识别信息可能导致联网异常，请谨慎操作。</div></div>
+        </div>
+      </section>
+
+      <!-- 频段锁定 -->
+      <section class="panel" id="panel-band">
+        <div class="card">
+          <div class="card-head">
+            <h2>频段状态</h2>
+            <button type="button" class="btn ghost sm" id="bandRefresh">刷新</button>
+          </div>
+          <div class="form-row"><label>支持频段</label><div class="val" id="bandSupport">--</div></div>
+          <div class="form-row"><label>已锁频段</label><div class="val" id="bandLocked">--</div></div>
+          <div class="form-row"><label>当前驻留</label><div class="val" id="bandReside">--</div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>选择要锁定的频段</h2></div>
+          <div id="bandList" class="chip-grid"><span class="muted">加载中...</span></div>
+          <div class="form-actions">
+            <button type="button" class="btn" id="bandSelectAll">全选</button>
+            <button type="button" class="btn" id="bandClearAll">清空</button>
+            <button type="button" class="btn primary" id="bandApply">提交锁定</button>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div>提交后会写入锁定频段并复位模组，网络会短暂中断。</div></div>
+        </div>
+      </section>
+
+      <!-- 小区锁定 -->
+      <section class="panel" id="panel-cell">
+        <div class="card">
+          <div class="card-head">
+            <h2>小区状态</h2>
+            <button type="button" class="btn ghost sm" id="cellRefresh">刷新</button>
+          </div>
+          <div class="form-row"><label>网络类型</label><div class="val" id="cellNet">--</div></div>
+          <div class="form-row"><label>驻留频段</label><div class="val" id="cellBand">--</div></div>
+          <div class="form-row"><label>频点 (ARFCN)</label><div class="val" id="cellArfcn">--</div></div>
+          <div class="form-row"><label>小区 PCI</label><div class="val" id="cellPci">--</div></div>
+          <div class="form-row"><label>小区 CI</label><div class="val" id="cellCi">--</div></div>
+          <div class="form-row"><label>SIM 状态</label><div class="val" id="cellCpin">--</div></div>
+          <div class="form-row"><label>锁定状态</label><div class="val" id="cellLockState">--</div></div>
+          <div class="form-row"><label>锁定小区</label><div class="val" id="cellLockSet">--</div></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>附近小区</h2>
+            <button type="button" class="btn ghost sm" id="nbRefresh">刷新搜索</button>
+          </div>
+          <div id="nbStatus" class="hint">点击“刷新搜索”扫描附近小区。</div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>小区 CI</th><th>频段</th><th>频点</th><th>PCI</th><th>TAC</th><th>RSRP</th><th></th></tr></thead>
+              <tbody id="nbBody"><tr><td colspan="7" class="muted center">暂无数据</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>小区锁定</h2></div>
+          <div class="form-row">
+            <label for="cellLockAction">操作</label>
+            <div class="inline">
+              <select id="cellLockAction">
+                <option value="1">锁定</option>
+                <option value="0">解锁</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="cellArfcnIn">频点 (ARFCN)</label>
+            <div class="inline"><input type="text" id="cellArfcnIn" maxlength="6" inputmode="numeric" placeholder="1-6 位数字"></div>
+          </div>
+          <div class="form-row">
+            <label for="cellPciIn">小区 PCI（可选）</label>
+            <div class="inline"><input type="text" id="cellPciIn" maxlength="3" inputmode="numeric" placeholder="0-3 位数字"></div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn primary" id="cellApply">提交</button>
+            <button type="button" class="btn" id="cellRestore">填入当前设置</button>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div>锁定后会复位模组，网络会短暂中断。</div></div>
+        </div>
+      </section>
+
+      <!-- 命令调试 -->
+      <section class="panel" id="panel-debug">
+        <div class="card">
+          <div class="card-head">
+            <h2>命令调试</h2>
+            <div class="seg" id="dbgType">
+              <button type="button" class="seg-btn active" data-type="at">AT 命令</button>
+              <button type="button" class="seg-btn" data-type="shell">Shell 命令</button>
+            </div>
+          </div>
+          <div id="dbgAtBox">
+            <div class="inline">
+              <input type="text" id="dbgAtCmd" maxlength="60" placeholder="例如 AT+CSQ" autocomplete="off">
+              <button type="button" class="btn primary" id="dbgAtRun">执行</button>
+            </div>
+            <div class="chip-grid small" id="dbgAtQuick"></div>
+          </div>
+          <div id="dbgShellBox" class="hidden">
+            <textarea id="dbgShellCmd" rows="3" placeholder="例如: ls -l /tmp"></textarea>
+            <div class="form-actions">
+              <button type="button" class="btn primary" id="dbgShellRun">执行</button>
+            </div>
+          </div>
+          <div class="console-head">
+            <span>输出</span>
+            <button type="button" class="btn ghost xs" id="dbgClear">清空</button>
+          </div>
+          <pre id="dbgOut" class="console"></pre>
+        </div>
+      </section>
+
+      <!-- 网卡配置 -->
+      <section class="panel" id="panel-nic">
+        <div class="card">
+          <div class="card-head">
+            <h2>当前网卡配置</h2>
+            <button type="button" class="btn ghost sm" id="nicRefresh">刷新</button>
+          </div>
+          <div class="form-row"><label>当前模式</label><div class="val" id="nicModeState">--</div></div>
+          <div class="form-row"><label>Functions</label><div class="val" id="nicFuncs">--</div></div>
+          <div class="form-row"><label>网卡类型</label><div class="val" id="nicNetState">--</div></div>
+          <div class="form-row"><label>ADB / adbd</label><div class="val" id="nicAdbState">--</div></div>
+          <div class="form-row"><label>NV select_type</label><div class="val" id="nicNetNv">--</div></div>
+          <div class="form-row"><label>usb_enum_mode</label><div class="val" id="nicEnumMode">--</div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>修改配置</h2></div>
+          <div class="form-row">
+            <label for="nicMode">模式</label>
+            <div class="inline">
+              <select id="nicMode">
+                <option value="1">调试模式（ADB 开启）</option>
+                <option value="0">用户模式（仅网卡）</option>
+                <option value="2">仅 AT 模式（工厂）</option>
+                <option value="3">AMT 模式</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="nicNet">网卡类型</label>
+            <div class="inline">
+              <select id="nicNet">
+                <option value="rndis">RNDIS（通用）</option>
+                <option value="ecm">ECM（Linux/macOS）</option>
+                <option value="mbim">MBIM（Windows 不可用）</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row top">
+            <label>功能</label>
+            <div class="check-grid">
+              <label><input type="checkbox" id="nicAdb"> ADB 调试</label>
+              <label><input type="checkbox" id="nicRndis"> <span id="nicNetLabel">网卡（RNDIS）</span></label>
+              <label><input type="checkbox" id="nicDiag"> 诊断口（DIAG）</label>
+              <label><input type="checkbox" id="nicSerial"> 串口（SERIAL）</label>
+              <label><input type="checkbox" id="nicAcm"> ACM 串口</label>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn primary" id="nicApply">提交</button>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div>修改模式或功能会立即重新枚举 USB；切换网卡类型会写入 NV select_type。</div></div>
+        </div>
+      </section>
+
+      <!-- 登录页管理 -->
+      <section class="panel" id="panel-loginpage">
+        <div class="card">
+          <div class="card-head">
+            <h2>登录页与主题</h2>
+            <button type="button" class="btn ghost sm" id="lpRefresh">刷新</button>
+          </div>
+          <div class="lp-layout">
+            <div class="lp-form">
+              <div class="sub-title">主题色</div>
+              <div class="form-row">
+                <label for="lpColorHex">主题色</label>
+                <div class="field-wrap">
+                  <div class="color-row">
+                    <input type="color" class="color-picker" id="lpColor" value="#39c5bb" title="选择主题色">
+                    <input type="text" id="lpColorHex" class="color-hex" value="#39C5BB" maxlength="7">
+                    <span class="swatches" id="lpSwatches">
+                      <i data-color="#39C5BB" class="on" style="background:#39c5bb" title="#39C5BB"></i>
+                      <i data-color="#2F9BD6" style="background:#2f9bd6" title="#2F9BD6"></i>
+                      <i data-color="#7A5CD6" style="background:#7a5cd6" title="#7A5CD6"></i>
+                      <i data-color="#E05A8A" style="background:#e05a8a" title="#E05A8A"></i>
+                      <i data-color="#F08A3C" style="background:#f08a3c" title="#F08A3C"></i>
+                      <i data-color="#3A9D5D" style="background:#3a9d5d" title="#3A9D5D"></i>
+                    </span>
+                  </div>
+                  <div class="field-tip">应用于全站按钮、选中导航、链接、输入框焦点与登录页强调色；默认 #39C5BB</div>
+                </div>
+              </div>
+              <div class="sub-divider"></div>
+              <div class="sub-title">欢迎语与外观</div>
+              <div class="form-row">
+                <label for="lpUser">用户称呼</label>
+                <div class="field-wrap">
+                  <input type="text" id="lpUser" maxlength="16" value="管理员">
+                  <div class="field-tip">显示在欢迎语“欢迎，____”处，例如：管理员 / penguin</div>
+                </div>
+              </div>
+              <div class="form-row">
+                <label for="lpMate">角色称呼</label>
+                <div class="field-wrap">
+                  <input type="text" id="lpMate" maxlength="16" value="初音">
+                  <div class="field-tip">显示在欢迎语“____在这里等你很久了”处，例如：初音</div>
+                </div>
+              </div>
+              <div class="form-row top">
+                <label for="lpHint">登录提示</label>
+                <div class="field-wrap">
+                  <textarea id="lpHint" rows="2" maxlength="200"></textarea>
+                  <div class="field-tip">显示在登录密码框下方，最多两行</div>
+                </div>
+              </div>
+              <div class="form-row">
+                <label>背景纹理</label>
+                <div class="field-wrap">
+                  <label class="chk"><input type="checkbox" id="lpStripes" checked> 显示整面斜纹背景</label>
+                  <div class="field-tip">控制登录页左侧深青区域是否显示斜纹，关闭后仅保留深青渐变</div>
+                </div>
+              </div>
+              <div class="form-row top">
+                <label>头像图片</label>
+                <div class="field-wrap">
+                  <div class="avatar-row">
+                    <div class="avatar-thumb"><img id="lpAvatarThumb" src="assets/head_cyan.png" alt=""></div>
+                    <div>
+                      <button type="button" class="btn" id="lpAvatarPick">更换图片</button>
+                      <button type="button" class="btn" id="lpAvatarReset">恢复默认</button>
+                      <div class="field-tip" style="margin-top:6px;">建议正方形图片，PNG / JPG，不超过 200KB</div>
+                    </div>
+                  </div>
+                  <input type="file" id="lpAvatarFile" accept="image/png,image/jpeg" style="display:none">
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn primary" id="lpSave">提交</button>
+                <button type="button" class="btn" id="lpReset">恢复默认</button>
+              </div>
+              <div class="form-note"><span class="help-icon">?</span><div>保存后立即写入设备并在登录页生效；登录页配置仅作用于本独立前端，不会修改原厂 Web 登录页与页面。</div></div>
+            </div>
+            <div class="lp-preview-col">
+              <div class="preview-cap">登录页实时预览</div>
+              <div class="lp-preview stripes-on" id="lpPreview">
+                <div class="lp-preview-brand">
+                  <div class="t">ZX297520 控制台</div>
+                  <div class="s">MIKU EDITION</div>
+                </div>
+                <div class="lp-preview-avatar"><img id="lpPreviewAvatar" src="assets/head_cyan.png" alt=""></div>
+                <div class="lp-preview-welcome" id="lpPreviewWelcome"></div>
+                <div class="lp-preview-form">
+                  <div class="h">管理登录</div>
+                  <div class="inp"></div>
+                  <div class="btn">登 录</div>
+                </div>
+              </div>
+              <div class="preview-tip">预览随左侧输入实时变化，实际显示以登录页为准。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 关于 -->
+      <section class="panel" id="panel-about">
+        <div class="card">
+          <div class="card-head"><h2>关于</h2></div>
+          <div class="form-row"><label>程序名称</label><div class="val">ZX297520 控制台</div></div>
+          <div class="form-row"><label>版本</label><div class="val" id="aboutVersion">v1.0.0</div></div>
+          <div class="form-row"><label>作者</label><div class="val">punguin-32k</div></div>
+          <div class="form-row"><label>项目说明</label><div class="val">ZX297520 / MZ805 独立 Web 控制台与设备端助手</div></div>
+          <div class="form-row"><label>开源项目</label><div class="val"><a id="aboutProject" href="https://github.com/punguin-32k/zx297520_39_web" target="_blank" rel="noopener">GitHub</a></div></div>
+          <div class="form-note"><span class="help-icon">?</span><div>独立前端由 z39webd 通过 -s / --s &lt;dir&gt; 静态提供，所有设备操作需登录后使用；登录页配置保存在设备本地。</div></div>
+        </div>
+      </section>
+
+      <div id="footer">By punguin-32k &nbsp;·&nbsp; V1.0.0 &nbsp;·&nbsp; <a id="footProject" href="https://github.com/punguin-32k/zx297520_39_web" target="_blank" rel="noopener">GitHub</a></div>
     </div>
-  </header>
-
-  <nav class="tabs" id="tabs">
-    <button class="tab active" data-tab="baseband">设备信息</button>
-    <button class="tab" data-tab="band">频段锁定</button>
-    <button class="tab" data-tab="cell">小区锁定</button>
-    <button class="tab" data-tab="debug">命令调试</button>
-    <button class="tab" data-tab="nic">网卡配置</button>
-    <button class="tab" data-tab="about">关于</button>
-  </nav>
-
-  <main class="main">
-    <!-- 设备信息 -->
-    <section class="panel active" id="panel-baseband">
-      <div class="card">
-        <div class="card-head">
-          <h2>当前设备信息</h2>
-          <button class="btn ghost sm" id="bbRefresh">刷新</button>
-        </div>
-        <div class="info-grid">
-          <div class="info-item"><span>SN</span><strong id="bbSn">--</strong></div>
-          <div class="info-item"><span>IMEI</span><strong id="bbImei">--</strong></div>
-          <div class="info-item"><span>Wi-Fi MAC</span><strong id="bbWifiMac">--</strong></div>
-          <div class="info-item"><span>LAN MAC</span><strong id="bbLanMac">--</strong></div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h2>修改基带信息</h2></div>
-        <div class="form-row">
-          <label for="inSn">SN（14 位数字）</label>
-          <div class="inline">
-            <input id="inSn" maxlength="14" inputmode="numeric" placeholder="14 位数字">
-            <button class="btn" id="btnSetSn">保存</button>
-          </div>
-        </div>
-        <div class="form-row">
-          <label for="inImei">IMEI（15 位数字）</label>
-          <div class="inline">
-            <input id="inImei" maxlength="15" inputmode="numeric" placeholder="15 位数字">
-            <button class="btn" id="btnSetImei">保存</button>
-          </div>
-        </div>
-        <div class="form-row">
-          <label for="inWifiMac">Wi-Fi MAC</label>
-          <div class="inline">
-            <input id="inWifiMac" maxlength="17" placeholder="XX:XX:XX:XX:XX:XX">
-            <button class="btn" id="btnSetWifi">保存</button>
-          </div>
-        </div>
-        <div class="form-row">
-          <label for="inLanMac">LAN MAC</label>
-          <div class="inline">
-            <input id="inLanMac" maxlength="17" placeholder="XX:XX:XX:XX:XX:XX">
-            <button class="btn" id="btnSetLan">保存</button>
-          </div>
-        </div>
-        <p class="hint">IMEI 写入后建议重启设备生效；修改识别信息可能导致联网异常，请谨慎操作。</p>
-      </div>
-    </section>
-
-    <!-- 频段锁定 -->
-    <section class="panel" id="panel-band">
-      <div class="card">
-        <div class="card-head">
-          <h2>频段状态</h2>
-          <button class="btn ghost sm" id="bandRefresh">刷新</button>
-        </div>
-        <div class="info-grid three">
-          <div class="info-item"><span>支持频段</span><strong id="bandSupport">--</strong></div>
-          <div class="info-item"><span>已锁频段</span><strong id="bandLocked">--</strong></div>
-          <div class="info-item"><span>当前驻留</span><strong id="bandReside">--</strong></div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-head">
-          <h2>选择要锁定的频段</h2>
-          <div class="btn-row">
-            <button class="btn ghost sm" id="bandSelectAll">全选</button>
-            <button class="btn ghost sm" id="bandClearAll">清空</button>
-            <button class="btn primary sm" id="bandApply">提交锁定</button>
-          </div>
-        </div>
-        <div id="bandList" class="chip-grid"><span class="muted">加载中...</span></div>
-        <p class="hint">提交后会写入锁定频段并复位模组，网络会短暂中断。</p>
-      </div>
-    </section>
-
-    <!-- 小区锁定 -->
-    <section class="panel" id="panel-cell">
-      <div class="card">
-        <div class="card-head">
-          <h2>小区状态</h2>
-          <button class="btn ghost sm" id="cellRefresh">刷新</button>
-        </div>
-        <div class="info-grid three">
-          <div class="info-item"><span>网络类型</span><strong id="cellNet">--</strong></div>
-          <div class="info-item"><span>驻留频段</span><strong id="cellBand">--</strong></div>
-          <div class="info-item"><span>频点 (ARFCN)</span><strong id="cellArfcn">--</strong></div>
-          <div class="info-item"><span>小区 PCI</span><strong id="cellPci">--</strong></div>
-          <div class="info-item"><span>小区 CI</span><strong id="cellCi">--</strong></div>
-          <div class="info-item"><span>SIM 状态</span><strong id="cellCpin">--</strong></div>
-          <div class="info-item"><span>锁定状态</span><strong id="cellLockState">--</strong></div>
-          <div class="info-item"><span>锁定小区</span><strong id="cellLockSet">--</strong></div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-head">
-          <h2>附近小区</h2>
-          <button class="btn ghost sm" id="nbRefresh">刷新搜索</button>
-        </div>
-        <div id="nbStatus" class="hint">点击“刷新搜索”扫描附近小区。</div>
-        <div class="table-wrap">
-          <table class="table">
-            <thead><tr><th>小区 CI</th><th>频段</th><th>频点</th><th>PCI</th><th>TAC</th><th>RSRP</th><th></th></tr></thead>
-            <tbody id="nbBody"><tr><td colspan="7" class="muted center">暂无数据</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h2>小区锁定</h2></div>
-        <div class="form-row">
-          <label for="cellLockAction">操作</label>
-          <div class="inline">
-            <select id="cellLockAction">
-              <option value="1">锁定</option>
-              <option value="0">解锁</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <label for="cellArfcnIn">频点 (ARFCN)</label>
-          <div class="inline"><input id="cellArfcnIn" maxlength="6" inputmode="numeric" placeholder="1-6 位数字"></div>
-        </div>
-        <div class="form-row">
-          <label for="cellPciIn">小区 PCI（可选）</label>
-          <div class="inline"><input id="cellPciIn" maxlength="3" inputmode="numeric" placeholder="0-3 位数字"></div>
-        </div>
-        <div class="btn-row">
-          <button class="btn primary" id="cellApply">提交</button>
-          <button class="btn ghost" id="cellRestore">填入当前设置</button>
-        </div>
-        <p class="hint">锁定后会复位模组，网络会短暂中断。</p>
-      </div>
-    </section>
-
-    <!-- 命令调试 -->
-    <section class="panel" id="panel-debug">
-      <div class="card">
-        <div class="card-head">
-          <h2>命令调试</h2>
-          <div class="seg" id="dbgType">
-            <button class="seg-btn active" data-type="at">AT 命令</button>
-            <button class="seg-btn" data-type="shell">Shell 命令</button>
-          </div>
-        </div>
-        <div id="dbgAtBox">
-          <div class="inline">
-            <input id="dbgAtCmd" maxlength="60" placeholder="例如 AT+CSQ" autocomplete="off">
-            <button class="btn primary" id="dbgAtRun">执行</button>
-          </div>
-          <div class="chip-grid small" id="dbgAtQuick"></div>
-        </div>
-        <div id="dbgShellBox" class="hidden">
-          <textarea id="dbgShellCmd" rows="3" placeholder="例如: ls -l /tmp"></textarea>
-          <div class="btn-row"><button class="btn primary" id="dbgShellRun">执行</button></div>
-        </div>
-        <div class="console-head">
-          <span>输出</span>
-          <button class="btn ghost xs" id="dbgClear">清空</button>
-        </div>
-        <pre id="dbgOut" class="console"></pre>
-      </div>
-    </section>
-
-    <!-- 网卡配置 -->
-    <section class="panel" id="panel-nic">
-      <div class="card">
-        <div class="card-head">
-          <h2>当前网卡配置</h2>
-          <button class="btn ghost sm" id="nicRefresh">刷新</button>
-        </div>
-        <div class="info-grid three">
-          <div class="info-item"><span>当前模式</span><strong id="nicModeState">--</strong></div>
-          <div class="info-item"><span>Functions</span><strong id="nicFuncs">--</strong></div>
-          <div class="info-item"><span>网卡类型</span><strong id="nicNetState">--</strong></div>
-          <div class="info-item"><span>ADB / adbd</span><strong id="nicAdbState">--</strong></div>
-          <div class="info-item"><span>NV select_type</span><strong id="nicNetNv">--</strong></div>
-          <div class="info-item"><span>usb_enum_mode</span><strong id="nicEnumMode">--</strong></div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h2>修改配置</h2></div>
-        <div class="form-row">
-          <label for="nicMode">模式</label>
-          <div class="inline">
-            <select id="nicMode">
-              <option value="1">调试模式（ADB 开启）</option>
-              <option value="0">用户模式（仅网卡）</option>
-              <option value="2">仅 AT 模式（工厂）</option>
-              <option value="3">AMT 模式</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <label for="nicNet">网卡类型</label>
-          <div class="inline">
-            <select id="nicNet">
-              <option value="rndis">RNDIS（通用）</option>
-              <option value="ecm">ECM（Linux/macOS）</option>
-              <option value="mbim">MBIM（Windows 不可用）</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row top">
-          <label>功能</label>
-          <div class="check-grid">
-            <label><input type="checkbox" id="nicAdb"> ADB 调试</label>
-            <label><input type="checkbox" id="nicRndis"> <span id="nicNetLabel">网卡（RNDIS）</span></label>
-            <label><input type="checkbox" id="nicDiag"> 诊断口（DIAG）</label>
-            <label><input type="checkbox" id="nicSerial"> 串口（SERIAL）</label>
-            <label><input type="checkbox" id="nicAcm"> ACM 串口</label>
-          </div>
-        </div>
-        <div class="btn-row"><button class="btn primary" id="nicApply">提交</button></div>
-        <p class="hint">修改模式或功能会立即重新枚举 USB；切换网卡类型会写入 NV select_type。</p>
-      </div>
-    </section>
-
-    <!-- 关于 -->
-    <section class="panel" id="panel-about">
-      <div class="card about">
-        <div class="brand-badge">Z39</div>
-        <h2>zx297520_39_webd</h2>
-        <p class="about-version">By punguin-32k · <span id="aboutVersion">v1.0.0</span></p>
-        <p>ZX297520 / MZ805 39 端口独立 Web 控制台与后端助手。</p>
-        <p><a id="aboutProject" href="https://github.com/punguin-32k/zx297520_39_web" target="_blank" rel="noopener">https://github.com/punguin-32k/zx297520_39_web</a></p>
-        <p class="hint">独立前端通过 39 端口由 z39webd 静态提供（-s / --s &lt;dir&gt;），所有操作均需登录后使用。</p>
-      </div>
-    </section>
-  </main>
+  </div>
 </div>
 
 <!-- 确认弹窗 -->
@@ -290,8 +403,8 @@
     <h3 id="modalTitle">确认</h3>
     <div id="modalBody" class="modal-body"></div>
     <div class="modal-actions">
-      <button class="btn ghost" id="modalCancel">取消</button>
-      <button class="btn primary" id="modalOk">确定</button>
+      <button type="button" class="btn" id="modalCancel">取消</button>
+      <button type="button" class="btn primary" id="modalOk">确定</button>
     </div>
   </div>
 </div>

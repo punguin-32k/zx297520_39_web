@@ -37,6 +37,24 @@ void send_json(int fd, int code, const char *body) {
     send_all(fd, body, blen);
 }
 
+void send_binary(int fd, const char *ctype, const char *data, unsigned len) {
+    char hdr[320];
+    char *p = hdr;
+    p = append(p, "HTTP/1.1 200 OK\r\nContent-Type: ");
+    p = append(p, ctype);
+    p = append(p, "\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: ");
+    {
+        int i = 0; unsigned v = len;
+        char tmp[16];
+        if (!v) tmp[i++] = '0';
+        while (v) { tmp[i++] = (char)('0' + v % 10); v /= 10; }
+        while (i) *p++ = tmp[--i];
+    }
+    p = append(p, "\r\n\r\n");
+    send_all(fd, hdr, (unsigned)(p - hdr));
+    if (len) send_all(fd, data, len);
+}
+
 void send_204(int fd) {
     const char *r = "HTTP/1.1 204 No Content\r\n"
                     "Access-Control-Allow-Origin: *\r\n"

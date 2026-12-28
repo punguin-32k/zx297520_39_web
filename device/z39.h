@@ -60,7 +60,21 @@ extern long syscall6(long n, long a, long b, long c, long d, long e, long f);
 #define DBG_SHELL_TIMEOUT 15
 #define DBG_AT_TIMEOUT 10
 
+#define LP_CONF_PATH   "/etc_rw/z39web_login.conf"
+#define LP_CONF_TMP    "/etc_rw/z39web_login.tmp"
+#define LP_AVATAR_PATH "/etc_rw/z39web_avatar"
+#define LP_AVATAR_TMP  "/etc_rw/z39web_avatar.tmp"
+#define LP_AVATAR_MAX  (200 * 1024)
+
 struct sockaddr_in { u16 family; u16 port; u32 addr; u8 pad[8]; };
+struct lp_config {
+    char user[64];
+    char mate[64];
+    char hint1[192];
+    char hint2[192];
+    char theme[8];
+    int stripes;
+};
 struct dbg_pollfd { int fd; short events; short revents; };
 
 /* util.c */
@@ -168,9 +182,24 @@ int nic_funcs_is_custom(const char *funcs);
 void adb_apply_mode(int mode);
 void adb_apply_all(int mode, const char *want, int net);
 
+/* loginpage.c */
+void lp_strcpy(char *dst, int dstsz, const char *src);
+void lp_trim_text(char *s);
+int lp_text_valid(const char *s, int maxbytes, int allow_empty);
+int lp_theme_valid(const char *s);
+void lp_theme_normalize(char *s);
+void lp_config_defaults(struct lp_config *c);
+void lp_config_load(struct lp_config *c);
+int lp_config_save(const struct lp_config *c);
+int lp_has_avatar(void);
+int lp_avatar_store_body(int cfd, const char *first, int firstlen, int total);
+void lp_avatar_remove(void);
+int lp_avatar_serve(int fd);
+
 /* http.c */
 u16 htons16(u16 v);
 void send_json(int fd, int code, const char *body);
+void send_binary(int fd, const char *ctype, const char *data, unsigned len);
 void send_204(int fd);
 void send_err(int fd, const char *err);
 

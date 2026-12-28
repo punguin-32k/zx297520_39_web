@@ -19,7 +19,7 @@
 - **命令调试**：`/debug/at`（`/bin/gsmtty`）与 `/debug/shell`（`/bin/sh -c`，输出上限与超时控制）
 - **网卡配置**：USB 模式（user/debug/factory/amt）、functions 组合（网卡/DIAG/ADB/SERIAL/ACM）、
   网卡类型（RNDIS/ECM/MBIM，写 NV `select_type` + 立即重枚举）
-- **独立 Web 控制台**：`frontend/`（原生 HTML/CSS/JS，无外部依赖），由 `z39webd` 在 39 端口直接静态提供；首次访问需使用设备管理密码登录，包含设备信息、频段锁定、小区锁定/邻区搜索、命令调试、网卡配置与关于页面
+- **独立 Web 控制台**：`frontend/`（原生 HTML/CSS/JS，无外部依赖，方案 F 深青侧栏布局，主色 `#39C5BB` 可配置），由 `z39webd` 在 39 端口直接静态提供；首次访问需使用设备管理密码登录（登录页与原厂 Web 共用登录态，含可配置欢迎语/提示/头像），包含设备信息、频段锁定、小区锁定/邻区搜索、命令调试、网卡配置、登录页管理与关于页面
 - **CLI 扩展**：GNU 风格短/长选项（`--help`、`--version`、`--port`、`--s/--serve`、`--ignore-lock`、`--lock-file`）、单实例文件锁
 - 所有外部命令带 5 秒超时并杀掉进程组，避免单线程服务被挂死的 `gsmtty` 阻塞
 
@@ -36,14 +36,15 @@
 | `device/cell.c` | 小区锁定、邻区扫描后台任务与缓存 |
 | `device/debug.c` | AT 输出清理、调试输出缓冲 |
 | `device/nic.c` | USB 模式/functions/网卡类型切换与 NV 持久化 |
-| `device/http.c` | 极简 HTTP 响应与 CORS 头 |
+| `device/http.c` | 极简 HTTP 响应、二进制响应与 CORS 头 |
+| `device/loginpage.c` | 登录页/主题配置读写（`/etc_rw/z39web_login.conf`）、头像保存与读取（`/etc_rw/z39web_avatar`） |
 | `device/web.c` | 39 端口静态 Web 文件服务（默认根目录 `/etc_ro/web`，`-s/--s` 可覆盖） |
 | `device/routes.c` | 请求解析、路由分发与各接口处理 |
 | `device/main.c` | 监听 socket、主循环与 `_start` 入口 |
 | `device/syscall.S` | `syscall6`（ARM AAPCS 7 参数系统调用桥） |
 | `device/link.ld` | 链接脚本（基址 `0x10000`） |
 | `Makefile` / `build.sh` | 构建脚本 |
-| `frontend/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg` |
+| `frontend/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg`、`assets/head_cyan.png`（默认头像，第三方同人插画，仅作界面装饰，版权归原作者） |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB 内核层能力调研与网卡类型实测记录（中文） |
 
 ## 构建
@@ -54,13 +55,13 @@
 ./build.sh        # 或者：make
 ```
 
-产物：`device/z39webd`（约 34 KB 静态 ELF，无 libc 依赖，仅原始系统调用）。
+产物：`device/z39webd`（约 45 KB 静态 ELF，无 libc 依赖，仅原始系统调用）。
 
 手动编译：
 
 ```sh
 mkdir -p build
-for f in util proc auth baseband band cell debug nic http routes main web; do
+for f in util proc auth baseband band cell debug nic http routes main web loginpage; do
   arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
     -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall \
     -c device/$f.c -o build/$f.o
@@ -98,7 +99,8 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 ```
 
 - 监听 `0.0.0.0:39`；不带 `-s` 时静态根目录回退为 `/etc_ro/web`。
-- 浏览器访问 `http://<设备IP>:39/`，首次进入需登录（设备管理密码，默认 `admin`，与 goahead Web 共用 NV 登录态）。
+- 浏览器访问 `http://<设备IP>:39/`，首次进入需登录（设备管理密码，默认 `admin`，与 goahead Web 共用 NV 登录态）；登录页提示“在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”。
+- 登录页配置（欢迎语称呼、登录提示、主题色、整面斜纹开关、头像）可在登录后于「登录页管理」中修改并实时预览，配置持久化在 `/etc_rw/z39web_login.conf`（/etc_rw -> /mnt/userdata/etc_rw）与 `/etc_rw/z39web_avatar`。
 - 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
 
 ## 鉴权
@@ -137,6 +139,12 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 | `POST /nic/set_mode` | `mode=0..3` | 兼容接口；运行时切换（按 NV `select_type` 选网卡类型），不写 NV；`invalid_mode` |
 | `POST /nic/set_adb` | `enable=1/0` | 兼容接口，等价于 `mode=1/0` |
 | `POST /nic/apply` | `mode=0..3&net=rndis/ecm/mbim&adb=0/1&rndis=0/1&diag=0/1&serial=0/1&acm=0/1` | 模式 + 网卡类型 + 功能一起应用并写 NV `select_type` + 重枚举。`net` 可省（取当前网卡类型或 rndis）；网卡勾选时以 net 名作为 functions 首项（如 `mbim,diag,adb,serial`），至少选一项。返回 `changed/mode/mode_name/net/net_nv/functions`；错误 `invalid_mode`/`invalid_net`/`invalid_funcs` |
+| `GET /loginpage/config` | — | 无需登录；返回登录页配置 `user`、`mate`、`hint1`、`hint2`、`theme`（`#RRGGBB`）、`stripes`（整面斜纹开关）、`has_avatar` |
+| `POST /loginpage/set` | 需登录；`user`、`mate`、`hint1`、`hint2`、`theme=#RRGGBB`、`stripes=0/1` | 保存登录页/主题配置到 `/etc_rw/z39web_login.conf`；错误 `invalid_user`/`invalid_mate`/`invalid_hint`/`invalid_theme`/`invalid_stripes`/`write_failed` |
+| `POST /loginpage/reset` | 需登录 | 恢复默认配置（管理员/初音、默认提示、`#39C5BB`、显示斜纹）并删除自定义头像 |
+| `POST /loginpage/avatar` | 需登录；请求体为 PNG/JPG 原始字节（≤200KB） | 校验文件头后保存为 `/etc_rw/z39web_avatar`；错误 `avatar_too_large`/`invalid_image`/`upload_failed` |
+| `POST /loginpage/avatar/delete` | 需登录 | 删除自定义头像（登录页回退到内置默认头像） |
+| `GET /loginpage/avatar` | — | 无需登录；返回已上传头像（`image/png` 或 `image/jpeg`，`Cache-Control: no-store`）；未上传返回 `not_found` |
 
 静态文件：`GET`/`HEAD` 请求未匹配任何 API 路由时，会从静态根目录（默认 `/etc_ro/web`，`-s/--s <dir>` 覆盖）读取并返回文件；`/` 映射到 `index.html`，拒绝包含 `..` 或反斜杠的路径。
 

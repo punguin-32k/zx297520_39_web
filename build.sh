@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 CC="${CC:-arm-none-eabi-gcc}"
 CFLAGS="-O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall"
 LDFLAGS="-T device/link.ld -Wl,--build-id=none"
-SRCS="util proc auth baseband band cell debug nic http routes main web"
+SRCS="util proc auth baseband band cell debug nic http routes main web loginpage"
 OBJS=""
 
 mkdir -p build

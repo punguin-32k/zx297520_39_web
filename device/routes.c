@@ -106,6 +106,118 @@ void handle_client(int cfd, const char *client_ip) {
         sys_close(cfd); return;
     }
 
+    if (seq(method, "GET") == 0 && seq(path, "/loginpage/config") == 0) {
+        struct lp_config cfg;
+        char json[1200], *jp = json;
+        lp_config_load(&cfg);
+        jp = append(jp, "{\"result\":\"success\",\"user\":\"");
+        jp = append_json_esc(jp, cfg.user);
+        jp = append(jp, "\",\"mate\":\"");
+        jp = append_json_esc(jp, cfg.mate);
+        jp = append(jp, "\",\"hint1\":\"");
+        jp = append_json_esc(jp, cfg.hint1);
+        jp = append(jp, "\",\"hint2\":\"");
+        jp = append_json_esc(jp, cfg.hint2);
+        jp = append(jp, "\",\"theme\":\"");
+        jp = append_json_esc(jp, cfg.theme);
+        jp = append(jp, "\",\"stripes\":");
+        jp = append(jp, cfg.stripes ? "true" : "false");
+        jp = append(jp, ",\"has_avatar\":");
+        jp = append(jp, lp_has_avatar() ? "true" : "false");
+        jp = append(jp, "}");
+        *jp = 0;
+        send_json(cfd, 200, json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/loginpage/avatar") == 0) {
+        if (!lp_avatar_serve(cfd)) send_err(cfd, "not_found");
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/loginpage/set") == 0) {
+        struct lp_config cfg;
+        char user[64], mate[64], h1[192], h2[192], th[16], st[8];
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        user[0] = mate[0] = h1[0] = h2[0] = th[0] = st[0] = 0;
+        if (query) {
+            get_param(query, "user", user, (int)sizeof(user));
+            get_param(query, "mate", mate, (int)sizeof(mate));
+            get_param(query, "hint1", h1, (int)sizeof(h1));
+            get_param(query, "hint2", h2, (int)sizeof(h2));
+            get_param(query, "theme", th, (int)sizeof(th));
+            get_param(query, "stripes", st, (int)sizeof(st));
+        }
+        if (!user[0] && body) {
+            get_param(body, "user", user, (int)sizeof(user));
+            get_param(body, "mate", mate, (int)sizeof(mate));
+            get_param(body, "hint1", h1, (int)sizeof(h1));
+            get_param(body, "hint2", h2, (int)sizeof(h2));
+            get_param(body, "theme", th, (int)sizeof(th));
+            get_param(body, "stripes", st, (int)sizeof(st));
+        }
+        lp_trim_text(user); lp_trim_text(mate); lp_trim_text(h1); lp_trim_text(h2); lp_trim_text(th);
+        if (!lp_text_valid(user, 48, 0)) { send_err(cfd, "invalid_user"); sys_close(cfd); return; }
+        if (!lp_text_valid(mate, 48, 0)) { send_err(cfd, "invalid_mate"); sys_close(cfd); return; }
+        if (!lp_text_valid(h1, 160, 0) || !lp_text_valid(h2, 160, 1)) { send_err(cfd, "invalid_hint"); sys_close(cfd); return; }
+        if (!lp_theme_valid(th)) { send_err(cfd, "invalid_theme"); sys_close(cfd); return; }
+        lp_theme_normalize(th);
+        if (seq(st, "0") != 0 && seq(st, "1") != 0) { send_err(cfd, "invalid_stripes"); sys_close(cfd); return; }
+        lp_config_defaults(&cfg);
+        memcpy(cfg.user, user, slen(user) + 1);
+        memcpy(cfg.mate, mate, slen(mate) + 1);
+        memcpy(cfg.hint1, h1, slen(h1) + 1);
+        memcpy(cfg.hint2, h2, slen(h2) + 1);
+        memcpy(cfg.theme, th, slen(th) + 1);
+        cfg.stripes = (seq(st, "1") == 0) ? 1 : 0;
+        if (lp_config_save(&cfg) != 0) {
+            send_err(cfd, "write_failed");
+            sys_close(cfd); return;
+        }
+        logmsg("[z39webd] loginpage set ok\n");
+        send_json(cfd, 200, "{\"result\":\"success\"}");
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/loginpage/reset") == 0) {
+        struct lp_config cfg;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        lp_config_defaults(&cfg);
+        if (lp_config_save(&cfg) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
+        lp_avatar_remove();
+        logmsg("[z39webd] loginpage reset ok\n");
+        send_json(cfd, 200, "{\"result\":\"success\"}");
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/loginpage/avatar/delete") == 0) {
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        lp_avatar_remove();
+        logmsg("[z39webd] loginpage avatar reset\n");
+        send_json(cfd, 200, "{\"result\":\"success\"}");
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/loginpage/avatar") == 0) {
+        int buffered, rc;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        if (content_len <= 0) { send_err(cfd, "invalid_image"); sys_close(cfd); return; }
+        if (content_len > LP_AVATAR_MAX) { send_err(cfd, "avatar_too_large"); sys_close(cfd); return; }
+        buffered = (int)(n - (long)(body - req));
+        rc = lp_avatar_store_body(cfd, body, buffered, content_len);
+        if (rc == 0) {
+            logmsg("[z39webd] loginpage avatar ok\n");
+            send_json(cfd, 200, "{\"result\":\"success\"}");
+        } else if (rc == -2) {
+            send_err(cfd, "avatar_too_large");
+        } else if (rc == -3) {
+            send_err(cfd, "invalid_image");
+        } else {
+            send_err(cfd, "upload_failed");
+        }
+        sys_close(cfd); return;
+    }
+
     if (seq(method, "GET") == 0 && seq(path, "/baseband/status") == 0) {
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
         {
