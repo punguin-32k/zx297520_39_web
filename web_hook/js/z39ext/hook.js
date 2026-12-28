@@ -1,0 +1,520 @@
+(function () {
+  "use strict";
+  if (window.Z39EXT && window.Z39EXT.installed) { return; }
+  var Z = window.Z39EXT = window.Z39EXT || {};
+  Z.installed = true;
+
+  /* z39ext - external hook for the stock ZTE web UI.
+   * Adds the z39 tool pages (module/band/cell/debug/nic) on top of the
+   * untouched stock web files. Only index.html gets one extra <script>. */
+
+  Z.routes = [
+    { hash: "#baseband_setting", path: "z39ext/baseband_setting", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false },
+    { hash: "#band_lock", path: "z39ext/bandlock", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false },
+    { hash: "#cell_lock", path: "z39ext/cell_lock", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false },
+    { hash: "#cmd_debug", path: "z39ext/cmd_debug", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false },
+    { hash: "#nic_config", path: "z39ext/nic_config", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false }
+  ];
+
+  Z.menuItems = [
+    { href: "#baseband_setting", key: "baseband_setting" },
+    { href: "#band_lock", key: "band_lock" },
+    { href: "#cell_lock", key: "cell_lock" },
+    { href: "#cmd_debug", key: "cmd_debug" },
+    { href: "#nic_config", key: "nic_config" }
+  ];
+
+  Z.i18n = {
+    "zh-cn": {
+  "copyright": "企鹅君Pungun &copy; 2010-2028 版权所有",
+  "sim_select": "卡选择",
+  "sim_type_RSIM_only": "外插卡",
+  "sim_type_ESIM1_only": "内置一",
+  "sim_type_ESIM2_only": "内置二",
+  "sim_type_ESIM3_only": "内置三",
+  "baseband_setting": "模组设置",
+  "baseband_status": "状态",
+  "baseband_sn": "SN",
+  "baseband_wifi_mac": "无线MAC",
+  "baseband_lan_mac": "有线MAC",
+  "baseband_mac_invalid": "MAC地址必须为12位十六进制",
+  "baseband_read": "读取",
+  "baseband_save": "保存",
+  "baseband_note": "修改SN/IMEI/MAC后需重启设备生效（SN为14位数字，IMEI为15位数字，MAC为12位十六进制）。",
+  "baseband_loading": "正在读取...",
+  "baseband_read_ok": "读取成功",
+  "baseband_saving": "正在保存...",
+  "baseband_saved": "保存成功，请重启设备生效",
+  "baseband_unchanged": "内容未修改",
+  "baseband_sn_invalid": "SN必须为14位数字",
+  "baseband_imei_invalid": "IMEI必须为15位数字",
+  "baseband_not_login": "登录状态失效，请重新登录",
+  "baseband_fail": "操作失败",
+  "baseband_rebooting": "正在重启设备...",
+  "band_lock": "频段锁定",
+  "band_current_reside": "当前使用频段",
+  "band_current_lock": "已锁定频段",
+  "band_select": "选择频段",
+  "band_lock_button": "锁定选择",
+  "band_lock_note": "锁定后稍等即可生效。",
+  "band_lock_none": "未锁定",
+  "band_read_failed": "获取频段信息失败",
+  "band_invalid": "频段选择无效",
+  "band_locking": "正在锁定...",
+  "band_select_empty": "请至少选择一个频段",
+  "band_lock_success": "频段锁定成功",
+  "band_lock_fail": "频段锁定失败",
+  "band_non_lte": "非LTE模式",
+  "band_no_reside": "无有效驻留频段",
+  "cell_lock": "小区锁定",
+  "cell_current_arfcn": "当前驻留频点",
+  "cell_current_pci": "当前驻留小区",
+  "cell_current_band": "当前驻留频段",
+  "cell_locked_arfcn": "已锁定频点",
+  "cell_locked_pci": "已锁定小区",
+  "cell_lock_state": "小区锁定状态",
+  "cell_lock_arfcn": "锁定频点",
+  "cell_lock_pci": "锁定小区",
+  "cell_lock_enable": "是否锁定小区",
+  "cell_lock_on": "锁定",
+  "cell_lock_off": "解锁",
+  "cell_locked": "已锁定",
+  "cell_unlocked": "未锁定",
+  "cell_lock_note": "锁定后稍等即可生效。",
+  "cell_lock_submit": "提交",
+  "cell_restore": "还原",
+  "cell_restored": "已还原为当前设置",
+  "cell_lock_arfcn_required": "锁定操作需要输入频点，小区ID可选",
+  "cell_lock_pci_invalid": "请输入正确小区ID",
+  "cell_lock_success": "小区锁定设置成功",
+  "cell_lock_fail": "小区锁定设置失败",
+  "cell_read_failed": "获取小区锁定信息失败",
+  "cell_applying": "正在提交...",
+  "cell_neighbors": "附近小区",
+  "neighbor_band": "频段",
+  "neighbor_arfcn": "频点",
+  "neighbor_pci": "小区(PCI)",
+  "neighbor_ci": "小区标识",
+  "neighbor_rsrp": "信号(RSRP)",
+  "neighbor_select": "选择",
+  "neighbor_serving": "当前",
+  "neighbor_none": "暂无附近小区信息",
+  "neighbor_scanning": "正在搜索附近小区...",
+  "neighbor_scanning_eta": "（预计还需约 {0} 秒）",
+  "neighbor_scanning_elapsed": "（已用 {0} 秒）",
+  "neighbor_idle": "点击“刷新”搜索附近小区",
+  "neighbor_read_failed": "获取附近小区信息失败",
+  "neighbor_selected": "已填入锁定频点与小区",
+  "cell_neighbors_note": "点击“选择”快速填入锁定频点与小区，然后点击“提交”生效；附近小区搜索通常需要 1~2 分钟，可点击下方“刷新”重新搜索。",
+  "cmd_debug": "命令调试",
+  "cmd_debug_mode": "执行方式",
+  "cmd_debug_mode_at": "AT 命令",
+  "cmd_debug_mode_shell": "Shell 命令",
+  "cmd_debug_command": "命令",
+  "cmd_debug_common": "常用命令",
+  "cmd_debug_exclusive": "独占命令",
+  "cmd_debug_output": "输出",
+  "cmd_debug_exec": "执行",
+  "cmd_debug_clear": "清空",
+  "cmd_debug_empty_cmd": "请输入命令",
+  "cmd_debug_invalid_at": "请输入以 AT 开头的命令",
+  "cmd_debug_too_long": "命令过长",
+  "cmd_debug_running": "正在执行...",
+  "cmd_debug_done": "执行完成",
+  "cmd_debug_fail": "执行失败",
+  "cmd_debug_timeout": "执行超时，已终止",
+  "cmd_debug_truncated": "输出过长，已截断",
+  "cmd_debug_note_at": "AT 模式：命令需以 AT 开头（最长 60 字符），通过 /bin/gsmtty 发送到模组并显示原始应答；「常用命令」包含圈内常用指令（CGEQOSRDP=1、BOARDNUM?、ZCARDSWITCH?）与标准 3GPP 指令，「独占命令」为 libatext 逆向得到的 ZTE 扩展指令（ZFLAG?、PLATFORM?、READIMEI?、SSID?、WIFIKEY?、USBMAC?、BATDET?、PHONEMODE?、ZMODE?、ZLANENABLE?、WDT?、WDTP?、ZCATMODE?、GPIO_DETECT?、IPR? 等）。",
+  "cmd_debug_note_shell": "Shell 模式：通过 /bin/sh -c 执行（最长 1024 字符），单次最长 15 秒，输出上限约 8KB；点击“清空”可清除输出。",
+  "nic_config": "网卡配置",
+  "nic_current_mode": "当前模式",
+  "nic_mode": "模式",
+  "nic_mode_debug": "调试模式（ADB 开启）",
+  "nic_mode_user": "用户模式（仅网卡）",
+  "nic_mode_factory": "仅 AT 模式（工厂）",
+  "nic_mode_amt": "AMT 模式（危险）",
+  "nic_mode_applying": "正在切换...",
+  "nic_mode_ok": "切换成功",
+  "nic_mode_fail": "切换失败",
+  "nic_mode_timeout": "切换超时，请刷新页面确认状态",
+  "nic_mode_usb_off": "已切换，USB 网卡与 ADB 已断开；可通过设备 WiFi 或重启设备恢复",
+  "nic_switched_off": "已切换，USB 网卡与 ADB 已断开",
+  "nic_read_failed": "获取网卡配置失败",
+  "nic_apply": "提交",
+  "nic_confirm_factory": "切换到仅 AT 模式后 USB 网卡与 ADB 会断开，当前 USB 网络将不可用（可通过设备 WiFi 或重启设备恢复）。是否继续？",
+  "nic_confirm_amt": "AMT 模式有风险：切换后 USB 网卡与 ADB 会断开，可能无法通过当前连接返回（可通过设备 WiFi 或重启设备恢复）。是否继续？",
+  "nic_config_note": "模式或功能修改后立即重新枚举 USB。网卡类型：RNDIS 通用；ECM 仅供 Linux/macOS（Windows 无驱动）；MBIM 当前固件在 Windows 下不可用（设备报代码 43）；不提供 NDIS（内核未注册 f_ndis）。RNDIS/MBIM 写入 NV select_type，重启保持；ECM 仅当前生效，重启回到 RNDIS。",
+  "nic_funcs": "配置对应串口功能",
+  "nic_func_adb": "ADB 调试",
+  "nic_func_rndis": "网卡（RNDIS）",
+  "nic_func_diag": "诊断口（DIAG）",
+  "nic_func_serial": "串口（SERIAL）",
+  "nic_func_acm": "ACM 串口",
+  "nic_func_apply": "应用功能组合",
+  "nic_func_invalid": "请至少选择一项功能",
+  "nic_func_confirm_no_rndis": "未选择网卡功能，应用后 USB 网络将不可用（可通过 ADB 或重启恢复），是否继续？",
+  "nic_func_confirm_no_adb": "未选择 ADB 调试，应用后将无法使用 ADB（可通过设备 WiFi 或重启恢复），是否继续？",
+  "nic_func_confirm_no_net_no_adb": "未选择网卡功能与 ADB，应用后 USB 网络与 ADB 都将不可用（可通过设备 WiFi 或重启恢复），是否继续？",
+  "nic_mode_custom": "（自定义）",
+  "nic_net_type": "网卡类型",
+  "nic_net_rndis": "RNDIS（Windows 通用）",
+  "nic_net_ecm": "ECM（Linux/macOS）",
+  "nic_net_mbim": "MBIM（Windows 不可用）",
+  "nic_func_ecm": "网卡（ECM）",
+  "nic_func_mbim": "网卡（MBIM）",
+  "nic_net_invalid": "不支持的网卡类型",
+  "nic_tip_net_off": "USB 网卡将关闭",
+  "nic_tip_adb_off": "ADB 调试将关闭",
+  "nic_tip_mbim": "当前固件 MBIM 可能不可用（Windows 下设备报代码 43）",
+  "nic_tip_ecm_win": "ECM 在 Windows 下无驱动，USB 网卡将不可用",
+  "nic_tip_sep": "；",
+  "nic_net_timeout_lost": "已提交，但当前连接已断开，无法确认结果；可改用设备 Wi-Fi 访问或重新连接后刷新确认。"
+},
+    "en": {
+  "copyright": "penguin &copy; 2010-2028 Corporation. All rights reserved",
+  "sim_select": "SIM Card Selection",
+  "sim_type_RSIM_only": "SIM",
+  "sim_type_ESIM1_only": "ESIM1",
+  "sim_type_ESIM2_only": "ESIM2",
+  "sim_type_ESIM3_only": "ESIM3",
+  "baseband_setting": "Baseband Settings",
+  "baseband_status": "Status",
+  "baseband_sn": "SN",
+  "baseband_wifi_mac": "Wireless MAC",
+  "baseband_lan_mac": "Wired MAC",
+  "baseband_mac_invalid": "MAC must be 12 hex digits",
+  "baseband_read": "Read",
+  "baseband_save": "Save",
+  "baseband_note": "Reboot is required after changing SN/IMEI/MAC (SN: 14 digits, IMEI: 15 digits, MAC: 12 hex digits).",
+  "baseband_loading": "Reading...",
+  "baseband_read_ok": "Read OK",
+  "baseband_saving": "Saving...",
+  "baseband_saved": "Saved. Please reboot the device.",
+  "baseband_unchanged": "No change",
+  "baseband_sn_invalid": "SN must be 14 digits",
+  "baseband_imei_invalid": "IMEI must be 15 digits",
+  "baseband_not_login": "Session expired, please login again",
+  "baseband_fail": "Operation failed",
+  "baseband_rebooting": "Rebooting...",
+  "band_lock": "Band Lock",
+  "band_current_reside": "Current Band",
+  "band_current_lock": "Locked Bands",
+  "band_select": "Select Bands",
+  "band_lock_button": "Lock Selected",
+  "band_lock_note": "Wait a moment after locking for it to take effect.",
+  "band_lock_none": "Unlocked",
+  "band_read_failed": "Failed to get band info",
+  "band_invalid": "Invalid band selection",
+  "band_locking": "Locking...",
+  "band_select_empty": "Please select at least one band",
+  "band_lock_success": "Band lock succeeded",
+  "band_lock_fail": "Band lock failed",
+  "band_non_lte": "Non-LTE mode",
+  "band_no_reside": "No valid camped band",
+  "cell_lock": "Cell Lock",
+  "cell_current_arfcn": "Current ARFCN",
+  "cell_current_pci": "Current Cell (PCI)",
+  "cell_current_band": "Current Band",
+  "cell_locked_arfcn": "Locked ARFCN",
+  "cell_locked_pci": "Locked Cell (PCI)",
+  "cell_lock_state": "Cell Lock State",
+  "cell_lock_arfcn": "Lock ARFCN",
+  "cell_lock_pci": "Lock Cell (PCI)",
+  "cell_lock_enable": "Cell Lock Enable",
+  "cell_lock_on": "Lock",
+  "cell_lock_off": "Unlock",
+  "cell_locked": "Locked",
+  "cell_unlocked": "Unlocked",
+  "cell_lock_note": "Wait a moment after locking for it to take effect.",
+  "cell_lock_submit": "Submit",
+  "cell_restore": "Restore",
+  "cell_restored": "Restored to current settings",
+  "cell_lock_arfcn_required": "ARFCN is required to lock (Cell ID optional)",
+  "cell_lock_pci_invalid": "Please enter a valid Cell ID",
+  "cell_lock_success": "Cell lock succeeded",
+  "cell_lock_fail": "Cell lock failed",
+  "cell_read_failed": "Failed to get cell lock info",
+  "cell_applying": "Submitting...",
+  "cell_neighbors": "Nearby Cells",
+  "neighbor_band": "Band",
+  "neighbor_arfcn": "ARFCN",
+  "neighbor_pci": "Cell (PCI)",
+  "neighbor_ci": "Cell ID",
+  "neighbor_rsrp": "Signal (RSRP)",
+  "neighbor_select": "Select",
+  "neighbor_serving": "Current",
+  "neighbor_none": "No nearby cell information",
+  "neighbor_scanning": "Searching for nearby cells...",
+  "neighbor_scanning_eta": "(about {0}s remaining)",
+  "neighbor_scanning_elapsed": "({0}s elapsed)",
+  "neighbor_idle": "Click \"Refresh\" to search nearby cells",
+  "neighbor_read_failed": "Failed to get nearby cell information",
+  "neighbor_selected": "ARFCN and Cell filled",
+  "cell_neighbors_note": "Click \"Select\" to fill ARFCN and Cell, then click Submit; the nearby cell search usually takes 1-2 minutes; click \"Refresh\" below to search again.",
+  "cmd_debug": "Command Debug",
+  "cmd_debug_mode": "Execution Mode",
+  "cmd_debug_mode_at": "AT Command",
+  "cmd_debug_mode_shell": "Shell Command",
+  "cmd_debug_command": "Command",
+  "cmd_debug_common": "Common Commands",
+  "cmd_debug_exclusive": "Exclusive Commands",
+  "cmd_debug_output": "Output",
+  "cmd_debug_exec": "Execute",
+  "cmd_debug_clear": "Clear",
+  "cmd_debug_empty_cmd": "Please enter a command",
+  "cmd_debug_invalid_at": "Command must start with AT",
+  "cmd_debug_too_long": "Command is too long",
+  "cmd_debug_running": "Executing...",
+  "cmd_debug_done": "Done",
+  "cmd_debug_fail": "Execution failed",
+  "cmd_debug_timeout": "Timed out and terminated",
+  "cmd_debug_truncated": "Output truncated",
+  "cmd_debug_note_at": "AT mode: command must start with AT (max 60 chars), sent to the modem via /bin/gsmtty; \"Common Commands\" contains the popular commands (CGEQOSRDP=1, BOARDNUM?, ZCARDSWITCH?) and standard 3GPP commands; \"Exclusive Commands\" are ZTE extension commands recovered from libatext (ZFLAG?, PLATFORM?, READIMEI?, SSID?, WIFIKEY?, USBMAC?, BATDET?, PHONEMODE?, ZMODE?, ZLANENABLE?, WDT?, WDTP?, ZCATMODE?, GPIO_DETECT?, IPR?, etc).",
+  "cmd_debug_note_shell": "Shell mode: executed via /bin/sh -c (max 1024 chars); 15 seconds timeout per command, about 8KB output limit. Click \"Clear\" to clear the output.",
+  "nic_config": "NIC Configuration",
+  "nic_current_mode": "Current Mode",
+  "nic_mode": "Mode",
+  "nic_mode_debug": "Debug Mode (ADB on)",
+  "nic_mode_user": "User Mode (RNDIS only)",
+  "nic_mode_factory": "AT Only (Factory)",
+  "nic_mode_amt": "AMT Mode (Dangerous)",
+  "nic_mode_applying": "Switching...",
+  "nic_mode_ok": "Switched",
+  "nic_mode_fail": "Switch failed",
+  "nic_mode_timeout": "Switch timed out, please refresh to check status",
+  "nic_mode_usb_off": "Switched; USB network and ADB are now disconnected. Use device WiFi or reboot to recover.",
+  "nic_switched_off": "Switched, USB network and ADB disconnected",
+  "nic_read_failed": "Failed to get NIC configuration",
+  "nic_apply": "Submit",
+  "nic_confirm_factory": "After switching to AT Only mode, the USB network and ADB will disconnect and the current USB network will be unavailable (recover via device WiFi or reboot). Continue?",
+  "nic_confirm_amt": "AMT mode is risky: the USB network and ADB will disconnect after switching and you may not be able to return through the current connection (recover via device WiFi or reboot). Continue?",
+  "nic_config_note": "Mode or function changes re-enumerate USB immediately. NIC type: RNDIS is universal; ECM is for Linux/macOS only (no Windows driver); MBIM is unusable on this firmware under Windows (device reports Code 43); NDIS is not offered (no f_ndis in kernel). RNDIS/MBIM are stored in NV select_type and persist across reboots; ECM is runtime-only and returns to RNDIS after reboot.",
+  "nic_funcs": "Configure port functions",
+  "nic_func_adb": "ADB debugging",
+  "nic_func_rndis": "Network (RNDIS)",
+  "nic_func_diag": "Diagnostics (DIAG)",
+  "nic_func_serial": "Serial (SERIAL)",
+  "nic_func_acm": "ACM serial",
+  "nic_func_apply": "Apply functions",
+  "nic_func_invalid": "Select at least one function",
+  "nic_func_confirm_no_rndis": "The network function is not selected. After applying, the USB network will be unavailable (recover via ADB or reboot). Continue?",
+  "nic_func_confirm_no_adb": "ADB debugging is not selected. After applying, ADB will be unavailable (recover via device WiFi or reboot). Continue?",
+  "nic_func_confirm_no_net_no_adb": "Neither the network function nor ADB is selected. After applying, both the USB network and ADB will be unavailable (recover via device WiFi or reboot). Continue?",
+  "nic_mode_custom": "(custom)",
+  "nic_net_type": "NIC type",
+  "nic_net_rndis": "RNDIS (universal)",
+  "nic_net_ecm": "ECM (Linux/macOS)",
+  "nic_net_mbim": "MBIM (unavailable on Windows)",
+  "nic_func_ecm": "Network (ECM)",
+  "nic_func_mbim": "Network (MBIM)",
+  "nic_net_invalid": "Unsupported NIC type",
+  "nic_tip_net_off": "USB network will be turned off",
+  "nic_tip_adb_off": "ADB debugging will be turned off",
+  "nic_tip_mbim": "MBIM may be unusable on this firmware (Code 43 on Windows)",
+  "nic_tip_ecm_win": "Windows has no ECM driver; USB network will be unavailable",
+  "nic_tip_sep": ";",
+  "nic_net_timeout_lost": "Submitted, but the connection is down; access via device Wi-Fi or reconnect and refresh to confirm."
+}
+  };
+
+  Z.lang = function () {
+    var l = window.CURRENT_LANGUAGE || (document.body && document.body.getAttribute("lang")) || "zh-cn";
+    l = String(l).toLowerCase();
+    return l.indexOf("en") === 0 ? "en" : "zh-cn";
+  };
+  Z.hasKey = function (key) {
+    return Object.prototype.hasOwnProperty.call(Z.i18n["zh-cn"], key) || Object.prototype.hasOwnProperty.call(Z.i18n["en"], key);
+  };
+  Z.text = function (key) {
+    var d = Z.i18n[Z.lang()] || Z.i18n["zh-cn"];
+    return d[key] != null ? d[key] : (Z.i18n["zh-cn"][key] != null ? Z.i18n["zh-cn"][key] : key);
+  };
+
+  /* jQuery i18n: override lookups for our added/overridden keys so the stock
+   * .translate() pass resolves them, including after a language switch. */
+  Z.ensureI18n = function () {
+    if (!window.jQuery || !jQuery.i18n || !jQuery.i18n.prop) { return false; }
+    if (jQuery.i18n.prop.__z39ext) { return true; }
+    var orig = jQuery.i18n.prop;
+    function zprop(key) {
+      if (Z.hasKey(key)) {
+        var val = Z.text(key);
+        if (arguments.length > 1) {
+          var args = Array.prototype.slice.call(arguments, 1);
+          val = String(val).replace(/\{(\d+)\}/g, function (m, idx) {
+            var a = args[parseInt(idx, 10)];
+            return (a == null || typeof a === "object") ? m : String(a);
+          });
+        }
+        return val;
+      }
+      return orig.apply(this, arguments);
+    }
+    zprop.__z39ext = true;
+    jQuery.i18n.prop = zprop;
+    return true;
+  };
+
+  /* Keys that override stock translations (branding / SIM slot labels). */
+  Z.overrideKeys = {
+    copyright: true, sim_select: true, sim_type_RSIM_only: true,
+    sim_type_ESIM1_only: true, sim_type_ESIM2_only: true, sim_type_ESIM3_only: true
+  };
+  Z.applyOverrides = function () {
+    var els = document.querySelectorAll("[data-trans]");
+    for (var i = 0; i < els.length; i++) {
+      var k = els[i].getAttribute("data-trans");
+      if (k && Object.prototype.hasOwnProperty.call(Z.overrideKeys, k)) {
+        var val = Z.text(k);
+        if (els[i].innerHTML !== val) { els[i].innerHTML = val; }
+      }
+    }
+  };
+
+  /* Register our routes into the stock route table (ext/menu or ext/menu_pppoe). */
+  function addRoutes(arr) {
+    if (!arr || typeof arr.length !== "number") { return; }
+    for (var i = 0; i < Z.routes.length; i++) {
+      var r = Z.routes[i], exists = false;
+      for (var j = 0; j < arr.length; j++) {
+        if (arr[j] && arr[j].hash === r.hash) { exists = true; break; }
+      }
+      if (!exists) { arr.push(r); }
+    }
+  }
+  function patchDefinedMenus() {
+    if (!window.require) { return false; }
+    var patched = false;
+    try {
+      if (require.defined) {
+        var names = ["ext/menu", "ext/menu_pppoe"];
+        for (var i = 0; i < names.length; i++) {
+          if (require.defined(names[i])) {
+            addRoutes(require(names[i]));
+            patched = true;
+          }
+        }
+      }
+    } catch (e) {}
+    try {
+      var ctxs = window.require.s && require.s.contexts;
+      for (var ck in ctxs) {
+        if (!Object.prototype.hasOwnProperty.call(ctxs, ck)) { continue; }
+        var def = ctxs[ck].defined;
+        for (var id in def) {
+          if (!Object.prototype.hasOwnProperty.call(def, id)) { continue; }
+          if (/\/menu(_pppoe)?$/.test(id) || id === "menu" || id === "menu_pppoe") {
+            addRoutes(def[id]);
+            patched = true;
+          }
+        }
+      }
+    } catch (e2) {}
+    return patched;
+  }
+  var patchTries = 0;
+  var patchTimer = setInterval(function () {
+    patchDefinedMenus();
+    patchTries++;
+    if (patchTries > 600) { clearInterval(patchTimer); }
+  }, 50);
+
+  /* Inject the five menu entries into the stock advanced-settings sidebar. */
+  Z.injectMenu = function () {
+    if (!document.querySelectorAll) { return; }
+    var uls = document.querySelectorAll(".nav_right ul");
+    for (var i = 0; i < uls.length; i++) {
+      var ul = uls[i];
+      if (ul.querySelector('a[href="#baseband_setting"]')) { continue; }
+      var fw = null;
+      var lis = ul.children || [];
+      for (var j = 0; j < lis.length; j++) {
+        var a = lis[j].querySelector ? lis[j].querySelector('a[href="#filter_main"]') : null;
+        if (a) { fw = lis[j]; break; }
+      }
+      if (!fw) { continue; }
+      var ref = fw.nextSibling;
+      for (var k = 0; k < Z.menuItems.length; k++) {
+        var it = Z.menuItems[k];
+        var li = document.createElement("li");
+        li.setAttribute("data-z39ext", "1");
+        var aa = document.createElement("a");
+        aa.setAttribute("href", it.href);
+        aa.setAttribute("data-trans", it.key);
+        aa.textContent = Z.text(it.key);
+        li.appendChild(aa);
+        ul.insertBefore(li, ref);
+      }
+    }
+  };
+
+  var observed = false;
+  function watchContainer() {
+    if (observed) { return; }
+    var c = document.getElementById("container");
+    if (!c || !window.MutationObserver) { return; }
+    observed = true;
+    try {
+      new MutationObserver(function () { Z.injectMenu(); }).observe(c, { childList: true, subtree: true });
+    } catch (e) {}
+  }
+  function boot() {
+    Z.ensureI18n();
+    Z.applyOverrides();
+    Z.injectMenu();
+    watchContainer();
+    var delays = [80, 250, 600, 1200, 2200];
+    for (var di = 0; di < delays.length; di++) {
+      (function (ms) { setTimeout(function () { Z.ensureI18n(); Z.applyOverrides(); Z.injectMenu(); }, ms); })(delays[di]);
+    }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+  document.addEventListener("hashchange", function () { setTimeout(Z.injectMenu, 0); });
+
+  var i18nTries = 0;
+  var i18nTimer = setInterval(function () {
+    if (Z.ensureI18n()) { clearInterval(i18nTimer); return; }
+    if (++i18nTries > 600) { clearInterval(i18nTimer); }
+  }, 50);
+
+  /* Install the i18n override as early as possible (when jq_i18n loads). */
+  try {
+    if (window.requirejs) {
+      var prevOnLoad = requirejs.onResourceLoad;
+      requirejs.onResourceLoad = function (context, map, depArray) {
+        try {
+          if (map && (map.name === "ext/menu" || map.name === "ext/menu_pppoe")) {
+            var arr = (context && context.defined) ? context.defined[map.name] : null;
+            if (!arr) { arr = require(map.name); }
+            addRoutes(arr);
+          }
+        } catch (e1) {}
+        try {
+          if (map && (map.name === "jq_i18n" || map.name === "jquery" || map.name === "language")) {
+            Z.ensureI18n();
+            Z.applyOverrides();
+          }
+        } catch (e0) {}
+        if (prevOnLoad) { return prevOnLoad.apply(this, arguments); }
+      };
+    }
+  } catch (e00) {}
+
+  /* Keep the stock service helper from throwing on non-JSON error bodies
+   * (mirrors the defensive JSON.parse wrapper used by the integrated build). */
+  try {
+    if (window.jQuery && jQuery.parseJSON && !jQuery.parseJSON.__z39ext) {
+      var origParse = jQuery.parseJSON;
+      var zParse = function () {
+        try { return origParse.apply(this, arguments); }
+        catch (e) { return { errorType: "Unknown" }; }
+      };
+      zParse.__z39ext = true;
+      jQuery.parseJSON = zParse;
+    }
+  } catch (e3) {}
+})();

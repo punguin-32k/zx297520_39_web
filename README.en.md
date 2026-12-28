@@ -47,6 +47,7 @@ NIC mode / port function / NIC type switching.
 | `device/link.ld` | Linker script (base address `0x10000`) |
 | `Makefile` / `build.sh` | Build scripts |
 | `frontend/` | Original standalone web console: `index.html`, `css/style.css`, `js/app.js`, `favicon.svg`, `assets/head_cyan.png` (default avatar, third-party fan illustration for decoration only; copyright belongs to its author) |
+| `web_hook/` | External hook for the stock ZTE web UI: `js/z39ext/hook.js`, 5 feature modules, `subpg/z39ext/*.html` page fragments and `install_hook.py` (leaves stock files untouched; only injects one script tag into `index.html`) |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB kernel capability research and NIC type test notes (Chinese) |
 
 ## Build
@@ -104,6 +105,20 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 - Open `http://<device-ip>:39/`; login is required first (device admin password, default `admin`, sharing the goahead NV login state). The login page shows the hint “在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”.
 - Login-page settings (welcome names, login hint, theme color, full-panel stripes toggle, avatar) can be edited with live preview in **登录页管理** after login and persist in `/etc_rw/z39web_login.conf` (`/etc_rw` -> `/mnt/userdata/etc_rw`) and `/etc_rw/z39web_avatar`.
 - Logs go to stdout (redirected to `/tmp/z39webd.log` above); run `killall z39webd` before restarting; `/tmp` is wiped on reboot.
+
+## Stock ZTE Web external hook (web_hook/)
+
+`web_hook/` separates our ZTE Web changes (module settings, band lock, cell lock, command debug, NIC config) from the stock web: all stock files (`/etc_ro/web` HTML/JS/CSS/i18n) stay untouched; the hook only adds `js/z39ext/` and `subpg/z39ext/` and injects one line `<script src="js/z39ext/hook.js"></script>` before `</body>` in `index.html`.
+
+```sh
+python web_hook/install_hook.py <stock-web-root>
+```
+
+- At runtime `hook.js` appends 5 routes to the RequireJS route table (`ext/menu` / `ext/menu_pppoe`) and injects the five entries (模组设置 / 频段锁定 / 小区锁定 / 命令调试 / 网卡配置) into stock pages whose advanced-settings sidebar contains a `#filter_main` link.
+- The five pages are served from `subpg/z39ext/*.html` + `js/z39ext/*.js` (anonymous AMD modules); their API calls go to `:39` on the same host (`z39webd`, sharing the NV login state with goahead; CORS headers included).
+- Route hashes: `#baseband_setting`, `#band_lock`, `#cell_lock`, `#cmd_debug`, `#nic_config`. Band lock uses the new `#band_lock` hash so the stock `#network_info` page and its links remain fully functional.
+- `hook.js` overrides `$.i18n.prop` to supply 143 added/changed translations (Chinese and English, including our five pages plus the `copyright` / SIM-selection label overrides) across language switches, and keeps the JSON parse fallback (`errorType:"Unknown"`) used by `com.js`.
+- Stock `index.html` gets only the single hook script tag; `js/main.js`, `js/ext/menu*.js`, `js/com.js`, `subpg/*.html` and `i18n/*.properties` are not modified.
 
 ## Authentication
 

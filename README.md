@@ -45,6 +45,7 @@
 | `device/link.ld` | 链接脚本（基址 `0x10000`） |
 | `Makefile` / `build.sh` | 构建脚本 |
 | `frontend/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg`、`assets/head_cyan.png`（默认头像，第三方同人插画，仅作界面装饰，版权归原作者） |
+| `web_hook/` | 原版 ZTE Web 外挂包：`js/z39ext/hook.js`、5 个功能模块、`subpg/z39ext/*.html` 页面片段与 `install_hook.py`（不修改原版基础文件，仅向 `index.html` 注入一行脚本） |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB 内核层能力调研与网卡类型实测记录（中文） |
 
 ## 构建
@@ -102,6 +103,20 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 - 浏览器访问 `http://<设备IP>:39/`，首次进入需登录（设备管理密码，默认 `admin`，与 goahead Web 共用 NV 登录态）；登录页提示“在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”。
 - 登录页配置（欢迎语称呼、登录提示、主题色、整面斜纹开关、头像）可在登录后于「登录页管理」中修改并实时预览，配置持久化在 `/etc_rw/z39web_login.conf`（/etc_rw -> /mnt/userdata/etc_rw）与 `/etc_rw/z39web_avatar`。
 - 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
+
+## 原版 ZTE Web 外挂（web_hook/）
+
+`web_hook/` 用于把本项目的 ZTE Web 改造部分（模组设置、频段锁定、小区锁定、命令调试、网卡配置）从原版 Web 中分离出来：原版 ZTE Web（`/etc_ro/web`）原有 HTML/JS/CSS/i18n 文件全部保持原样，仅新增 `js/z39ext/`、`subpg/z39ext/` 两个目录，并在 `index.html` 的 `</body>` 前加入一行 `<script src="js/z39ext/hook.js"></script>`。
+
+```sh
+python web_hook/install_hook.py <原版 web 根目录>
+```
+
+- `hook.js` 在运行时向 RequireJS 路由表（`ext/menu` / `ext/menu_pppoe`）追加 5 条路由，并在包含高级设置侧栏（含 `#filter_main` 链接）的原版页面上自动插入「模组设置 / 频段锁定 / 小区锁定 / 命令调试 / 网卡配置」菜单项。
+- 5 个功能页由 `subpg/z39ext/*.html` 模板 + `js/z39ext/*.js`（AMD 匿名模块）提供，API 请求发往同一主机的 `:39` 端口（`z39webd`，与 goahead 共用 NV 登录态；CORS 头已内置）。
+- 路由 hash：`#baseband_setting`、`#band_lock`、`#cell_lock`、`#cmd_debug`、`#nic_config`。频段锁定使用新 hash `#band_lock`，原版 `#network_info`（网络信息）页面及其链接保持原样可用。
+- `hook.js` 通过覆盖 `$.i18n.prop` 注入 143 条新增/改值翻译（中英文，含我们 5 个页面的文案与原 `copyright` / 卡选择文案覆盖），切换语言后依然生效；并保留原版 `com.js` JSON 解析异常时返回 `errorType:"Unknown"` 的兼容行为。
+- 未修改原版 `index.html`、`js/main.js`、`js/ext/menu*.js`、`js/com.js`、`subpg/*.html`、`i18n/*.properties` 等任何基础内容（仅 `index.html` 增加一行外挂脚本标签）。
 
 ## 鉴权
 

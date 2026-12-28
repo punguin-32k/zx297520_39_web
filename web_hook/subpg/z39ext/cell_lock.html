@@ -1,0 +1,118 @@
+<div id="innerContainer">
+  <div class="row header-row">
+    <div class="col-xs-1"><a href="#main"><img alt="" src="pic/direct-back.png"></a></div>
+    <div class="col-xs-11"><div class="form-title"><h1 data-trans='advanced_settings'></h1></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xs-2">
+      <div class="nav_right">
+        <ul>
+          <li data-bind="visible: isDataCard"><a data-trans="dmz_setting" href="#demilitarized_zone"></a></li>
+          <li data-bind="visible: isDataCard"><a data-trans="pin_management" href="#pin_mode"></a></li>
+          <li data-bind="visible: !isDataCard"><a data-trans="sleep_mode" href="#wlan_sleep"></a></li>
+          <li data-bind="visible: !isDataCard"><a data-trans="router_setting" href="#route_set"></a></li>
+          <li data-bind="visible: !isDataCard"><a data-trans="firewall" href="#filter_main"></a></li>
+          <li><a data-trans="baseband_setting" href="#baseband_setting"></a></li>
+          <li><a data-trans="band_lock" href="#band_lock"></a></li>
+          <li class="active"><a data-trans="cell_lock" href="#cell_lock"></a></li><li><a data-trans="cmd_debug" href="#cmd_debug"></a></li><li><a data-trans="nic_config" href="#nic_config"></a></li>
+          <li data-bind="visible:hasUpdateCheck"><a data-trans="update_settings" href="#fota"></a></li>
+          <li data-bind="visible:hasUssd"><a data-trans="USSD" href="#usat"></a></li>
+          <li data-bind="visible:hasDdns"><a data-trans="DDNS" href="#dynamic_dns"></a></li>
+          <li data-bind="visible: !isDataCard"><a data-trans="others" href="#more"></a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="col-xs-10">
+      <form id="cellLockForm" onsubmit="return false;">
+        <div class="form-body margin-top-20">
+          <h3 class="form-title" data-trans="cell_neighbors"></h3>
+          <div class="content">
+            <div class="row form-group">
+              <div class="col-xs-12">
+                <table class="table table-bordered" style="margin-top:10px;">
+                  <thead>
+                    <tr>
+                      <th><span data-trans="neighbor_band"></span></th>
+                      <th><span data-trans="neighbor_arfcn"></span></th>
+                      <th><span data-trans="neighbor_pci"></span></th>
+                      <th><span data-trans="neighbor_ci"></span></th>
+                      <th><span data-trans="neighbor_rsrp"></span></th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="neighborBody"><tr><td colspan="6">--</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="form-body margin-top-20">
+          <h3 class="form-title" data-trans="cell_lock"></h3>
+          <div class="content">
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="cell_current_arfcn"></label>
+              <div class="col-xs-8"><label id="cellArfcn" class="label-content">--</label></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="cell_current_pci"></label>
+              <div class="col-xs-8"><label id="cellPci" class="label-content">--</label></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="cell_current_band"></label>
+              <div class="col-xs-8"><label id="cellBand" class="label-content">--</label></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="cell_locked_arfcn"></label>
+              <div class="col-xs-8"><label id="cellLockedArfcn" class="label-content">--</label></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="cell_locked_pci"></label>
+              <div class="col-xs-8"><label id="cellLockedPci" class="label-content">--</label></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="cell_lock_state"></label>
+              <div class="col-xs-8"><label id="cellLockState" class="label-content">--</label></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="cellLockArfcn" data-trans="cell_lock_arfcn"></label>
+              <div class="col-xs-3"><input id="cellLockArfcn" name="cellLockArfcn" type="text" maxlength="6" autocomplete="off" class="form-control"/></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="cellLockPci" data-trans="cell_lock_pci"></label>
+              <div class="col-xs-3"><input id="cellLockPci" name="cellLockPci" type="text" maxlength="3" autocomplete="off" class="form-control"/></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="cellLockEnable" data-trans="cell_lock_enable"></label>
+              <div class="col-xs-3">
+                <select id="cellLockEnable" name="cellLockEnable" class="form-control">
+                  <option value="1" data-trans="cell_lock_on"></option>
+                  <option value="0" data-trans="cell_lock_off"></option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="form-buttons">
+            <input id="btnCellRefresh" data-trans="refresh" type="button" class="btn btn-primary margin-right-20"/>
+            <input id="btnCellRestore" data-trans="cell_restore" type="button" class="btn btn-primary margin-right-20"/>
+            <input id="btnCellLockSave" data-trans="cell_lock_submit" type="button" class="btn btn-primary margin-right-20"/>
+          </div>
+          <div class="form-note">
+            <div class="notes-title">&nbsp;</div>
+            <ul class="notes-content">
+              <li class="no-style" style="padding-left:0;">
+                <div style="display:flex;gap:24px;">
+                  <ul style="flex:1;margin:0;padding:0;">
+                    <li data-trans="cell_neighbors_note"></li>
+                  </ul>
+                  <ul style="flex:1;margin:0;padding:0;">
+                    <li data-trans="cell_lock_note"></li>
+                  </ul>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
