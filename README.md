@@ -125,8 +125,9 @@ python web_hook/install_hook.py <原版 web 根目录>
 `installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，通过自带的 `adb.exe`（不入库）把 `web_hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
 
 - 「检测设备」：`adb devices` → 读 `cr_version`、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK；
-- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/etc/rc` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/etc/rc` 追加 z39webd 自启段并 `chmod 755 /etc/rc`（adb push 会覆盖执行位）→ 启动 z39webd → 通过 `adb forward` 请求 39 端口 `/auth/status` 校验 → 恢复 `remount,ro`；
-- 「卸载 / 恢复」：删除推送文件并用备份还原 `index.html`、`/etc/rc`。
+- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 启动 z39webd → 通过 `adb forward` 请求 39 端口 `/auth/status` 校验 → 恢复 `remount,ro`；
+- 「卸载 / 恢复」：删除推送文件并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
+- 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1）。
 
 构建：先 `./build.sh` 编译 `device/z39webd`，再 `cd installer && ./build.sh`（.NET SDK，`TargetFramework=net35`）；`adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 不提交仓库，发布时放到 `dist/adb/`（详见 `installer/README.md`）。当前版本仅支持 jffs2 且可 `remount,rw` 的设备，squashfs 设备会提示不支持。
 

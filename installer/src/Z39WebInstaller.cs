@@ -80,6 +80,7 @@ namespace Z39Web
         public string Sdk = "";
         public bool BandSelectionSdk = false;
         public string WebIndex = "";
+        public bool Installed = false;
     }
 
     public class Session
@@ -164,16 +165,24 @@ namespace Z39Web
             Shell(Dev.Serial, "ls /etc_ro/web/index.html", out o);
             Dev.WebIndex = (o.IndexOf("index.html") >= 0) ? "/etc_ro/web/index.html" : "";
             // sdk signature: band_selection menu entry
-            Shell(Dev.Serial, "grep -c band_selection /etc_ro/web/js/ext/menu.js", out o);
-            Dev.BandSelectionSdk = o.Trim() != "0" && o.IndexOf("band_selection") >= 0;
+            Shell(Dev.Serial, "grep band_selection /etc_ro/web/js/ext/menu.js", out o);
+            Dev.BandSelectionSdk = o.IndexOf("band_selection") >= 0;
             Dev.Sdk = Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK";
+
+            // installed state: z39webd binary + boot hook in /sbin/rm_dev.sh
+            Shell(Dev.Serial, "grep z39webd /sbin/rm_dev.sh", out o);
+            bool bootHook = o.IndexOf("z39webd") >= 0;
+            Shell(Dev.Serial, "ls /usr/bin/z39webd", out o);
+            bool hasBin = o.IndexOf("z39webd") >= 0;
+            Dev.Installed = bootHook && hasBin;
 
             StringBuilder mb = new StringBuilder();
             mb.Append("设备: ").Append(Dev.Serial).Append("\n");
             mb.Append("固件: ").Append(Dev.CrVersion).Append("\n");
             mb.Append("rootfs: ").Append(Dev.RootFs).Append("  (").Append(Dev.RootMount).Append(")\n");
             mb.Append("Web: ").Append(Dev.WebIndex.Length > 0 ? "/etc_ro/web (OK)" : "/etc_ro/web 未找到").Append("\n");
-            mb.Append("SDK: ").Append(Dev.Sdk);
+            mb.Append("SDK: ").Append(Dev.Sdk).Append("\n");
+            mb.Append("扩展: ").Append(Dev.Installed ? "已安装" : "未安装");
             msg = mb.ToString();
             return Dev.WebIndex.Length > 0;
         }
@@ -223,7 +232,7 @@ namespace Z39Web
             string prep = "#!/bin/sh\n" +
                 "mkdir -p /mnt/userdata/z39_bak\n" +
                 "[ -f /mnt/userdata/z39_bak/index.html.stock ] || cp /etc_ro/web/index.html /mnt/userdata/z39_bak/index.html.stock\n" +
-                "[ -f /mnt/userdata/z39_bak/rc.stock ] || cp /etc/rc /mnt/userdata/z39_bak/rc.stock\n" +
+                "[ -f /mnt/userdata/z39_bak/rm_dev.sh.stock ] || cp /sbin/rm_dev.sh /mnt/userdata/z39_bak/rm_dev.sh.stock\n" +
                 "mkdir -p /etc_ro/web/js/z39ext /etc_ro/web/subpg/z39ext /usr/bin\n" +
                 "echo PREP_OK\n";
             if (!RunRemoteScript(S, "z39prep.sh", prep, out o)) { err = "准备步骤失败: " + o; return false; }
@@ -260,8 +269,8 @@ namespace Z39Web
             Directory.CreateDirectory(tmp);
             try
             {
-                Shell(S, "grep -c z39ext/hook.js /etc_ro/web/index.html", out o);
-                bool hasHook = o.Trim() != "0" && o.IndexOf("z39ext/hook.js") >= 0;
+                Shell(S, "grep z39ext/hook.js /etc_ro/web/index.html", out o);
+                bool hasHook = o.IndexOf("z39ext/hook.js") >= 0;
                 if (!hasHook)
                 {
                     string localIndex = Path.Combine(tmp, "index.html");
@@ -282,31 +291,37 @@ namespace Z39Web
                     Say("index.html 已包含 hook.js，跳过注入");
                 }
 
-                // 6. rc append
-                Shell(S, "grep -c z39webd /etc/rc", out o);
-                bool hasRc = o.Trim() != "0" && o.IndexOf("z39webd") >= 0;
-                if (!hasRc)
+                // 6. boot hook via /sbin/rm_dev.sh (called by /etc/rc as: sh /sbin/rm_dev.sh)
+                Shell(S, "grep z39webd /sbin/rm_dev.sh", out o);
+                bool hasRm = o.IndexOf("z39webd") >= 0;
+                if (!hasRm)
                 {
-                    string localRc = Path.Combine(tmp, "rc");
-                    if (!Pull(S, "/etc/rc", localRc, out o)) { err = "拉取 /etc/rc 失败"; return false; }
-                    byte[] rb = File.ReadAllBytes(localRc);
-                    string rc = Encoding.GetEncoding(28591).GetString(rb);
-                    string block = "\n# penguin add for z39webd (39-port API helper for the z39ext web hook)\n" +
+                    string localRm = Path.Combine(tmp, "rm_dev.sh");
+                    if (!Pull(S, "/sbin/rm_dev.sh", localRm, out o)) { err = "拉取 /sbin/rm_dev.sh 失败"; return false; }
+                    byte[] rb = File.ReadAllBytes(localRm);
+                    string rm = Encoding.GetEncoding(28591).GetString(rb);
+                    string block = "\n# z39webd: 39-port API helper for the z39ext web hook\n" +
                         "if [ -x /usr/bin/z39webd ]; then\n" +
-                        "    /usr/bin/z39webd >/tmp/z39webd.log 2>&1 &\n" +
-                        "fi\n" +
-                        "# penguin add end\n";
-                    rc = rc + block;
-                    File.WriteAllBytes(localRc, Encoding.GetEncoding(28591).GetBytes(rc));
-                    if (!Push(S, localRc, "/etc/rc", out o)) { err = "写回 /etc/rc 失败: " + o; return false; }
-                    Say("/etc/rc 已追加 z39webd 启动段");
+                        "    (sh -c 'trap \"\" HUP; /usr/bin/z39webd >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
+                        "fi\n";
+                    rm = rm + block;
+                    File.WriteAllBytes(localRm, Encoding.GetEncoding(28591).GetBytes(rm));
+                    if (!Push(S, localRm, "/sbin/rm_dev.sh", out o)) { err = "写回 /sbin/rm_dev.sh 失败: " + o; return false; }
+                    Say("/sbin/rm_dev.sh 已追加 z39webd 启动段");
                 }
                 else
                 {
-                    Say("/etc/rc 已包含 z39webd，跳过");
+                    Say("/sbin/rm_dev.sh 已包含 z39webd，跳过");
                 }
-                // always enforce the exec bit (adb push resets it to 644!)
-                Shell(S, "chmod 755 /etc/rc", out o);
+                // keep the original exec bit (adb push resets it to 644)
+                Shell(S, "chmod 755 /sbin/rm_dev.sh", out o);
+                // legacy: earlier installer versions appended to /etc/rc; restore the stock rc if possible
+                Shell(S, "grep z39webd /etc/rc", out o);
+                if (o.IndexOf("z39webd") >= 0)
+                {
+                    Shell(S, "if [ -f /mnt/userdata/z39_bak/rc.stock ]; then cp /mnt/userdata/z39_bak/rc.stock /etc/rc; fi; chmod 755 /etc/rc; echo RC_RESTORED", out o);
+                    Say("/etc/rc 中旧版启动段已还原为原厂 rc");
+                }
             }
             finally
             {
@@ -360,11 +375,12 @@ namespace Z39Web
                 "rm -f /usr/bin/z39webd\n" +
                 "rm -rf /etc_ro/web/js/z39ext /etc_ro/web/subpg/z39ext\n" +
                 "if [ -f /mnt/userdata/z39_bak/index.html.stock ]; then cp /mnt/userdata/z39_bak/index.html.stock /etc_ro/web/index.html; chmod 644 /etc_ro/web/index.html; fi\n" +
+                "if [ -f /mnt/userdata/z39_bak/rm_dev.sh.stock ]; then cp /mnt/userdata/z39_bak/rm_dev.sh.stock /sbin/rm_dev.sh; chmod 755 /sbin/rm_dev.sh; fi\n" +
                 "if [ -f /mnt/userdata/z39_bak/rc.stock ]; then cp /mnt/userdata/z39_bak/rc.stock /etc/rc; chmod 755 /etc/rc; fi\n" +
                 "echo UNINSTALLED\n";
             if (!RunRemoteScript(S, "z39uninst.sh", sh, out o)) { err = "卸载失败: " + o; return false; }
             Shell(S, "mount -o remount,ro /", out o);
-            Say("已卸载并恢复原始 index.html / rc");
+            Say("已卸载并恢复原始 index.html / rm_dev.sh");
             return true;
         }
 
@@ -651,9 +667,43 @@ namespace Z39Web
             t.Start();
         }
 
-        [STAThread]
-        static void Main()
+        static void RunCli(string mode)
         {
+            Session s = new Session();
+            string err = "";
+            bool ok = true;
+            if (mode == "detect")
+            {
+                string dmsg;
+                ok = s.Detect(out dmsg);
+                s.Say(dmsg);
+            }
+            else
+            {
+                string dmsg;
+                if (!s.Detect(out dmsg)) { s.Say(dmsg); ok = false; }
+                else if (mode == "install") { ok = s.Install(out err); }
+                else { ok = s.Uninstall(out err); }
+                if (!ok && err.Length > 0) { s.Say("错误: " + err); }
+            }
+            StringBuilder sb = new StringBuilder();
+            foreach (string l in s.Log) { sb.AppendLine(l); }
+            sb.AppendLine(ok ? "RESULT=OK" : "RESULT=FAIL");
+            try { File.WriteAllText(Path.Combine(Tools.BaseDir, "installer.log"), sb.ToString(), Encoding.UTF8); } catch { }
+            Environment.Exit(ok ? 0 : 1);
+        }
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            string mode = "";
+            foreach (string a in args)
+            {
+                if (a == "--auto-install") { mode = "install"; }
+                else if (a == "--auto-uninstall") { mode = "uninstall"; }
+                else if (a == "--auto-detect") { mode = "detect"; }
+            }
+            if (mode.Length > 0) { RunCli(mode); return; }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());

@@ -127,8 +127,9 @@ python web_hook/install_hook.py <stock-web-root>
 `installer/` contains `Z39WebInstaller.exe`, a Windows 7+ (.NET Framework 3.5, CLR v2) WinForms tool that installs `web_hook/` and `z39webd` through a bundled `adb.exe` (not tracked in git) on devices with a writable jffs2 rootfs:
 
 - **Detect device**: `adb devices` → `cr_version`, `/proc/mounts` rootfs type, `/etc_ro/web` presence and the `#band_selection` menu entry for SDK detection.
-- **Install**: `mount -o remount,rw /` → back up `/etc_ro/web/index.html` and `/etc/rc` to `/mnt/userdata/z39_bak/` → push `/usr/bin/z39webd` (755) plus `js/z39ext/*` and `subpg/z39ext/*` → inject the hook tag into `index.html` → append the z39webd startup block to `/etc/rc` and `chmod 755 /etc/rc` (adb push resets the exec bit) → start z39webd → verify port 39 `/auth/status` via `adb forward` → restore `mount -o remount,ro /`.
-- **Uninstall / restore**: remove pushed files and restore `index.html` and `/etc/rc` from the backup.
+- **Install**: `mount -o remount,rw /` → back up `/etc_ro/web/index.html` and `/sbin/rm_dev.sh` to `/mnt/userdata/z39_bak/` → push `/usr/bin/z39webd` (755) plus `js/z39ext/*` and `subpg/z39ext/*` → inject the hook tag into `index.html` → append the z39webd startup block to `/sbin/rm_dev.sh` (the stock `/etc/rc` runs `sh /sbin/rm_dev.sh`; editing that file instead of `/etc/rc` is safer — a broken hook only skips z39webd startup and never blocks boot) and `chmod 755 /sbin/rm_dev.sh` (adb push resets the exec bit) → start z39webd → verify port 39 `/auth/status` via `adb forward` → restore `mount -o remount,ro /`.
+- **Uninstall / restore**: remove pushed files and restore `index.html` and `/sbin/rm_dev.sh` from the backup.
+- **CLI mode**: `Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall` (writes `installer.log` next to the exe, `RESULT=OK/FAIL`, exit code 0/1).
 
 Build: run `./build.sh` for `device/z39webd`, then `cd installer && ./build.sh` (.NET SDK, `TargetFramework=net35`). `adb.exe`, `AdbWinApi.dll` and `AdbWinUsbApi.dll` are not committed; place them under `dist/adb/` when packaging (see `installer/README.md`). Only jffs2 rootfs devices with `remount,rw` are supported for now; squashfs devices are rejected with a message.
 
