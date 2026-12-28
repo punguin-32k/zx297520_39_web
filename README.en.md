@@ -1,14 +1,14 @@
-# z39webd — ZX297520 / MZ805 39-port backend helper
+# z39webd — ZXIC ZX297520 39-port backend helper
 
 [简体中文](README.md) | **English**
 
-`z39webd` is a dependency-free static ARM Linux ELF helper for ZTE MZ805 (ZXIC ZX297520V3, Linux 3.4 ARM).
+`z39webd` is a dependency-free static ARM Linux ELF helper for the ZTE ZXIC ZX297520 family (Linux 3.4 ARM; tested on MZ805, F231 and similar models).
 It listens on TCP `0.0.0.0:39` and exposes JSON-over-HTTP APIs that complement the stock web UI:
 baseband information read/write, band lock, cell lock and neighbor scan, AT/shell debugging, and USB
 NIC mode / port function / NIC type switching.
 
 > This repository contains the **backend daemon source, build scripts, technical docs and an original
-> standalone web frontend** (`frontend/`). The modified MZ805 stock web frontend (HTML/JS/i18n assets under
+> standalone web frontend** (`frontend/`). The modified stock web frontend (HTML/JS/i18n assets under
 > `/etc_ro/web`, derived from ZTE firmware) involves ZTE copyright, so it is not included here and is kept
 > separately from the backend.
 
