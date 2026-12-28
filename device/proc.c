@@ -28,6 +28,8 @@ int run_simple(char *const argv[]) {
     if (pid == 0) {
         int dn = sys_open("/dev/null", 1);
         if (dn >= 0) { sc6(SYS_dup2, dn, 1, 0, 0, 0, 0); sc6(SYS_dup2, dn, 2, 0, 0, 0, 0); }
+        if (g_listen_fd >= 0) sys_close(g_listen_fd);
+        if (g_lock_fd >= 0) sys_close(g_lock_fd);
         sc6(SYS_execve, (long)argv[0], (long)argv, (long)g_envp, 0, 0, 0);
         sys_exit(127);
     }
@@ -57,6 +59,7 @@ int run_capture_timed(char *const argv[], char *out, int outsz, int timeout_sec,
             if (dn >= 0) { sc6(SYS_dup2, dn, 0, 0, 0, 0, 0); if (dn > 0) sys_close(dn); }
         }
         if (g_listen_fd >= 0) sys_close(g_listen_fd);
+        if (g_lock_fd >= 0) sys_close(g_lock_fd);
         if (close_fd >= 0 && close_fd != 0 && close_fd != 1 && close_fd != 2) sys_close(close_fd);
         sc6(SYS_execve, (long)argv[0], (long)argv, (long)g_envp, 0, 0, 0);
         sys_exit(127);

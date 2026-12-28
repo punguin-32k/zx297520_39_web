@@ -273,6 +273,7 @@ void nb_start_scan(long now, int cfd) {
     if (pid == 0) {
         if (cfd >= 0) sys_close(cfd);
         if (g_listen_fd >= 0) sys_close(g_listen_fd);
+        if (g_lock_fd >= 0) sys_close(g_lock_fd);
         nb_worker();
     }
     if (pid < 0) nb_write_state('0', now);

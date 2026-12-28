@@ -6,8 +6,8 @@
 提供 JSON-over-HTTP 接口，用于补充原厂 Web 未开放/受限的模组能力：基带信息读写、频段锁定、小区锁定与
 邻区扫描、AT/Shell 命令调试、USB 网卡模式/串口功能/网卡类型切换。
 
-> 本仓库仅包含**后端守护进程源码、构建脚本与技术文档**。
-> 修改版 MZ805 Web 前端（`/etc_ro/web` 下的 HTML/JS/多语言资源，基于中兴原厂固件修改）涉及 ZTE 版权，
+> 本仓库包含**后端守护进程源码、构建脚本、技术文档与原创独立 Web 前端**（`frontend/`）。
+> 修改版 MZ805 原厂 Web 前端（`/etc_ro/web` 下的 HTML/JS/多语言资源，基于中兴原厂固件修改）涉及 ZTE 版权，
 > 因此未包含在本仓库中，目前与后端分离开单独维护。
 
 ## 功能
@@ -19,6 +19,8 @@
 - **命令调试**：`/debug/at`（`/bin/gsmtty`）与 `/debug/shell`（`/bin/sh -c`，输出上限与超时控制）
 - **网卡配置**：USB 模式（user/debug/factory/amt）、functions 组合（网卡/DIAG/ADB/SERIAL/ACM）、
   网卡类型（RNDIS/ECM/MBIM，写 NV `select_type` + 立即重枚举）
+- **独立 Web 控制台**：`frontend/`（原生 HTML/CSS/JS，无外部依赖），由 `z39webd` 在 39 端口直接静态提供；首次访问需使用设备管理密码登录，包含设备信息、频段锁定、小区锁定/邻区搜索、命令调试、网卡配置与关于页面
+- **CLI 扩展**：GNU 风格短/长选项（`--help`、`--version`、`--port`、`--s/--serve`、`--ignore-lock`、`--lock-file`）、单实例文件锁
 - 所有外部命令带 5 秒超时并杀掉进程组，避免单线程服务被挂死的 `gsmtty` 阻塞
 
 ## 目录与模块
@@ -35,11 +37,13 @@
 | `device/debug.c` | AT 输出清理、调试输出缓冲 |
 | `device/nic.c` | USB 模式/functions/网卡类型切换与 NV 持久化 |
 | `device/http.c` | 极简 HTTP 响应与 CORS 头 |
+| `device/web.c` | 39 端口静态 Web 文件服务（默认根目录 `/etc_ro/web`，`-s/--s` 可覆盖） |
 | `device/routes.c` | 请求解析、路由分发与各接口处理 |
 | `device/main.c` | 监听 socket、主循环与 `_start` 入口 |
 | `device/syscall.S` | `syscall6`（ARM AAPCS 7 参数系统调用桥） |
 | `device/link.ld` | 链接脚本（基址 `0x10000`） |
 | `Makefile` / `build.sh` | 构建脚本 |
+| `frontend/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg` |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB 内核层能力调研与网卡类型实测记录（中文） |
 
 ## 构建
@@ -56,7 +60,7 @@
 
 ```sh
 mkdir -p build
-for f in util proc auth baseband band cell debug nic http routes main; do
+for f in util proc auth baseband band cell debug nic http routes main web; do
   arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
     -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall \
     -c device/$f.c -o build/$f.o
@@ -66,17 +70,36 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
   -T device/link.ld -Wl,--build-id=none -o device/z39webd build/*.o device/syscall.S
 ```
 
+## 命令行选项
+
+`z39webd [OPTIONS]`
+
+| 选项 | 说明 |
+|---|---|
+| `-h`, `--help` | 显示帮助、版本与项目地址并退出 |
+| `-V`, `--version` | 显示版本与项目地址并退出（同时兼容 `-v`） |
+| `-p`, `--port <port>` | 监听端口，默认 `39`（`1-65535`） |
+| `-s`, `--s <dir>` | Run web files separately：在监听端口上提供静态 Web 文件；省略时默认 `/etc_ro/web`，别名 `--serve` |
+| `-i`, `--ignore-lock` | 忽略单实例进程锁（允许同时运行多个实例；别名 `--no-lock`） |
+| `-f`, `--lock-file <path>` | 单实例锁文件路径，默认 `/tmp/z39webd.lock` |
+
+- 长选项支持 `--opt value` 与 `--opt=value`，短选项支持 `-p 39` / `-p39` 等写法。
+- 默认用 `flock(LOCK_EX|LOCK_NB)` 实现单实例：重复启动退出码 `4`，锁文件无法打开退出码 `5`，参数错误退出码 `2`。
+- `--help` / `--version` 输出包含版本、项目地址与 `zx297520_39_webd By punguin-32k`。
+
 ## 部署运行
 
 需要 root 权限（debug 模式下 ADB 可用；USB 网络不可用时也可通过 `adb forward` 访问）：
 
 ```sh
+adb push frontend/. /tmp/z39_web/
 adb push device/z39webd /tmp/z39webd
-adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd >/tmp/z39webd.log 2>&1 < /dev/null &"'
+adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /tmp/z39_web >/tmp/z39webd.log 2>&1 < /dev/null &"'
 ```
 
-- 监听 `0.0.0.0:39`，日志写标准输出（上面重定向到 `/tmp/z39webd.log`）。
-- 重新运行前先 `killall z39webd`；`/tmp` 在重启后清空，需要重新推送或自行放到持久分区。
+- 监听 `0.0.0.0:39`；不带 `-s` 时静态根目录回退为 `/etc_ro/web`。
+- 浏览器访问 `http://<设备IP>:39/`，首次进入需登录（设备管理密码，默认 `admin`，与 goahead Web 共用 NV 登录态）。
+- 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
 
 ## 鉴权
 
@@ -85,9 +108,9 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd >/tmp
 - `loginfo == "ok"` 且 `user_ip_addr == 客户端 IP` 且 `now - user_login_timemark <= 600` 秒；
 - 或 `data_card == "1"`。
 
-否则返回 `{"result":"failure","error":"not_login"}`。客户端先通过原厂 Web 登录接口
-（`/reqproc/proc_post`，`goformId=LOGIN`）完成登录即可，之后可跨域访问 39 端口
-（响应带 `Access-Control-Allow-Origin: *`）。
+否则返回 `{"result":"failure","error":"not_login"}`。可通过原厂 Web 登录接口（`/reqproc/proc_post`，`goformId=LOGIN`）登录，
+也可直接调用 39 端口的 `POST /auth/login`（独立前端使用该接口）：校验通过后写入同一组 NV 登录字段，会话空闲 600 秒过期。
+响应带 `Access-Control-Allow-Origin: *`。
 
 ## HTTP API
 
@@ -95,6 +118,9 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd >/tmp
 
 | 接口 | 参数 | 说明 / 返回 |
 |---|---|---|
+| `GET /auth/status` | — | 无需登录；`{"result":"success","login":true/false,"version":"1.0.0","project":"...","banner":"zx297520_39_webd By punguin-32k"}` |
+| `POST /auth/login` | `password=<管理密码>` | 校验 NV `admin_Password` 并写入 goahead 登录态（`loginfo=ok`/`user_ip_addr`/`user_login_timemark`）；成功 `{"result":"success","login":true,"timeout":600}`；错误 `missing_password` / `invalid_password` |
+| `POST /auth/logout` | — | 清除登录态并返回 `{"result":"success"}` |
 | `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |
 | `POST /baseband/set_sn` | `sn=<14 位数字>` | 写 `AT+BOARDNUM` + `nv set sn=...`；错误 `invalid_sn`/`write_failed` |
 | `POST /baseband/set_imei` | `imei=<15 位数字>` | 写 `/dev/cpnv`（0x13/0/8/BCD）并重挂载 nvrofs，建议重启；`invalid_imei` |
@@ -111,6 +137,8 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd >/tmp
 | `POST /nic/set_mode` | `mode=0..3` | 兼容接口；运行时切换（按 NV `select_type` 选网卡类型），不写 NV；`invalid_mode` |
 | `POST /nic/set_adb` | `enable=1/0` | 兼容接口，等价于 `mode=1/0` |
 | `POST /nic/apply` | `mode=0..3&net=rndis/ecm/mbim&adb=0/1&rndis=0/1&diag=0/1&serial=0/1&acm=0/1` | 模式 + 网卡类型 + 功能一起应用并写 NV `select_type` + 重枚举。`net` 可省（取当前网卡类型或 rndis）；网卡勾选时以 net 名作为 functions 首项（如 `mbim,diag,adb,serial`），至少选一项。返回 `changed/mode/mode_name/net/net_nv/functions`；错误 `invalid_mode`/`invalid_net`/`invalid_funcs` |
+
+静态文件：`GET`/`HEAD` 请求未匹配任何 API 路由时，会从静态根目录（默认 `/etc_ro/web`，`-s/--s <dir>` 覆盖）读取并返回文件；`/` 映射到 `index.html`，拒绝包含 `..` 或反斜杠的路径。
 
 ### 关键行为说明
 

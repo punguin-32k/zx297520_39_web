@@ -25,3 +25,42 @@ int auth_ok(const char *client_ip) {
     if (now - tm > 600) return 0;
     return 1;
 }
+
+/* runtime NV write (no flash save): visible immediately to /bin/nv get and libnvram */
+static int nv_set(const char *key, const char *val) {
+    char arg[200], *p = arg;
+    char *argv[4];
+    char out[128];
+    p = append(p, key);
+    if (p - arg < (int)sizeof(arg) - 2) *p++ = '=';
+    while (*val && p - arg < (int)sizeof(arg) - 1) *p++ = *val++;
+    *p = 0;
+    argv[0] = "/bin/nv"; argv[1] = "set"; argv[2] = arg; argv[3] = 0;
+    if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
+    return 0;
+}
+
+int auth_verify_password(const char *password) {
+    char stored[128];
+    if (!password || !*password) return 0;
+    if ((int)slen(password) > 64) return 0;
+    if (nv_get("admin_Password", stored, (int)sizeof(stored)) < 0) return 0;
+    return seq(stored, password) == 0 ? 1 : 0;
+}
+
+int auth_login_session(const char *ip, long now) {
+    char t[24], *p = t;
+    p = append_int(p, (int)now);
+    *p = 0;
+    if (nv_set("loginfo", "ok") != 0) return -1;
+    if (nv_set("user_ip_addr", ip) != 0) return -1;
+    if (nv_set("user_login_timemark", t) != 0) return -1;
+    nv_set("psw_fail_num_str", "5");
+    return 0;
+}
+
+void auth_logout_session(void) {
+    nv_set("loginfo", "logout");
+    nv_set("user_ip_addr", "");
+    nv_set("user_login_timemark", "0");
+}

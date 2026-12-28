@@ -7,9 +7,10 @@ It listens on TCP `0.0.0.0:39` and exposes JSON-over-HTTP APIs that complement t
 baseband information read/write, band lock, cell lock and neighbor scan, AT/shell debugging, and USB
 NIC mode / port function / NIC type switching.
 
-> This repository contains **only the backend daemon source, build scripts and technical docs**.
-> The modified MZ805 web frontend (HTML/JS/i18n assets under `/etc_ro/web`, derived from ZTE firmware)
-> involves ZTE copyright, so it is not included here and is currently kept separately from the backend.
+> This repository contains the **backend daemon source, build scripts, technical docs and an original
+> standalone web frontend** (`frontend/`). The modified MZ805 stock web frontend (HTML/JS/i18n assets under
+> `/etc_ro/web`, derived from ZTE firmware) involves ZTE copyright, so it is not included here and is kept
+> separately from the backend.
 
 ## Features
 
@@ -20,6 +21,8 @@ NIC mode / port function / NIC type switching.
 - **Command debug**: `/debug/at` (`/bin/gsmtty`) and `/debug/shell` (`/bin/sh -c`, with timeout and output cap)
 - **NIC config**: USB mode (user/debug/factory/amt), function combination (network/DIAG/ADB/SERIAL/ACM) and
   NIC type (RNDIS/ECM/MBIM, writes NV `select_type` + re-enumerates immediately)
+- **Standalone web console**: `frontend/` (vanilla HTML/CSS/JS, no external dependencies), served directly by `z39webd` on its listening port; login with the device admin password is required first, with tabs for device info, band lock, cell lock/neighbors, command debug, NIC config and about
+- **CLI extensions**: GNU-style short/long options (`--help`, `--version`, `--port`, `--s/--serve`, `--ignore-lock`, `--lock-file`) and a single-instance file lock
 - Every external command has a 5 s timeout and kills its process group, so a hung `gsmtty` never blocks the single-threaded server
 
 ## Layout and modules
@@ -36,11 +39,13 @@ NIC mode / port function / NIC type switching.
 | `device/debug.c` | AT output cleanup and debug output buffers |
 | `device/nic.c` | USB mode / functions / NIC type switching and NV persistence |
 | `device/http.c` | Minimal HTTP responses and CORS headers |
+| `device/web.c` | Static web file server on the listening port (default root `/etc_ro/web`, overridable via `-s/--s`) |
 | `device/routes.c` | Request parsing, routing and endpoint handlers |
 | `device/main.c` | Listening socket, main loop and `_start` entry |
 | `device/syscall.S` | `syscall6` (ARM AAPCS 7-argument syscall bridge) |
 | `device/link.ld` | Linker script (base address `0x10000`) |
 | `Makefile` / `build.sh` | Build scripts |
+| `frontend/` | Original standalone web console: `index.html`, `css/style.css`, `js/app.js`, `favicon.svg` |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB kernel capability research and NIC type test notes (Chinese) |
 
 ## Build
@@ -57,7 +62,7 @@ Manual build:
 
 ```sh
 mkdir -p build
-for f in util proc auth baseband band cell debug nic http routes main; do
+for f in util proc auth baseband band cell debug nic http routes main web; do
   arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
     -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall \
     -c device/$f.c -o build/$f.o
@@ -67,17 +72,36 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
   -T device/link.ld -Wl,--build-id=none -o device/z39webd build/*.o device/syscall.S
 ```
 
+## Command-line options
+
+`z39webd [OPTIONS]`
+
+| Option | Description |
+|---|---|
+| `-h`, `--help` | Show help, version and project URL, then exit |
+| `-V`, `--version` | Show version and project URL, then exit (`-v` also accepted) |
+| `-p`, `--port <port>` | TCP listen port, default `39` (`1-65535`) |
+| `-s`, `--s <dir>` | Run web files separately: serve static web files from `<dir>` on the listening port (default `/etc_ro/web`; alias `--serve`) |
+| `-i`, `--ignore-lock` | Ignore the single-instance lock (allow multiple instances; alias `--no-lock`) |
+| `-f`, `--lock-file <path>` | Lock file path, default `/tmp/z39webd.lock` |
+
+- Long options accept `--opt value` and `--opt=value`; short options accept `-p 39` and `-p39`.
+- Single-instance locking uses `flock(LOCK_EX|LOCK_NB)`: a second instance exits with code `4`, an unusable lock file exits `5`, bad arguments exit `2`.
+- `--help` / `--version` include the version, project URL and `zx297520_39_webd By punguin-32k`.
+
 ## Deploy and run
 
 Requires root (ADB is available in debug mode; if the USB network is unavailable, reach it via `adb forward`):
 
 ```sh
+adb push frontend/. /tmp/z39_web/
 adb push device/z39webd /tmp/z39webd
-adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd >/tmp/z39webd.log 2>&1 < /dev/null &"'
+adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /tmp/z39_web >/tmp/z39webd.log 2>&1 < /dev/null &"'
 ```
 
-- Listens on `0.0.0.0:39`; logs go to stdout (redirected to `/tmp/z39webd.log` above).
-- Run `killall z39webd` before restarting; `/tmp` is wiped on reboot, so re-push it or install it on a persistent partition.
+- Listens on `0.0.0.0:39`; without `-s` the static root falls back to `/etc_ro/web`.
+- Open `http://<device-ip>:39/`; login is required first (device admin password, default `admin`, sharing the goahead NV login state).
+- Logs go to stdout (redirected to `/tmp/z39webd.log` above); run `killall z39webd` before restarting; `/tmp` is wiped on reboot.
 
 ## Authentication
 
@@ -86,9 +110,9 @@ Reuses the login state that the stock goahead server stores in NV; cookies are n
 - `loginfo == "ok"` and `user_ip_addr == client IP` and `now - user_login_timemark <= 600` seconds; or
 - `data_card == "1"`.
 
-Otherwise returns `{"result":"failure","error":"not_login"}`. Log in through the stock web login endpoint
-(`/reqproc/proc_post`, `goformId=LOGIN`) first; port 39 then answers cross-origin requests
-(`Access-Control-Allow-Origin: *`).
+Otherwise returns `{"result":"failure","error":"not_login"}`. You can log in through the stock web endpoint
+(`/reqproc/proc_post`, `goformId=LOGIN`) or call `POST /auth/login` on port 39 (used by the standalone frontend),
+which writes the same NV session fields; sessions expire after 600 s idle. Responses include `Access-Control-Allow-Origin: *`.
 
 ## HTTP API
 
@@ -96,6 +120,9 @@ All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
 
 | Endpoint | Parameters | Description / response |
 |---|---|---|
+| `GET /auth/status` | — | No login required; `{"result":"success","login":true/false,"version":"1.0.0","project":"...","banner":"zx297520_39_webd By punguin-32k"}` |
+| `POST /auth/login` | `password=<admin password>` | Verifies NV `admin_Password` and writes the goahead login state (`loginfo=ok`, `user_ip_addr`, `user_login_timemark`); returns `{"result":"success","login":true,"timeout":600}`; errors `missing_password` / `invalid_password` |
+| `POST /auth/logout` | — | Clears the login state and returns `{"result":"success"}` |
 | `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |
 | `POST /baseband/set_sn` | `sn=<14 digits>` | `AT+BOARDNUM` + `nv set sn=...`; errors `invalid_sn` / `write_failed` |
 | `POST /baseband/set_imei` | `imei=<15 digits>` | Writes `/dev/cpnv` (0x13/0/8/BCD) and remounts nvrofs; reboot recommended; `invalid_imei` |
@@ -112,6 +139,8 @@ All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
 | `POST /nic/set_mode` | `mode=0..3` | Compatibility endpoint; runtime switch only (NIC type from NV `select_type`), does not write NV; `invalid_mode` |
 | `POST /nic/set_adb` | `enable=1/0` | Compatibility endpoint, equivalent to `mode=1/0` |
 | `POST /nic/apply` | `mode=0..3&net=rndis/ecm/mbim&adb=0/1&rndis=0/1&diag=0/1&serial=0/1&acm=0/1` | Applies mode + NIC type + functions, writes NV `select_type` and re-enumerates. `net` optional (current type or rndis); when network is checked, `net` is the first `functions` entry (e.g. `mbim,diag,adb,serial`); at least one function is required. Returns `changed/mode/mode_name/net/net_nv/functions`; errors `invalid_mode` / `invalid_net` / `invalid_funcs` |
+
+Static files: `GET`/`HEAD` requests that do not match an API route are served from the static root (default `/etc_ro/web`, overridden by `-s/--s <dir>`); `/` maps to `index.html`, and paths containing `..` or backslashes are rejected.
 
 ### Behaviour notes
 

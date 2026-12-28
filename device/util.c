@@ -96,6 +96,7 @@ long parse_dec(const char *s) {
     return any ? v : -1;
 }
 int sys_kill(int pid, int sig) { return (int)sc6(SYS_kill, pid, sig, 0, 0, 0, 0); }
+int sys_flock(int fd, int op) { return (int)sc6(SYS_flock, fd, op, 0, 0, 0, 0); }
 char *append_json_esc(char *p, const char *s) {
     static const char hx[] = "0123456789abcdef";
     while (*s) {

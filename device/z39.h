@@ -34,11 +34,19 @@ extern long syscall6(long n, long a, long b, long c, long d, long e, long f);
 #define SYS_recv    291
 #define SYS_setsockopt 294
 #define SYS_nanosleep 162
+#define SYS_flock   143
+#define SYS_getpid  20
 
 #define O_RDWR 2
 #define AF_INET 2
 #define SOCK_STREAM 1
 #define SO_REUSEADDR 2
+#define LOCK_EX 2
+#define LOCK_NB 4
+
+#define Z39_VERSION "1.0.0"
+#define Z39_PROJECT_URL "https://github.com/punguin-32k/zx297520_39_web"
+#define Z39_BANNER "zx297520_39_webd By punguin-32k"
 
 #define CMD_TIMEOUT_SEC 5
 
@@ -70,6 +78,7 @@ void sys_sleep1(void);
 int sys_unlink(const char *p);
 int sys_rename(const char *o, const char *n);
 int sys_kill(int pid, int sig);
+int sys_flock(int fd, int op);
 void *memset(void *d, int c, unsigned n);
 void *memcpy(void *d, const void *s, unsigned n);
 int memcmp(const void *a, const void *b, unsigned n);
@@ -103,6 +112,14 @@ int run_simple(char *const argv[]);
 /* auth.c */
 int nv_get(const char *key, char *out, int outsz);
 int auth_ok(const char *client_ip);
+int auth_verify_password(const char *password);
+int auth_login_session(const char *ip, long now);
+void auth_logout_session(void);
+
+/* web.c */
+void web_set_root(const char *dir);
+const char *web_get_root(void);
+int web_serve_static(int fd, const char *path, int is_head);
 
 /* baseband.c */
 int normalize_mac(const char *in, char *out, int outsz);
@@ -162,5 +179,6 @@ void handle_client(int cfd, const char *client_ip);
 
 /* main.c */
 extern int g_listen_fd;
+extern int g_lock_fd;
 
 #endif

@@ -62,6 +62,50 @@ void handle_client(int cfd, const char *client_ip) {
 
     if (seq(method, "OPTIONS") == 0) { send_204(cfd); sys_close(cfd); return; }
 
+    if (seq(method, "GET") == 0 && seq(path, "/auth/status") == 0) {
+        char json[384], *jp = json;
+        int logged = auth_ok(client_ip) ? 1 : 0;
+        jp = append(jp, "{\"result\":\"success\",\"login\":");
+        jp = append(jp, logged ? "true" : "false");
+        jp = append(jp, ",\"version\":\"");
+        jp = append(jp, Z39_VERSION);
+        jp = append(jp, "\",\"project\":\"");
+        jp = append(jp, Z39_PROJECT_URL);
+        jp = append(jp, "\",\"banner\":\"");
+        jp = append(jp, Z39_BANNER);
+        jp = append(jp, "\"}");
+        *jp = 0;
+        send_json(cfd, 200, json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/auth/login") == 0) {
+        char pw[128];
+        pw[0] = 0;
+        if (query) get_param(query, "password", pw, (int)sizeof(pw));
+        if (!pw[0] && body) get_param(body, "password", pw, (int)sizeof(pw));
+        if (!pw[0]) { send_err(cfd, "missing_password"); sys_close(cfd); return; }
+        if (!auth_verify_password(pw)) {
+            logmsg("[z39webd] login failed\n");
+            send_err(cfd, "invalid_password");
+            sys_close(cfd); return;
+        }
+        if (auth_login_session(client_ip, sys_time()) != 0) {
+            send_err(cfd, "write_failed");
+            sys_close(cfd); return;
+        }
+        logmsg("[z39webd] login ok\n");
+        send_json(cfd, 200, "{\"result\":\"success\",\"login\":true,\"timeout\":600}");
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/auth/logout") == 0) {
+        auth_logout_session();
+        logmsg("[z39webd] logout\n");
+        send_json(cfd, 200, "{\"result\":\"success\"}");
+        sys_close(cfd); return;
+    }
+
     if (seq(method, "GET") == 0 && seq(path, "/baseband/status") == 0) {
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
         {
@@ -403,6 +447,7 @@ void handle_client(int cfd, const char *client_ip) {
         if (pid == 0) {
             sys_close(cfd);
             if (g_listen_fd >= 0) sys_close(g_listen_fd);
+            if (g_lock_fd >= 0) sys_close(g_lock_fd);
             sys_sleep_ms(300);
             adb_apply_all(mode, want, net);
             sys_exit(0);
@@ -449,6 +494,7 @@ void handle_client(int cfd, const char *client_ip) {
         if (pid == 0) {
             sys_close(cfd);
             if (g_listen_fd >= 0) sys_close(g_listen_fd);
+            if (g_lock_fd >= 0) sys_close(g_lock_fd);
             sys_sleep_ms(300);
             adb_apply_mode(desired);
             sys_exit(0);
@@ -503,6 +549,12 @@ void handle_client(int cfd, const char *client_ip) {
             }
         }
         sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 || seq(method, "HEAD") == 0) {
+        if (web_serve_static(cfd, path, seq(method, "HEAD") == 0)) {
+            sys_close(cfd); return;
+        }
     }
 
     send_err(cfd, "not_found");
