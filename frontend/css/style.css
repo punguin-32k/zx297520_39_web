@@ -253,6 +253,12 @@ textarea {
   font-size: 12.5px;
 }
 .form-actions { margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.form-actions.right { justify-content: flex-end; }
+.msg { min-height: 20px; line-height: 20px; font-size: 13px; }
+.msg.ok { color: #3f6b32; }
+.msg.err { color: #9b3d2e; }
+.notes-body { flex: 1; min-width: 0; display: flex; gap: 24px; }
+.note-col { flex: 1; min-width: 0; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 .btn {
@@ -399,6 +405,10 @@ textarea {
 .sub-divider { height: 1px; background: #e6f3f1; margin: 4px 0 16px 0; }
 .field-wrap { flex: 1; min-width: 0; }
 .field-wrap input[type="text"], .field-wrap textarea { width: 340px; max-width: 100%; }
+.field-wrap.wide { max-width: 760px; }
+.field-wrap.wide textarea { width: 100%; }
+#dbgInput { min-height: 74px; font-family: Consolas, "Courier New", monospace; font-size: 12.5px; }
+#dbgOut { height: 260px; max-height: 460px; }
 .field-tip { margin-top: 4px; font-size: 11px; color: #8aa8a4; line-height: 16px; }
 .color-row { display: flex; align-items: center; gap: 8px; }
 .color-picker { width: 44px; height: 34px; padding: 2px; border: 1px solid #c0dcd8; border-radius: 3px; background: #fff; cursor: pointer; }
@@ -560,6 +570,8 @@ textarea {
   .inline { flex-wrap: wrap; }
   .lp-layout { flex-direction: column; }
   .lp-preview-col { width: 100%; }
+  .notes-body { flex-direction: column; gap: 8px; }
+  .form-actions.right { justify-content: flex-start; }
 }
 @media (max-width: 560px) {
   .login-greet { flex-direction: column; align-items: flex-start; gap: 14px; }

@@ -21,7 +21,7 @@ NIC mode / port function / NIC type switching.
 - **Command debug**: `/debug/at` (`/bin/gsmtty`) and `/debug/shell` (`/bin/sh -c`, with timeout and output cap)
 - **NIC config**: USB mode (user/debug/factory/amt), function combination (network/DIAG/ADB/SERIAL/ACM) and
   NIC type (RNDIS/ECM/MBIM, writes NV `select_type` + re-enumerates immediately)
-- **Standalone web console**: `frontend/` (vanilla HTML/CSS/JS, no external dependencies, layout F dark-teal sidebar with configurable `#39C5BB` theme color), served directly by `z39webd` on its listening port; login with the device admin password is required first (login page shares the NV login state with the stock web UI and supports configurable greeting/hint/avatar), with pages for device info, band lock, cell lock/neighbors, command debug, NIC config, login-page management and about
+- **Standalone web console**: `frontend/` (vanilla HTML/CSS/JS, no external dependencies, layout F dark-teal sidebar with configurable `#39C5BB` theme color), served directly by `z39webd` on its listening port; login with the device admin password is required first (login page shares the NV login state with the stock web UI and supports configurable greeting/hint/avatar), with pages for module settings (模组设置), band lock, cell lock/neighbors, command debug, NIC config, login-page management and about (field order and help texts follow the modified stock web pages)
 - **CLI extensions**: GNU-style short/long options (`--help`, `--version`, `--port`, `--s/--serve`, `--ignore-lock`, `--lock-file`) and a single-instance file lock
 - Every external command has a 5 s timeout and kills its process group, so a hung `gsmtty` never blocks the single-threaded server
 

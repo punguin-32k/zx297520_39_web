@@ -15,11 +15,10 @@
     debug: { type: "at" }
   };
 
-  var MODE_NAMES = { "0": "用户模式", "1": "调试模式", "2": "仅 AT 模式（工厂）", "3": "AMT 模式" };
+  var MODE_NAMES = { "0": "用户模式", "1": "调试模式", "2": "仅 AT 模式", "3": "AMT 模式" };
   var MODE_DEFAULT_FUNCS = { "0": ["rndis"], "1": ["rndis", "diag", "adb", "serial"], "2": ["serial", "diag"], "3": ["serial", "diag"] };
   var NET_NAMES = { rndis: "RNDIS", ecm: "ECM", mbim: "MBIM" };
   var NET_NV = { rndis: "select_rndis", ecm: "select_rndis", mbim: "select_mbim" };
-  var AT_QUICK = ["AT+CSQ", "AT+BOARDNUM?", "AT+CGEQOSRDP=1", "AT+ZCARDSWITCH?", "AT+ZMODE?", "AT+ZEMSCI?"];
 
   /* ---------- tiny helpers ---------- */
   function toast(msg, type) {
@@ -292,10 +291,6 @@
     loginView.classList.add("hidden");
     appView.classList.remove("hidden");
     switchTab(state.tab || "baseband", true);
-    refreshBaseband();
-    refreshBand();
-    refreshCell();
-    refreshNic();
   }
 
   $("loginForm").addEventListener("submit", function (e) {
@@ -345,11 +340,12 @@
     }
     var pt = $("pageTitle");
     if (pt) {
-      pt.textContent = { baseband: "设备信息", band: "频段锁定", cell: "小区锁定", debug: "命令调试", nic: "网卡配置", loginpage: "登录页管理", about: "关于" }[name] || "";
+      pt.textContent = { baseband: "模组设置", band: "频段锁定", cell: "小区锁定", debug: "命令调试", nic: "网卡配置", loginpage: "登录页管理", about: "关于" }[name] || "";
     }
-    if (name === "cell") { refreshCell(); }
-    if (name === "nic") { refreshNic(); }
+    if (name === "baseband") { refreshBaseband(); }
     if (name === "band") { refreshBand(); }
+    if (name === "cell") { refreshCell(); loadNeighbors(false); }
+    if (name === "nic") { refreshNic(); }
     if (name === "loginpage") { loadLoginCfg(); }
   }
   $("tabs").addEventListener("click", function (e) {
@@ -357,72 +353,117 @@
     if (btn) { switchTab(btn.getAttribute("data-tab")); }
   });
   $("btnRefreshAll").addEventListener("click", function () {
-    if (state.tab === "baseband") { refreshBaseband(); }
+    if (state.tab === "baseband") { refreshBaseband(true); }
     else if (state.tab === "band") { refreshBand(); }
-    else if (state.tab === "cell") { refreshCell(); }
+    else if (state.tab === "cell") { refreshCell(); loadNeighbors(false); }
     else if (state.tab === "nic") { refreshNic(); }
     else if (state.tab === "debug") { toast("命令调试页无需刷新"); }
     else if (state.tab === "loginpage") { loadLoginCfg().then(function () { toast("已刷新"); }); }
     else { toast("当前页面无需刷新"); }
   });
 
-  /* ---------- baseband ---------- */
-  function refreshBaseband() {
+  /* ---------- baseband / 模组设置 ---------- */
+  function rawMac(v) {
+    return String(v || "").toUpperCase().replace(/[^0-9A-F]/g, "").slice(0, 12);
+  }
+  function formatMac(v) {
+    var m = rawMac(v);
+    return m.replace(/(.{2})(?=.)/g, "$1:");
+  }
+  function bbMsg(text, ok) {
+    var el = $("basebandMsg");
+    if (!el) { return; }
+    el.textContent = text || "";
+    el.className = "msg " + (ok ? "ok" : "err");
+  }
+  function basebandErrText(r) {
+    var code = r && r.error ? String(r.error) : "";
+    if (code === "invalid_sn") { return "SN必须为14位数字"; }
+    if (code === "invalid_imei") { return "IMEI必须为15位数字"; }
+    if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") { return "MAC地址必须为12位十六进制"; }
+    if (code === "not_login") { return "登录状态失效，请重新登录"; }
+    return "操作失败";
+  }
+  function refreshBaseband(showOk) {
+    if (showOk !== false) { bbMsg("正在读取...", true); }
     return api("/baseband/status").then(function (r) {
-      if (!r || r.result !== "success") { toast(errText(r), "error"); return; }
-      state.baseband = r;
-      $("bbSn").textContent = r.sn || "--";
-      $("bbImei").textContent = r.imei || "--";
-      $("bbWifiMac").textContent = r.wifi_mac || "--";
-      $("bbLanMac").textContent = r.lan_mac || "--";
-      $("inSn").placeholder = "当前: " + (r.sn || "--");
-      $("inImei").placeholder = "当前: " + (r.imei || "--");
-      $("inWifiMac").placeholder = "当前: " + (r.wifi_mac || "--");
-      $("inLanMac").placeholder = "当前: " + (r.lan_mac || "--");
-    }).catch(function (e) { if (!e.authLost) { toast("获取设备信息失败", "error"); } });
+      if (!r || r.result !== "success") { bbMsg(basebandErrText(r), false); return; }
+      state.baseband = {
+        sn: r.sn || "", imei: r.imei || "",
+        wifi_mac: rawMac(r.wifi_mac || ""), lan_mac: rawMac(r.lan_mac || "")
+      };
+      $("inSn").value = state.baseband.sn;
+      $("inImei").value = state.baseband.imei;
+      $("inWifiMac").value = formatMac(state.baseband.wifi_mac);
+      $("inLanMac").value = formatMac(state.baseband.lan_mac);
+      if (showOk !== false) { bbMsg("读取成功", true); }
+    }).catch(function (e) { if (!e.authLost) { bbMsg("操作失败", false); } });
   }
-  $("bbRefresh").addEventListener("click", refreshBaseband);
-
-  function normMac(v) {
-    var s = String(v || "").replace(/[:-]/g, "").toUpperCase();
-    if (!/^[0-9A-F]{12}$/.test(s)) { return null; }
-    return s;
+  function saveBaseband() {
+    var sn = String($("inSn").value || "").replace(/^\s+|\s+$/g, "");
+    var imei = String($("inImei").value || "").replace(/^\s+|\s+$/g, "");
+    var wifiMac = rawMac($("inWifiMac").value);
+    var lanMac = rawMac($("inLanMac").value);
+    var orig = state.baseband || { sn: "", imei: "", wifi_mac: "", lan_mac: "" };
+    var steps = [];
+    if (sn !== orig.sn) {
+      if (!/^\d{14}$/.test(sn)) { bbMsg("SN必须为14位数字", false); return; }
+      steps.push({ kind: "sn", path: "/baseband/set_sn", payload: { sn: sn }, value: sn });
+    }
+    if (imei !== orig.imei) {
+      if (!/^\d{15}$/.test(imei)) { bbMsg("IMEI必须为15位数字", false); return; }
+      steps.push({ kind: "imei", path: "/baseband/set_imei", payload: { imei: imei }, value: imei });
+    }
+    if (wifiMac !== orig.wifi_mac) {
+      if (!/^[0-9A-F]{12}$/.test(wifiMac)) { bbMsg("MAC地址必须为12位十六进制", false); return; }
+      steps.push({ kind: "wifi_mac", path: "/baseband/set_wifi_mac", payload: { wifi_mac: wifiMac }, value: wifiMac });
+    }
+    if (lanMac !== orig.lan_mac) {
+      if (!/^[0-9A-F]{12}$/.test(lanMac)) { bbMsg("MAC地址必须为12位十六进制", false); return; }
+      steps.push({ kind: "lan_mac", path: "/baseband/set_lan_mac", payload: { lan_mac: lanMac }, value: lanMac });
+    }
+    if (!steps.length) { bbMsg("内容未修改", true); return; }
+    bbMsg("正在保存...", true);
+    (function next(i) {
+      if (i >= steps.length) {
+        bbMsg("保存成功，请重启设备生效", true);
+        refreshBaseband(false);
+        return;
+      }
+      var step = steps[i];
+      api(step.path, step.payload).then(function (r) {
+        if (r && r.result === "success") {
+          state.baseband[step.kind] = step.value;
+          next(i + 1);
+        } else {
+          bbMsg(basebandErrText(r), false);
+        }
+      }).catch(function (e) { if (!e.authLost) { bbMsg("操作失败", false); } });
+    })(0);
   }
-
-  function doSetBaseband(path, key, value, label) {
-    return confirmDialog("确认修改", "确定要修改 " + label + " 为 " + value + " 吗？").then(function (ok) {
+  function rebootDevice() {
+    confirmDialog("确认重启设备", "设备将立即重启，当前连接会断开，是否继续？").then(function (ok) {
       if (!ok) { return; }
-      var data = {};
-      data[key] = value;
-      return api(path, data).then(function (r) {
-        if (r && r.result === "success") { toast(label + " 修改成功", "success"); refreshBaseband(); }
-        else { toast(errText(r), "error"); }
-      }).catch(function (e) { if (!e.authLost) { toast("修改失败: " + e.message, "error"); } });
+      bbMsg("正在重启设备...", true);
+      api("/debug/shell", { cmd: "reboot" }).then(function (r) {
+        if (!r || r.result !== "success") { bbMsg("操作失败", false); }
+      }).catch(function (e) { if (!e.authLost) { bbMsg("操作失败", false); } });
     });
   }
+  $("btnBasebandRead").addEventListener("click", function () { refreshBaseband(true); });
+  $("btnBasebandSave").addEventListener("click", saveBaseband);
+  $("btnBasebandReboot").addEventListener("click", rebootDevice);
+  function bindMacFormat(id) {
+    var el = $(id);
+    if (!el) { return; }
+    var fmt = function () { el.value = formatMac(el.value); };
+    el.addEventListener("input", fmt);
+    el.addEventListener("blur", fmt);
+  }
+  bindMacFormat("inWifiMac");
+  bindMacFormat("inLanMac");
 
-  $("btnSetSn").addEventListener("click", function () {
-    var v = $("inSn").value.trim();
-    if (!/^\d{14}$/.test(v)) { toast("SN 必须为 14 位数字", "warn"); return; }
-    doSetBaseband("/baseband/set_sn", "sn", v, "SN").then(function () { $("inSn").value = ""; });
-  });
-  $("btnSetImei").addEventListener("click", function () {
-    var v = $("inImei").value.trim();
-    if (!/^\d{15}$/.test(v)) { toast("IMEI 必须为 15 位数字", "warn"); return; }
-    doSetBaseband("/baseband/set_imei", "imei", v, "IMEI").then(function () { $("inImei").value = ""; });
-  });
-  $("btnSetWifi").addEventListener("click", function () {
-    var v = normMac($("inWifiMac").value);
-    if (!v) { toast("Wi-Fi MAC 格式错误（12 位十六进制）", "warn"); return; }
-    doSetBaseband("/baseband/set_wifi_mac", "wifi_mac", v, "Wi-Fi MAC").then(function () { $("inWifiMac").value = ""; });
-  });
-  $("btnSetLan").addEventListener("click", function () {
-    var v = normMac($("inLanMac").value);
-    if (!v) { toast("LAN MAC 格式错误（12 位十六进制）", "warn"); return; }
-    doSetBaseband("/baseband/set_lan_mac", "lan_mac", v, "LAN MAC").then(function () { $("inLanMac").value = ""; });
-  });
-
-  /* ---------- band lock ---------- */
+  /* ---------- band lock / 频段锁定 ---------- */
   function parseBandList(s) {
     var arr = String(s || "").split(",");
     var out = [];
@@ -432,7 +473,20 @@
     }
     return out;
   }
-
+  function formatReside(v) {
+    var s = String(v == null ? "" : v).replace(/^\s+|\s+$/g, "");
+    if (!s) { return "--"; }
+    var parts = s.split(",");
+    if (parts.length >= 2) {
+      if (parts[0] === "3") {
+        if (parts[1] === "255") { return "无有效驻留频段"; }
+        return "B" + parts[1];
+      }
+      return "非LTE模式 (" + parts[0] + ")";
+    }
+    if (s === "0") { return "--"; }
+    return s;
+  }
   function renderBandChips() {
     var sup = parseBandList(state.band.support);
     var locked = parseBandList(state.band.locked);
@@ -452,26 +506,16 @@
       box.appendChild(label);
     });
   }
-
   function refreshBand() {
     return api("/band/status").then(function (r) {
       if (!r || r.result !== "success") { toast(errText(r), "error"); return; }
       state.band = { support: r.support || "", locked: r.locked || "", reside: r.reside || "" };
-      $("bandSupport").textContent = r.support || "--";
-      $("bandLocked").textContent = r.locked || "未锁定（全部）";
-      $("bandReside").textContent = r.reside || "--";
+      var locked = parseBandList(state.band.locked);
+      $("bandReside").textContent = formatReside(state.band.reside);
+      $("bandLocked").textContent = locked.length ? locked.join(", ") : "未锁定";
       renderBandChips();
     }).catch(function (e) { if (!e.authLost) { toast("获取频段信息失败", "error"); } });
   }
-  $("bandRefresh").addEventListener("click", refreshBand);
-  $("bandSelectAll").addEventListener("click", function () {
-    var cbs = document.querySelectorAll("#bandList input[type=checkbox]");
-    for (var i = 0; i < cbs.length; i++) { cbs[i].checked = true; cbs[i].parentNode.classList.add("checked"); }
-  });
-  $("bandClearAll").addEventListener("click", function () {
-    var cbs = document.querySelectorAll("#bandList input[type=checkbox]");
-    for (var i = 0; i < cbs.length; i++) { cbs[i].checked = false; cbs[i].parentNode.classList.remove("checked"); }
-  });
   $("bandApply").addEventListener("click", function () {
     var cbs = document.querySelectorAll("#bandList input[type=checkbox]:checked");
     var list = [];
@@ -481,7 +525,7 @@
       if (!ok) { return; }
       var btn = $("bandApply");
       btn.disabled = true;
-      setBusy(true, "正在锁定频段...");
+      setBusy(true, "正在锁定...");
       api("/band/set_lock", { band_list: list.join(",") }).then(function (r) {
         if (r && r.result === "success") { toast("频段锁定成功", "success"); refreshBand(); }
         else { toast(errText(r), "error"); }
@@ -490,63 +534,61 @@
     });
   });
 
-  /* ---------- cell lock ---------- */
+  /* ---------- cell lock / 小区锁定 ---------- */
   function renderCellStatus(s) {
     state.cell.status = s;
-    $("cellNet").textContent = s.network_type || "--";
-    $("cellBand").textContent = s.band ? ("B" + s.band) : "--";
     $("cellArfcn").textContent = s.arfcn || "--";
     $("cellPci").textContent = s.pci || "--";
-    $("cellCi").textContent = s.ci || "--";
-    $("cellCpin").textContent = s.cpin || "--";
-    $("cellLockState").textContent = s.cell_lock_state === "1" ? "已锁定" : (s.cell_lock_state === "0" ? "未锁定" : "--");
-    if (s.cell_lock_set) {
-      var p = s.cell_lock_set.split(",");
-      $("cellLockSet").textContent = "频点 " + (p[0] || "--") + " / PCI " + (p[1] === "65535" ? "--" : (p[1] || "--"));
-    } else {
-      $("cellLockSet").textContent = "--";
-    }
+    $("cellBand").textContent = s.band ? ("B" + s.band) : "--";
+    var stateStr = String(s.cell_lock_state || "");
+    $("cellLockState").textContent = stateStr === "1" ? "已锁定" : (stateStr === "0" ? "未锁定" : "--");
+    var p = String(s.cell_lock_set || "").split(",");
+    var la = p[0] || "";
+    var lp = p.length > 1 ? p[1] : "";
+    if (lp === "65535") { lp = ""; }
+    $("cellLockedArfcn").textContent = la || "--";
+    $("cellLockedPci").textContent = lp || "--";
   }
-
   function refreshCell() {
     return api("/cell/status").then(function (r) {
       if (!r || r.result !== "success") { toast(errText(r), "error"); return; }
       renderCellStatus(r);
     }).catch(function (e) { if (!e.authLost) { toast("获取小区状态失败", "error"); } });
   }
-  $("cellRefresh").addEventListener("click", refreshCell);
-
   function fillCellForm(arfcn, pci, action) {
     if (typeof arfcn !== "undefined") { $("cellArfcnIn").value = arfcn; }
     if (typeof pci !== "undefined") { $("cellPciIn").value = pci; }
     if (typeof action !== "undefined") { $("cellLockAction").value = action; }
   }
-
   $("cellRestore").addEventListener("click", function () {
-    var s = state.cell.status || {};
-    if (s.cell_lock_state === "1" && s.cell_lock_set) {
-      var p = s.cell_lock_set.split(",");
-      fillCellForm(p[0] || "", p[1] === "65535" ? "" : (p[1] || ""), "1");
+    var s = state.cell.status;
+    if (!s) { toast("获取小区锁定信息失败", "error"); return; }
+    var stateStr = String(s.cell_lock_state || "");
+    var p = String(s.cell_lock_set || "").split(",");
+    var la = p[0] || "";
+    var lp = p.length > 1 ? p[1] : "";
+    if (lp === "65535") { lp = ""; }
+    if (stateStr === "1") {
+      fillCellForm(la, lp, "1");
     } else {
-      fillCellForm(s.arfcn || "", s.pci || "", "0");
+      fillCellForm("", "", "0");
     }
-    toast("已填入当前设置");
+    toast("已还原为当前设置");
   });
-
   $("cellApply").addEventListener("click", function () {
     var action = $("cellLockAction").value;
-    var arfcn = $("cellArfcnIn").value.trim();
-    var pci = $("cellPciIn").value.trim();
+    var arfcn = $("cellArfcnIn").value.replace(/^\s+|\s+$/g, "");
+    var pci = $("cellPciIn").value.replace(/^\s+|\s+$/g, "");
     if (action === "1") {
-      if (!/^\d{1,6}$/.test(arfcn)) { toast("请输入 1-6 位频点数字", "warn"); return; }
-      if (pci && !/^\d{1,3}$/.test(pci)) { toast("PCI 必须为 0-3 位数字", "warn"); return; }
+      if (!/^\d{1,6}$/.test(arfcn)) { toast("锁定操作需要输入频点，小区ID可选", "warn"); return; }
+      if (pci && !/^\d{1,3}$/.test(pci)) { toast("请输入正确小区ID", "warn"); return; }
     }
-    var desc = action === "1" ? ("锁定频点 " + arfcn + (pci ? (" / PCI " + pci) : "")) : "解除小区锁定";
-    confirmDialog("确认小区锁定", desc + "\n提交后会复位模组，网络将短暂中断，是否继续？").then(function (ok) {
+    var desc = action === "1" ? ("锁定频点 " + arfcn + (pci ? (" / 小区 " + pci) : "")) : "解锁小区锁定";
+    confirmDialog("确认小区锁定", desc + "\n提交后会复位模组，网络会短暂中断，是否继续？").then(function (ok) {
       if (!ok) { return; }
       var btn = $("cellApply");
       btn.disabled = true;
-      setBusy(true, "正在设置小区锁定...");
+      setBusy(true, "正在提交...");
       api("/cell/set_lock", { lc: action, arfcn: action === "1" ? arfcn : "", pci: action === "1" ? pci : "" }).then(function (r) {
         if (r && r.result === "success") { toast("小区锁定设置成功", "success"); refreshCell(); }
         else { toast(errText(r), "error"); }
@@ -559,18 +601,34 @@
     if (state.cell.neighborsTimer) { clearTimeout(state.cell.neighborsTimer); state.cell.neighborsTimer = null; }
     state.cell.neighborsRunning = false;
   }
-
+  function renderNbStatus(text) {
+    var body = $("nbBody");
+    if (!body) { return; }
+    body.innerHTML = "";
+    var tr = document.createElement("tr");
+    var td = document.createElement("td");
+    td.colSpan = 6;
+    td.className = "muted center";
+    td.textContent = text || "--";
+    tr.appendChild(td);
+    body.appendChild(tr);
+  }
   function renderNeighbors(cells) {
     state.cell.neighborsCells = cells || [];
     var body = $("nbBody");
     body.innerHTML = "";
-    if (!cells || !cells.length) {
-      body.innerHTML = "<tr><td colspan=\"7\" class=\"muted center\">暂无附近小区信息</td></tr>";
-      return;
-    }
+    if (!cells || !cells.length) { renderNbStatus("暂无附近小区信息"); return; }
+    var cur = state.cell.status || {};
     cells.forEach(function (c) {
+      var serving = false;
+      if (cur.ci && c.ci && String(c.ci) === String(cur.ci)) { serving = true; }
+      else if (c.arfcn && c.pci && String(c.arfcn) === String(cur.arfcn) && String(c.pci) === String(cur.pci)) { serving = true; }
       var tr = document.createElement("tr");
-      var vals = [c.ci || "--", c.band ? ("B" + c.band) : "--", c.arfcn || "--", c.pci || "--", c.tac || "--", c.rsrp ? (c.rsrp + " dBm") : "--"];
+      var vals = [
+        (c.band ? ("B" + c.band) : "--") + (serving ? " (当前)" : ""),
+        c.arfcn || "--", c.pci || "--", c.ci || "--",
+        c.rsrp ? (c.rsrp + " dBm") : "--"
+      ];
       vals.forEach(function (v) {
         var td = document.createElement("td");
         td.textContent = v;
@@ -578,41 +636,41 @@
       });
       var tdBtn = document.createElement("td");
       var btn = document.createElement("button");
-      btn.className = "btn sm";
+      btn.type = "button";
+      btn.className = "btn primary sm";
       btn.textContent = "选择";
       btn.addEventListener("click", function () {
         fillCellForm(c.arfcn || "", c.pci || "", "1");
-        toast("已填入小区 " + (c.ci || ""));
+        toast("已填入锁定频点与小区");
       });
       tdBtn.appendChild(btn);
       tr.appendChild(tdBtn);
       body.appendChild(tr);
     });
   }
-
   function neighborPoll() {
     if (!state.cell.neighborsRunning) { return; }
     if (state.cell.neighborsTries >= 40) {
       stopNeighborPolling();
-      $("nbStatus").textContent = "搜索超时，请重试。";
+      renderNbStatus("暂无附近小区信息");
       return;
     }
     state.cell.neighborsTries++;
     api("/cell/neighbors").then(function (r) {
       if (!state.cell.neighborsRunning) { return; }
       if (r && r.result === "success") {
+        if (r.cells && r.cells.length) { stopNeighborPolling(); renderNeighbors(r.cells); return; }
         if (r.scanning) {
           var el = Number(r.elapsed || 0);
           var avg = Number(r.avg || 0);
-          var eta = "";
-          if (avg > 0) { eta = "，预计还需约 " + Math.max(1, avg - el) + " 秒"; }
-          $("nbStatus").textContent = "正在搜索附近小区...（已用 " + el + " 秒" + eta + "）";
+          var txt = "正在搜索附近小区...";
+          if (avg > 0 && avg > el) { txt += "（预计还需约 " + (avg - el) + " 秒）"; }
+          else { txt += "（已用 " + el + " 秒）"; }
+          renderNbStatus(txt);
           state.cell.neighborsTimer = setTimeout(neighborPoll, 2000);
         } else {
           stopNeighborPolling();
-          renderNeighbors(r.cells || []);
-          if (r.cells && r.cells.length) { $("nbStatus").textContent = "共找到 " + r.cells.length + " 个附近小区。"; }
-          else { $("nbStatus").textContent = "暂无附近小区信息，可点击“刷新搜索”重试。"; }
+          renderNbStatus("暂无附近小区信息");
         }
       } else {
         state.cell.neighborsTimer = setTimeout(neighborPoll, 2000);
@@ -622,102 +680,137 @@
       state.cell.neighborsTimer = setTimeout(neighborPoll, 2000);
     });
   }
-
-  $("nbRefresh").addEventListener("click", function () {
+  function loadNeighbors(force) {
     stopNeighborPolling();
-    state.cell.neighborsRunning = true;
-    state.cell.neighborsTries = 0;
-    $("nbStatus").textContent = "正在启动附近小区搜索...";
-    $("nbRefresh").disabled = true;
-    api("/cell/neighbors?force=1").then(function (r) {
-      $("nbRefresh").disabled = false;
-      if (!r || r.result !== "success") { stopNeighborPolling(); $("nbStatus").textContent = errText(r); return; }
-      if (r.scanning) {
-        $("nbStatus").textContent = "正在搜索附近小区...（已用 " + (r.elapsed || 0) + " 秒）";
-        state.cell.neighborsTimer = setTimeout(neighborPoll, 2000);
-      } else {
+    if (force) {
+      state.cell.neighborsRunning = true;
+      state.cell.neighborsTries = 0;
+      renderNbStatus("正在搜索附近小区...");
+      api("/cell/neighbors?force=1").then(function (r) {
+        if (!state.cell.neighborsRunning) { return; }
+        if (!r || r.result !== "success") { stopNeighborPolling(); renderNbStatus("获取附近小区信息失败"); return; }
+        if (r.cells && r.cells.length) { stopNeighborPolling(); renderNeighbors(r.cells); return; }
+        if (r.scanning) {
+          renderNbStatus("正在搜索附近小区...（已用 " + (r.elapsed || 0) + " 秒）");
+          state.cell.neighborsTimer = setTimeout(neighborPoll, 2000);
+        } else {
+          stopNeighborPolling();
+          renderNbStatus("暂无附近小区信息");
+        }
+      }).catch(function (e) {
         stopNeighborPolling();
-        renderNeighbors(r.cells || []);
-        if (r.cells && r.cells.length) { $("nbStatus").textContent = "共找到 " + r.cells.length + " 个附近小区。"; }
-        else { $("nbStatus").textContent = "暂无附近小区信息，可点击“刷新搜索”重试。"; }
-      }
-    }).catch(function (e) {
-      $("nbRefresh").disabled = false;
-      stopNeighborPolling();
-      if (!e.authLost) { $("nbStatus").textContent = "启动搜索失败，请重试。"; }
-    });
+        if (!e.authLost) { renderNbStatus("获取附近小区信息失败"); }
+      });
+    } else {
+      api("/cell/neighbors").then(function (r) {
+        if (!r || r.result !== "success") { renderNbStatus("点击“刷新”搜索附近小区"); return; }
+        if (r.cells && r.cells.length) { renderNeighbors(r.cells); return; }
+        if (r.scanning) {
+          state.cell.neighborsRunning = true;
+          state.cell.neighborsTries = 0;
+          renderNbStatus("正在搜索附近小区...（已用 " + (r.elapsed || 0) + " 秒）");
+          state.cell.neighborsTimer = setTimeout(neighborPoll, 2000);
+        } else {
+          renderNbStatus("点击“刷新”搜索附近小区");
+        }
+      }).catch(function () { renderNbStatus("点击“刷新”搜索附近小区"); });
+    }
+  }
+  $("cellRefresh").addEventListener("click", function () {
+    refreshCell();
+    loadNeighbors(true);
   });
 
-  /* ---------- debug ---------- */
-  function renderQuickAt() {
-    var box = $("dbgAtQuick");
+  /* ---------- debug / 命令调试 ---------- */
+  var AT_FAVORITE = ["AT+CGEQOSRDP=1", "AT+BOARDNUM?", "AT+ZCARDSWITCH?"];
+  var AT_QUICK = [
+    "AT+CFUN?", "AT+CSQ", "AT+CEREG?", "AT+CGREG?", "AT+COPS?", "AT+CGDCONT?",
+    "AT+CIMI", "AT+CPIN?", "AT+CGMR", "AT+ZEMSCI?", "AT+ZLTELC?", "AT+ZLTEBAND?", "AT+ZBAND?"
+  ];
+  var AT_EXT = [
+    "AT+ZFLAG?", "AT+PLATFORM?", "AT+READIMEI?", "AT+SSID?", "AT+WIFIKEY?", "AT+USBMAC?",
+    "AT+BATDET?", "AT+PHONEMODE?", "AT+ZMODE?", "AT+ZLANENABLE?", "AT+WDT?",
+    "AT+WDTP?", "AT+ZCATMODE?", "AT+GPIO_DETECT?", "AT+IPR?"
+  ];
+  var SHELL_QUICK = [
+    "date", "free", "df -h", "ps", "ifconfig", "route", "ip route", "ip addr show",
+    "netstat -ltn", "cat /proc/uptime", "cat /proc/meminfo | head -5"
+  ];
+  function dbgMsg(text, ok) {
+    var el = $("dbgMsg");
+    if (!el) { return; }
+    el.textContent = text || "";
+    el.className = "msg " + (ok ? "ok" : "err");
+  }
+  function dbgQuickButtons(box, list) {
     box.innerHTML = "";
-    AT_QUICK.forEach(function (cmd) {
+    list.forEach(function (cmd) {
       var b = document.createElement("button");
-      b.className = "chip small";
       b.type = "button";
+      b.className = "chip small";
       b.textContent = cmd;
-      b.addEventListener("click", function () {
-        $("dbgAtCmd").value = cmd;
-        runDebug();
-      });
+      b.setAttribute("data-cmd", cmd);
       box.appendChild(b);
     });
   }
-
-  function appendDebug(cmd, r, ms) {
-    var d = new Date();
-    var ts = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) + ":" + ("0" + d.getSeconds()).slice(-2);
-    var lines = "[" + ts + "] > " + cmd + "\n";
-    if (r && r.result === "success") {
-      lines += (r.output || "(无输出)");
-      if (!/\n$/.test(lines)) { lines += "\n"; }
-      if (r.timeout) { lines += "[执行超时]\n"; }
-      if (r.truncated) { lines += "[输出已截断]\n"; }
+  function renderDebugQuick() {
+    var mode = $("dbgMode").value === "shell" ? "shell" : "at";
+    if (mode === "at") {
+      dbgQuickButtons($("dbgQuick"), AT_FAVORITE.concat(AT_QUICK));
+      dbgQuickButtons($("dbgExclusive"), AT_EXT);
+      $("dbgExclusiveRow").classList.remove("hidden");
     } else {
-      lines += "错误: " + errText(r) + "\n";
+      dbgQuickButtons($("dbgQuick"), SHELL_QUICK);
+      $("dbgExclusive").innerHTML = "";
+      $("dbgExclusiveRow").classList.add("hidden");
     }
-    lines += "\n";
-    var out = $("dbgOut");
-    out.textContent = lines + out.textContent;
   }
-
+  function appendDebug(cmd, r) {
+    var out = String(r && r.output != null ? r.output : "");
+    out = out.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n+$/, "");
+    var block = "> " + cmd + "\n";
+    if (out) { block += out + "\n"; }
+    if (r && r.timeout) { block += "[执行超时，已终止]\n"; }
+    if (r && r.truncated) { block += "[输出过长，已截断]\n"; }
+    block += "\n";
+    var el = $("dbgOut");
+    el.textContent = el.textContent + block;
+    el.scrollTop = el.scrollHeight;
+  }
   function runDebug() {
-    var cmd, btn, path;
-    if (state.debug.type === "at") {
-      cmd = $("dbgAtCmd").value.trim();
-      if (!cmd) { toast("请输入 AT 命令", "warn"); return; }
-      if (!/^at/i.test(cmd)) { toast("AT 命令需以 AT 开头", "warn"); return; }
-      btn = $("dbgAtRun");
-      path = "/debug/at";
-    } else {
-      cmd = $("dbgShellCmd").value.trim();
-      if (!cmd) { toast("请输入 Shell 命令", "warn"); return; }
-      btn = $("dbgShellRun");
-      path = "/debug/shell";
+    var mode = $("dbgMode").value === "shell" ? "shell" : "at";
+    var cmd = String($("dbgInput").value || "").replace(/^\s+|\s+$/g, "");
+    if (!cmd) { dbgMsg("请输入命令", false); return; }
+    if (mode === "at") {
+      if (!/^at/i.test(cmd) || /[\r\n]/.test(cmd)) { dbgMsg("请输入以 AT 开头的命令", false); return; }
+      if (cmd.length > 60) { dbgMsg("命令过长", false); return; }
+    } else if (cmd.length > 1024) {
+      dbgMsg("命令过长", false); return;
     }
+    dbgMsg("正在执行...", true);
+    var btn = $("dbgExec");
     btn.disabled = true;
-    var t0 = Date.now();
-    var payload = { cmd: cmd };
-    api(path, payload).then(function (r) {
-      appendDebug(cmd, r, Date.now() - t0);
+    api(mode === "at" ? "/debug/at" : "/debug/shell", { cmd: cmd }).then(function (r) {
+      if (r && r.result === "success") { appendDebug(cmd, r); dbgMsg("执行完成", true); }
+      else { dbgMsg(errText(r), false); }
     }).catch(function (e) {
-      if (!e.authLost) { appendDebug(cmd, { error: e.message || "network" }, 0); }
+      if (!e.authLost) { dbgMsg("执行失败", false); }
     }).then(function () { btn.disabled = false; });
   }
-
-  $("dbgAtRun").addEventListener("click", runDebug);
-  $("dbgShellRun").addEventListener("click", runDebug);
-  $("dbgAtCmd").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); runDebug(); } });
-  $("dbgClear").addEventListener("click", function () { $("dbgOut").textContent = ""; });
-  $("dbgType").addEventListener("click", function (e) {
-    var btn = e.target.closest ? e.target.closest(".seg-btn") : null;
+  function onQuickPick(e) {
+    var btn = e.target.closest ? e.target.closest(".chip.small") : null;
     if (!btn) { return; }
-    state.debug.type = btn.getAttribute("data-type");
-    var all = document.querySelectorAll("#dbgType .seg-btn");
-    for (var i = 0; i < all.length; i++) { all[i].classList.toggle("active", all[i] === btn); }
-    $("dbgAtBox").classList.toggle("hidden", state.debug.type !== "at");
-    $("dbgShellBox").classList.toggle("hidden", state.debug.type !== "shell");
+    var cmd = btn.getAttribute("data-cmd") || btn.textContent;
+    $("dbgInput").value = cmd;
+    $("dbgInput").focus();
+  }
+  $("dbgMode").addEventListener("change", renderDebugQuick);
+  $("dbgQuick").addEventListener("click", onQuickPick);
+  $("dbgExclusive").addEventListener("click", onQuickPick);
+  $("dbgExec").addEventListener("click", runDebug);
+  $("dbgClear").addEventListener("click", function () {
+    $("dbgOut").textContent = "";
+    dbgMsg("", true);
   });
 
   /* ---------- NIC ---------- */
@@ -791,11 +884,6 @@
     var txt = MODE_NAMES[state.nic.curMode] || ("模式 " + state.nic.curMode);
     if (r.custom) { txt += "（自定义）"; }
     $("nicModeState").textContent = txt;
-    $("nicFuncs").textContent = r.functions || "--";
-    $("nicNetState").textContent = NET_NAMES[state.nic.curNet] || "--";
-    $("nicAdbState").textContent = (r.adb ? "已开启" : "已关闭") + " / " + (r.adbd ? "运行中" : "未运行");
-    $("nicNetNv").textContent = r.net_nv || "--";
-    $("nicEnumMode").textContent = r.usb_enum_mode || "--";
     $("nicMode").value = state.nic.curMode;
     $("nicNet").value = state.nic.curNet;
     updateNetLabel();
@@ -813,7 +901,6 @@
       else { toast(errText(r), "error"); }
     }).catch(function (e) { if (!e.authLost) { toast("获取网卡配置失败", "error"); } });
   }
-  $("nicRefresh").addEventListener("click", refreshNic);
   $("nicMode").addEventListener("change", applyNicModeDefaults);
   $("nicNet").addEventListener("change", updateNetLabel);
 
@@ -1022,7 +1109,7 @@
 
   /* ---------- init ---------- */
   function init() {
-    renderQuickAt();
+    renderDebugQuick();
     updateNetLabel();
     applyLoginCfg(loginCfg);
     loadLoginCfg();

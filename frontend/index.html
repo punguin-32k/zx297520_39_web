@@ -48,7 +48,7 @@
       <div class="s">MIKU EDITION</div>
     </div>
     <nav class="side-nav" id="tabs">
-      <button type="button" class="tab active" data-tab="baseband">设备信息</button>
+      <button type="button" class="tab active" data-tab="baseband">模组设置</button>
       <button type="button" class="tab" data-tab="band">频段锁定</button>
       <button type="button" class="tab" data-tab="cell">小区锁定</button>
       <button type="button" class="tab" data-tab="debug">命令调试</button>
@@ -60,7 +60,7 @@
   </aside>
   <div class="main">
     <div class="topbar">
-      <span class="title" id="pageTitle">设备信息</span>
+      <span class="title" id="pageTitle">模组设置</span>
       <span class="crumb">ZX297520 控制台</span>
       <div class="actions">
         <button type="button" class="top-link" id="btnRefreshAll">刷新当前页</button>
@@ -70,108 +70,85 @@
     </div>
     <div class="content">
 
-      <!-- 设备信息 -->
+      <!-- 模组设置 -->
       <section class="panel active" id="panel-baseband">
         <div class="card">
-          <div class="card-head">
-            <h2>设备信息</h2>
-            <button type="button" class="btn ghost sm" id="bbRefresh">刷新</button>
-          </div>
-          <div class="form-row"><label>SN</label><div class="val" id="bbSn">--</div></div>
-          <div class="form-row"><label>IMEI</label><div class="val" id="bbImei">--</div></div>
-          <div class="form-row"><label>Wi-Fi MAC</label><div class="val" id="bbWifiMac">--</div></div>
-          <div class="form-row"><label>LAN MAC</label><div class="val" id="bbLanMac">--</div></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>修改基带信息</h2></div>
+          <div class="card-head"><h2>模组设置</h2></div>
           <div class="form-row">
-            <label for="inSn">SN（14 位数字）</label>
-            <div class="inline">
-              <input type="text" id="inSn" maxlength="14" inputmode="numeric" placeholder="14 位数字">
-              <button type="button" class="btn primary" id="btnSetSn">保存</button>
-            </div>
+            <label for="inSn">SN</label>
+            <div class="field-wrap"><input type="text" id="inSn" maxlength="14" autocomplete="off"></div>
           </div>
           <div class="form-row">
-            <label for="inImei">IMEI（15 位数字）</label>
-            <div class="inline">
-              <input type="text" id="inImei" maxlength="15" inputmode="numeric" placeholder="15 位数字">
-              <button type="button" class="btn primary" id="btnSetImei">保存</button>
-            </div>
+            <label for="inImei">IMEI</label>
+            <div class="field-wrap"><input type="text" id="inImei" maxlength="15" autocomplete="off"></div>
           </div>
           <div class="form-row">
-            <label for="inWifiMac">Wi-Fi MAC</label>
-            <div class="inline">
-              <input type="text" id="inWifiMac" maxlength="17" placeholder="XX:XX:XX:XX:XX:XX">
-              <button type="button" class="btn primary" id="btnSetWifi">保存</button>
-            </div>
+            <label for="inWifiMac">无线MAC</label>
+            <div class="field-wrap"><input type="text" id="inWifiMac" maxlength="17" autocomplete="off"></div>
           </div>
           <div class="form-row">
-            <label for="inLanMac">LAN MAC</label>
-            <div class="inline">
-              <input type="text" id="inLanMac" maxlength="17" placeholder="XX:XX:XX:XX:XX:XX">
-              <button type="button" class="btn primary" id="btnSetLan">保存</button>
-            </div>
+            <label for="inLanMac">有线MAC</label>
+            <div class="field-wrap"><input type="text" id="inLanMac" maxlength="17" autocomplete="off"></div>
           </div>
-          <div class="form-note"><span class="help-icon">?</span><div>IMEI 写入后建议重启设备生效；修改识别信息可能导致联网异常，请谨慎操作。</div></div>
+          <div class="form-row">
+            <label>状态</label>
+            <div class="field-wrap"><div id="basebandMsg" class="msg"></div></div>
+          </div>
+          <div class="form-actions right">
+            <button type="button" class="btn primary" id="btnBasebandRead">读取</button>
+            <button type="button" class="btn primary" id="btnBasebandSave">保存</button>
+            <button type="button" class="btn primary" id="btnBasebandReboot">重启设备</button>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div>修改SN/IMEI/MAC后需重启设备生效（SN为14位数字，IMEI为15位数字，MAC为12位十六进制）。</div></div>
         </div>
       </section>
 
       <!-- 频段锁定 -->
       <section class="panel" id="panel-band">
         <div class="card">
-          <div class="card-head">
-            <h2>频段状态</h2>
-            <button type="button" class="btn ghost sm" id="bandRefresh">刷新</button>
+          <div class="card-head"><h2>频段锁定</h2></div>
+          <div class="form-row"><label>当前使用频段</label><div class="val" id="bandReside">--</div></div>
+          <div class="form-row"><label>已锁定频段</label><div class="val" id="bandLocked">--</div></div>
+          <div class="form-row">
+            <label>选择频段</label>
+            <div class="field-wrap"><div id="bandList" class="chip-grid"><span class="muted">加载中...</span></div></div>
           </div>
-          <div class="form-row"><label>支持频段</label><div class="val" id="bandSupport">--</div></div>
-          <div class="form-row"><label>已锁频段</label><div class="val" id="bandLocked">--</div></div>
-          <div class="form-row"><label>当前驻留</label><div class="val" id="bandReside">--</div></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>选择要锁定的频段</h2></div>
-          <div id="bandList" class="chip-grid"><span class="muted">加载中...</span></div>
-          <div class="form-actions">
-            <button type="button" class="btn" id="bandSelectAll">全选</button>
-            <button type="button" class="btn" id="bandClearAll">清空</button>
-            <button type="button" class="btn primary" id="bandApply">提交锁定</button>
+          <div class="form-actions right">
+            <button type="button" class="btn primary" id="bandApply">锁定选择</button>
           </div>
-          <div class="form-note"><span class="help-icon">?</span><div>提交后会写入锁定频段并复位模组，网络会短暂中断。</div></div>
+          <div class="form-note"><span class="help-icon">?</span><div>锁定后稍等即可生效。</div></div>
         </div>
       </section>
 
       <!-- 小区锁定 -->
       <section class="panel" id="panel-cell">
         <div class="card">
-          <div class="card-head">
-            <h2>小区状态</h2>
-            <button type="button" class="btn ghost sm" id="cellRefresh">刷新</button>
-          </div>
-          <div class="form-row"><label>网络类型</label><div class="val" id="cellNet">--</div></div>
-          <div class="form-row"><label>驻留频段</label><div class="val" id="cellBand">--</div></div>
-          <div class="form-row"><label>频点 (ARFCN)</label><div class="val" id="cellArfcn">--</div></div>
-          <div class="form-row"><label>小区 PCI</label><div class="val" id="cellPci">--</div></div>
-          <div class="form-row"><label>小区 CI</label><div class="val" id="cellCi">--</div></div>
-          <div class="form-row"><label>SIM 状态</label><div class="val" id="cellCpin">--</div></div>
-          <div class="form-row"><label>锁定状态</label><div class="val" id="cellLockState">--</div></div>
-          <div class="form-row"><label>锁定小区</label><div class="val" id="cellLockSet">--</div></div>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <h2>附近小区</h2>
-            <button type="button" class="btn ghost sm" id="nbRefresh">刷新搜索</button>
-          </div>
-          <div id="nbStatus" class="hint">点击“刷新搜索”扫描附近小区。</div>
-          <div class="table-wrap">
+          <div class="card-head"><h2>附近小区</h2></div>
+          <div class="table-wrap" style="margin-top:0;">
             <table class="table">
-              <thead><tr><th>小区 CI</th><th>频段</th><th>频点</th><th>PCI</th><th>TAC</th><th>RSRP</th><th></th></tr></thead>
-              <tbody id="nbBody"><tr><td colspan="7" class="muted center">暂无数据</td></tr></tbody>
+              <thead><tr><th>频段</th><th>频点</th><th>小区(PCI)</th><th>小区标识</th><th>信号(RSRP)</th><th></th></tr></thead>
+              <tbody id="nbBody"><tr><td colspan="6" class="muted center">点击“刷新”搜索附近小区</td></tr></tbody>
             </table>
           </div>
         </div>
         <div class="card">
           <div class="card-head"><h2>小区锁定</h2></div>
+          <div class="form-row"><label>当前驻留频点</label><div class="val" id="cellArfcn">--</div></div>
+          <div class="form-row"><label>当前驻留小区</label><div class="val" id="cellPci">--</div></div>
+          <div class="form-row"><label>当前驻留频段</label><div class="val" id="cellBand">--</div></div>
+          <div class="form-row"><label>已锁定频点</label><div class="val" id="cellLockedArfcn">--</div></div>
+          <div class="form-row"><label>已锁定小区</label><div class="val" id="cellLockedPci">--</div></div>
+          <div class="form-row"><label>小区锁定状态</label><div class="val" id="cellLockState">--</div></div>
           <div class="form-row">
-            <label for="cellLockAction">操作</label>
+            <label for="cellArfcnIn">锁定频点</label>
+            <div class="inline"><input type="text" id="cellArfcnIn" maxlength="6" inputmode="numeric" autocomplete="off"></div>
+          </div>
+          <div class="form-row">
+            <label for="cellPciIn">锁定小区</label>
+            <div class="inline"><input type="text" id="cellPciIn" maxlength="3" inputmode="numeric" autocomplete="off"></div>
+          </div>
+          <div class="form-row">
+            <label for="cellLockAction">是否锁定小区</label>
             <div class="inline">
               <select id="cellLockAction">
                 <option value="1">锁定</option>
@@ -179,69 +156,61 @@
               </select>
             </div>
           </div>
-          <div class="form-row">
-            <label for="cellArfcnIn">频点 (ARFCN)</label>
-            <div class="inline"><input type="text" id="cellArfcnIn" maxlength="6" inputmode="numeric" placeholder="1-6 位数字"></div>
-          </div>
-          <div class="form-row">
-            <label for="cellPciIn">小区 PCI（可选）</label>
-            <div class="inline"><input type="text" id="cellPciIn" maxlength="3" inputmode="numeric" placeholder="0-3 位数字"></div>
-          </div>
-          <div class="form-actions">
+          <div class="form-actions right">
+            <button type="button" class="btn primary" id="cellRefresh">刷新</button>
+            <button type="button" class="btn primary" id="cellRestore">还原</button>
             <button type="button" class="btn primary" id="cellApply">提交</button>
-            <button type="button" class="btn" id="cellRestore">填入当前设置</button>
           </div>
-          <div class="form-note"><span class="help-icon">?</span><div>锁定后会复位模组，网络会短暂中断。</div></div>
+          <div class="form-note"><span class="help-icon">?</span><div class="notes-body"><div class="note-col">点击“选择”快速填入锁定频点与小区，然后点击“提交”生效；附近小区搜索通常需要 1~2 分钟，可点击下方“刷新”重新搜索。</div><div class="note-col">锁定后稍等即可生效。</div></div></div>
         </div>
       </section>
 
       <!-- 命令调试 -->
       <section class="panel" id="panel-debug">
         <div class="card">
-          <div class="card-head">
-            <h2>命令调试</h2>
-            <div class="seg" id="dbgType">
-              <button type="button" class="seg-btn active" data-type="at">AT 命令</button>
-              <button type="button" class="seg-btn" data-type="shell">Shell 命令</button>
-            </div>
-          </div>
-          <div id="dbgAtBox">
+          <div class="card-head"><h2>命令调试</h2></div>
+          <div class="form-row">
+            <label for="dbgMode">执行方式</label>
             <div class="inline">
-              <input type="text" id="dbgAtCmd" maxlength="60" placeholder="例如 AT+CSQ" autocomplete="off">
-              <button type="button" class="btn primary" id="dbgAtRun">执行</button>
-            </div>
-            <div class="chip-grid small" id="dbgAtQuick"></div>
-          </div>
-          <div id="dbgShellBox" class="hidden">
-            <textarea id="dbgShellCmd" rows="3" placeholder="例如: ls -l /tmp"></textarea>
-            <div class="form-actions">
-              <button type="button" class="btn primary" id="dbgShellRun">执行</button>
+              <select id="dbgMode">
+                <option value="at">AT 命令</option>
+                <option value="shell">Shell 命令</option>
+              </select>
             </div>
           </div>
-          <div class="console-head">
-            <span>输出</span>
-            <button type="button" class="btn ghost xs" id="dbgClear">清空</button>
+          <div class="form-row top">
+            <label for="dbgInput">命令</label>
+            <div class="field-wrap wide"><textarea id="dbgInput" rows="3" maxlength="1024" autocomplete="off" spellcheck="false"></textarea></div>
           </div>
-          <pre id="dbgOut" class="console"></pre>
+          <div class="form-row top">
+            <label>常用命令</label>
+            <div class="field-wrap"><div id="dbgQuick" class="chip-grid small"></div></div>
+          </div>
+          <div class="form-row top" id="dbgExclusiveRow">
+            <label>独占命令</label>
+            <div class="field-wrap"><div id="dbgExclusive" class="chip-grid small"></div></div>
+          </div>
+          <div class="form-row top">
+            <label for="dbgOut">输出</label>
+            <div class="field-wrap wide"><pre id="dbgOut" class="console"></pre></div>
+          </div>
+          <div class="form-row">
+            <label>状态</label>
+            <div class="field-wrap"><div id="dbgMsg" class="msg"></div></div>
+          </div>
+          <div class="form-actions right">
+            <button type="button" class="btn primary" id="dbgClear">清空</button>
+            <button type="button" class="btn primary" id="dbgExec">执行</button>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div class="notes-body"><div class="note-col">AT 模式：命令需以 AT 开头（最长 60 字符），通过 /bin/gsmtty 发送到模组并显示原始应答；「常用命令」包含圈内常用指令（CGEQOSRDP=1、BOARDNUM?、ZCARDSWITCH?）与标准 3GPP 指令，「独占命令」为 libatext 逆向得到的 ZTE 扩展指令（ZFLAG?、PLATFORM?、READIMEI?、SSID?、WIFIKEY?、USBMAC?、BATDET?、PHONEMODE?、ZMODE?、ZLANENABLE?、WDT?、WDTP?、ZCATMODE?、GPIO_DETECT?、IPR? 等）。</div><div class="note-col">Shell 模式：通过 /bin/sh -c 执行（最长 1024 字符），单次最长 15 秒，输出上限约 8KB；点击“清空”可清除输出。</div></div></div>
         </div>
       </section>
 
       <!-- 网卡配置 -->
       <section class="panel" id="panel-nic">
         <div class="card">
-          <div class="card-head">
-            <h2>当前网卡配置</h2>
-            <button type="button" class="btn ghost sm" id="nicRefresh">刷新</button>
-          </div>
+          <div class="card-head"><h2>网卡配置</h2></div>
           <div class="form-row"><label>当前模式</label><div class="val" id="nicModeState">--</div></div>
-          <div class="form-row"><label>Functions</label><div class="val" id="nicFuncs">--</div></div>
-          <div class="form-row"><label>网卡类型</label><div class="val" id="nicNetState">--</div></div>
-          <div class="form-row"><label>ADB / adbd</label><div class="val" id="nicAdbState">--</div></div>
-          <div class="form-row"><label>NV select_type</label><div class="val" id="nicNetNv">--</div></div>
-          <div class="form-row"><label>usb_enum_mode</label><div class="val" id="nicEnumMode">--</div></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>修改配置</h2></div>
           <div class="form-row">
             <label for="nicMode">模式</label>
             <div class="inline">
@@ -249,7 +218,7 @@
                 <option value="1">调试模式（ADB 开启）</option>
                 <option value="0">用户模式（仅网卡）</option>
                 <option value="2">仅 AT 模式（工厂）</option>
-                <option value="3">AMT 模式</option>
+                <option value="3">AMT 模式（危险）</option>
               </select>
             </div>
           </div>
@@ -257,14 +226,14 @@
             <label for="nicNet">网卡类型</label>
             <div class="inline">
               <select id="nicNet">
-                <option value="rndis">RNDIS（通用）</option>
+                <option value="rndis">RNDIS（Windows 通用）</option>
                 <option value="ecm">ECM（Linux/macOS）</option>
                 <option value="mbim">MBIM（Windows 不可用）</option>
               </select>
             </div>
           </div>
           <div class="form-row top">
-            <label>功能</label>
+            <label>配置对应串口功能</label>
             <div class="check-grid">
               <label><input type="checkbox" id="nicAdb"> ADB 调试</label>
               <label><input type="checkbox" id="nicRndis"> <span id="nicNetLabel">网卡（RNDIS）</span></label>
@@ -273,10 +242,10 @@
               <label><input type="checkbox" id="nicAcm"> ACM 串口</label>
             </div>
           </div>
-          <div class="form-actions">
+          <div class="form-actions right">
             <button type="button" class="btn primary" id="nicApply">提交</button>
           </div>
-          <div class="form-note"><span class="help-icon">?</span><div>修改模式或功能会立即重新枚举 USB；切换网卡类型会写入 NV select_type。</div></div>
+          <div class="form-note"><span class="help-icon">?</span><div>模式或功能修改后立即重新枚举 USB。网卡类型：RNDIS 通用；ECM 仅供 Linux/macOS（Windows 无驱动）；MBIM 当前固件在 Windows 下不可用（设备报代码 43）；不提供 NDIS（内核未注册 f_ndis）。RNDIS/MBIM 写入 NV select_type，重启保持；ECM 仅当前生效，重启回到 RNDIS。</div></div>
         </div>
       </section>
 
