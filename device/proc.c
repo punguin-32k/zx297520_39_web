@@ -1,0 +1,95 @@
+#include "z39.h"
+
+/* ---------- child process helpers ---------- */
+static char *g_envp[] = { "PATH=/bin:/sbin:/usr/bin:/usr/sbin", 0 };
+
+int run_capture_timed(char *const argv[], char *out, int outsz, int timeout_sec,
+                             int *truncated, int *timedout, int close_fd);
+
+
+/* bounded child capture: a hung gsmtty must never block the single-threaded server */
+int run_capture(char *const argv[], char *out, int outsz) {
+    int truncated = 0, timedout = 0, len;
+    if (outsz <= 0) return -1;
+    out[0] = 0;
+    len = run_capture_timed(argv, out, outsz, CMD_TIMEOUT_SEC, &truncated, &timedout, -1);
+    if (timedout) {
+        logmsg("[z39webd] timeout: ");
+        logmsg(argv[0]);
+        if (argv[1]) { logmsg(" "); logmsg(argv[1]); }
+        logmsg("\n");
+    }
+    return len;
+}
+
+int run_simple(char *const argv[]) {
+    long pid = sc6(SYS_fork, 0, 0, 0, 0, 0, 0);
+    int st = 0;
+    if (pid == 0) {
+        int dn = sys_open("/dev/null", 1);
+        if (dn >= 0) { sc6(SYS_dup2, dn, 1, 0, 0, 0, 0); sc6(SYS_dup2, dn, 2, 0, 0, 0, 0); }
+        sc6(SYS_execve, (long)argv[0], (long)argv, (long)g_envp, 0, 0, 0);
+        sys_exit(127);
+    }
+    if (pid < 0) return -1;
+    sc6(SYS_wait4, pid, (long)&st, 0, 0, 0, 0);
+    return (int)((st >> 8) & 0xff);
+}
+/* run argv[], capture stdout+stderr; kill the process group on timeout/overflow */
+int run_capture_timed(char *const argv[], char *out, int outsz, int timeout_sec,
+                             int *truncated, int *timedout, int close_fd) {
+    int fds[2];
+    long pid;
+    int len = 0, st = 0, killed = 0;
+    long start;
+    *truncated = 0;
+    *timedout = 0;
+    if (sc6(SYS_pipe, (long)fds, 0, 0, 0, 0, 0) < 0) return -1;
+    pid = sc6(SYS_fork, 0, 0, 0, 0, 0, 0);
+    if (pid == 0) {
+        sc6(SYS_setpgid, 0, 0, 0, 0, 0, 0);
+        sys_close(fds[0]);
+        sc6(SYS_dup2, fds[1], 1, 0, 0, 0, 0);
+        sc6(SYS_dup2, fds[1], 2, 0, 0, 0, 0);
+        sys_close(fds[1]);
+        {
+            int dn = sys_open("/dev/null", 0);
+            if (dn >= 0) { sc6(SYS_dup2, dn, 0, 0, 0, 0, 0); if (dn > 0) sys_close(dn); }
+        }
+        if (g_listen_fd >= 0) sys_close(g_listen_fd);
+        if (close_fd >= 0 && close_fd != 0 && close_fd != 1 && close_fd != 2) sys_close(close_fd);
+        sc6(SYS_execve, (long)argv[0], (long)argv, (long)g_envp, 0, 0, 0);
+        sys_exit(127);
+    }
+    if (pid < 0) { sys_close(fds[0]); sys_close(fds[1]); return -1; }
+    sys_close(fds[1]);
+    start = sys_time();
+    for (;;) {
+        struct dbg_pollfd pfd;
+        int pr;
+        if (len >= outsz - 1) { *truncated = 1; killed = 1; break; }
+        pfd.fd = fds[0];
+        pfd.events = 1; /* POLLIN */
+        pfd.revents = 0;
+        pr = (int)sc6(SYS_poll, (long)&pfd, 1, 200, 0, 0, 0);
+        if (pr > 0) {
+            long n;
+            if (!(pfd.revents & 1)) break;
+            n = sys_read(fds[0], out + len, (unsigned)(outsz - 1 - len));
+            if (n <= 0) break;
+            len += (int)n;
+        } else if (pr == 0) {
+            if (sys_time() - start >= timeout_sec) { *timedout = 1; killed = 1; break; }
+        } else {
+            break;
+        }
+    }
+    sys_close(fds[0]);
+    if (killed) {
+        sys_kill((int)(-pid), 9);
+        sys_kill((int)pid, 9);
+    }
+    sc6(SYS_wait4, pid, (long)&st, 0, 0, 0, 0);
+    out[len] = 0;
+    return len;
+}

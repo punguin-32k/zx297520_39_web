@@ -1,0 +1,166 @@
+/* z39.h — shared declarations for z39webd (ZX297520 / MZ805 helper daemon) */
+#ifndef Z39_H
+#define Z39_H
+
+typedef unsigned int u32;
+typedef unsigned short u16;
+typedef unsigned char u8;
+typedef signed long s32;
+
+extern long syscall6(long n, long a, long b, long c, long d, long e, long f);
+
+#define SYS_exit    1
+#define SYS_fork    2
+#define SYS_read    3
+#define SYS_write   4
+#define SYS_open    5
+#define SYS_close   6
+#define SYS_execve  11
+#define SYS_unlink  10
+#define SYS_rename  38
+#define SYS_gettimeofday 78
+#define SYS_mknod   14
+#define SYS_pipe    42
+#define SYS_dup2    63
+#define SYS_ioctl   54
+#define SYS_wait4   114
+#define SYS_kill    37
+#define SYS_setpgid 57
+#define SYS_poll    168
+#define SYS_socket  281
+#define SYS_bind    282
+#define SYS_listen  284
+#define SYS_accept  285
+#define SYS_recv    291
+#define SYS_setsockopt 294
+#define SYS_nanosleep 162
+
+#define O_RDWR 2
+#define AF_INET 2
+#define SOCK_STREAM 1
+#define SO_REUSEADDR 2
+
+#define CMD_TIMEOUT_SEC 5
+
+#define NB_CACHE_PATH "/tmp/zte39_nb.json"
+#define NB_TMP_PATH   "/tmp/zte39_nb.tmp"
+#define NB_STATE_PATH "/tmp/zte39_nb.state"
+#define NB_HIST_PATH  "/tmp/zte39_nb.hist"
+
+#define DBG_OUT_MAX 8192
+#define DBG_JSON_MAX (DBG_OUT_MAX * 6 + 256)
+#define DBG_SHELL_TIMEOUT 15
+#define DBG_AT_TIMEOUT 10
+
+struct sockaddr_in { u16 family; u16 port; u32 addr; u8 pad[8]; };
+struct dbg_pollfd { int fd; short events; short revents; };
+
+/* util.c */
+long sc6(long n, long a, long b, long c, long d, long e, long f);
+void sys_exit(int c);
+int sys_open(const char *p, int flags);
+int sys_close(int fd);
+long sys_read(int fd, void *b, unsigned n);
+long sys_write(int fd, const void *b, unsigned n);
+int sys_ioctl(int fd, unsigned req, unsigned arg);
+int sys_mknod(const char *p, unsigned mode, unsigned dev);
+long sys_time(void);
+void sys_sleep_ms(int ms);
+void sys_sleep1(void);
+int sys_unlink(const char *p);
+int sys_rename(const char *o, const char *n);
+int sys_kill(int pid, int sig);
+void *memset(void *d, int c, unsigned n);
+void *memcpy(void *d, const void *s, unsigned n);
+int memcmp(const void *a, const void *b, unsigned n);
+unsigned slen(const char *s);
+int seq(const char *a, const char *b);
+int sstarts(const char *s, const char *p);
+int sfind(const char *s, const char *p);
+int is_digit(char c);
+char *append(char *p, const char *s);
+char *append_digits(char *p, const char *s, unsigned n);
+char *append_int(char *p, int v);
+void logmsg(const char *s);
+int read_file_all(const char *path, char *buf, int maxn);
+int write_file_all(const char *path, const char *data, int len);
+void trim_eol(char *s);
+long parse_dec(const char *s);
+char *append_json_esc(char *p, const char *s);
+int digits_only(const char *s, int minlen, int maxlen);
+int hex_val(char c);
+int get_param(const char *src, const char *key, char *out, int outsz);
+int all_digits_len(const char *s, int n);
+int write_sysfs_str(const char *path, const char *val);
+int strncasecmp_ascii(const char *a, const char *b, int n);
+
+/* proc.c */
+int run_capture_timed(char *const argv[], char *out, int outsz, int timeout_sec,
+                      int *truncated, int *timedout, int close_fd);
+int run_capture(char *const argv[], char *out, int outsz);
+int run_simple(char *const argv[]);
+
+/* auth.c */
+int nv_get(const char *key, char *out, int outsz);
+int auth_ok(const char *client_ip);
+
+/* baseband.c */
+int normalize_mac(const char *in, char *out, int outsz);
+int read_mac(int idx, char *out, int outsz);
+int write_mac(int idx, const char *mac);
+int read_sn(char *out, int outsz);
+int read_imei(char *out, int outsz);
+int write_sn(const char *sn);
+int write_imei(const char *imei);
+
+/* band.c */
+int read_at_value(const char *cmd, const char *prefix, char *out, int outsz);
+int read_band_all(char *support, int ssz, char *locked, int lsz, char *reside, int rsz);
+int parse_band_list(const char *list, int *w, int nw);
+int write_band_lock(const int *w, int nw);
+void ensure_emsci_on(void);
+int reset_modem(void);
+
+/* cell.c */
+extern char g_nb_cache[8192];
+int read_cell_status(char *cpin, int cpin_sz, char *lc_state, int lcs_sz,
+                     char *lock_set, int ls_sz, char *band, int b_sz,
+                     char *arfcn, int a_sz, char *pci, int p_sz,
+                     char *nettype, int nt_sz, char *ci, int ci_sz);
+int write_cell_control(const char *lc, const char *arfcn, const char *pci);
+void nb_start_scan(long now, int cfd);
+int nb_scan_active(long now, long *start_ts);
+long nb_read_hist(void);
+
+/* debug.c */
+extern char g_dbg_out[DBG_OUT_MAX];
+extern char g_dbg_json[DBG_JSON_MAX];
+void clean_at_output(char *buf);
+
+/* nic.c */
+const char *nic_mode_name(int mode);
+int nic_read_mode(int *mode, int *adb_on, char *funcs, int funcsz, char *em, int emsz);
+int read_usb_attr(const char *name, char *out, int outsz);
+int proc_running(const char *name);
+const char *nic_net_name(int net);
+int nic_net_from_funcs(const char *funcs);
+int nic_net_from_nv(const char *sel);
+const char *nic_net_nv_value(int net);
+int nic_read_select_type(char *out, int outsz);
+int nic_funcs_is_custom(const char *funcs);
+void adb_apply_mode(int mode);
+void adb_apply_all(int mode, const char *want, int net);
+
+/* http.c */
+u16 htons16(u16 v);
+void send_json(int fd, int code, const char *body);
+void send_204(int fd);
+void send_err(int fd, const char *err);
+
+/* routes.c */
+void handle_client(int cfd, const char *client_ip);
+
+/* main.c */
+extern int g_listen_fd;
+
+#endif

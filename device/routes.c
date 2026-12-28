@@ -1,0 +1,510 @@
+#include "z39.h"
+
+int strncasecmp_ascii(const char *a, const char *b, int n);
+void handle_client(int cfd, const char *client_ip) {
+    static char req[8192];
+    long n = 0;
+    char *hdr_end = 0;
+    char *sp1, *sp2, *method, *target, *query = 0;
+    char *body = 0;
+    int content_len = 0;
+    char proto[16];
+    char path[128];
+    int i;
+
+    for (;;) {
+        long r;
+        if (n >= (long)sizeof(req) - 1) break;
+        r = sys_read(cfd, req + n, (unsigned)(sizeof(req) - 1 - n));
+        if (r <= 0) break;
+        n += r;
+        req[n] = 0;
+        hdr_end = 0;
+        for (i = 0; i + 3 < (int)n; i++) if (req[i]=='\r' && req[i+1]=='\n' && req[i+2]=='\r' && req[i+3]=='\n') { hdr_end = req + i + 4; break; }
+        if (hdr_end) {
+            char *cl = 0;
+            /* content-length */
+            {
+                char *p = req;
+                while (p < hdr_end) {
+                    if ((p == req || p[-1] == '\n') && (p[0]=='C' || p[0]=='c') && !strncasecmp_ascii(p, "content-length:", 15)) {
+                        cl = p + 15;
+                        break;
+                    }
+                    p++;
+                }
+            }
+            if (cl) { content_len = 0; while (*cl == ' ' || *cl == '\t') cl++; while (is_digit(*cl)) { content_len = content_len * 10 + (*cl - '0'); cl++; } }
+            if ((long)(hdr_end - req) + content_len <= n) break;
+        }
+    }
+    if (!hdr_end) { sys_close(cfd); return; }
+    body = hdr_end;
+    req[n] = 0;
+
+    /* parse request line */
+    method = req;
+    sp1 = req;
+    while (*sp1 && *sp1 != ' ') sp1++;
+    if (!*sp1) { sys_close(cfd); return; }
+    *sp1 = 0;
+    sp2 = sp1 + 1;
+    while (*sp2 && *sp2 != ' ') sp2++;
+    if (*sp2) *sp2 = 0;
+    target = sp1 + 1;
+    if (slen(target) >= sizeof(path)) { sys_close(cfd); return; }
+    memcpy(path, target, slen(target) + 1);
+    for (i = 0; path[i]; i++) {
+        if (path[i] == '?') { query = path + i + 1; path[i] = 0; break; }
+    }
+    /* keep method upper */
+    (void)proto;
+
+    if (seq(method, "OPTIONS") == 0) { send_204(cfd); sys_close(cfd); return; }
+
+    if (seq(method, "GET") == 0 && seq(path, "/baseband/status") == 0) {
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        {
+            char sn[32], imei[32], wifi_mac[16], lan_mac[16];
+            char json[320], *p = json;
+            if (read_sn(sn, sizeof(sn)) < 0) sn[0] = 0;
+            if (read_imei(imei, sizeof(imei)) < 0) imei[0] = 0;
+            if (read_mac(0, wifi_mac, sizeof(wifi_mac)) < 0) wifi_mac[0] = 0;
+            if (read_mac(1, lan_mac, sizeof(lan_mac)) < 0) lan_mac[0] = 0;
+            p = append(p, "{\"result\":\"success\",\"sn\":\"");
+            p = append(p, sn);
+            p = append(p, "\",\"imei\":\"");
+            p = append(p, imei);
+            p = append(p, "\",\"wifi_mac\":\"");
+            p = append(p, wifi_mac);
+            p = append(p, "\",\"lan_mac\":\"");
+            p = append(p, lan_mac);
+            p = append(p, "\"}");
+            *p = 0;
+            send_json(cfd, 200, json);
+        }
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/band/status") == 0) {
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        {
+            char support[256], locked[256], reside[64];
+            char json[640], *p = json;
+            support[0] = 0; locked[0] = 0; reside[0] = 0;
+            if (read_band_all(support, (int)sizeof(support), locked, (int)sizeof(locked), reside, (int)sizeof(reside)) < 0) {
+                send_err(cfd, "read_failed");
+                sys_close(cfd); return;
+            }
+            p = append(p, "{\"result\":\"success\",\"support\":\"");
+            p = append(p, support);
+            p = append(p, "\",\"locked\":\"");
+            p = append(p, locked);
+            p = append(p, "\",\"reside\":\"");
+            p = append(p, reside);
+            p = append(p, "\"}");
+            *p = 0;
+            send_json(cfd, 200, json);
+        }
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/band/set_lock") == 0) {
+        char val[512];
+        int w[9];
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        val[0] = 0;
+        if (query) get_param(query, "band_list", val, (int)sizeof(val));
+        if (!val[0]) get_param(body, "band_list", val, (int)sizeof(val));
+        if (parse_band_list(val, w, 9) < 0) { send_err(cfd, "invalid_band_list"); sys_close(cfd); return; }
+        if (write_band_lock(w, 9) == 0) {
+            logmsg("[z39webd] set_lock_band ok\n");
+            send_json(cfd, 200, "{\"result\":\"success\"}");
+        } else {
+            logmsg("[z39webd] set_lock_band failed\n");
+            send_err(cfd, "write_failed");
+        }
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/cell/status") == 0) {
+        char cpin[32], lc_state[16], lock_set[32], band[16], arfcn[16], pci[16], nettype[16], ci[16];
+        char json[384], *p = json;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        read_cell_status(cpin, (int)sizeof(cpin), lc_state, (int)sizeof(lc_state),
+                         lock_set, (int)sizeof(lock_set), band, (int)sizeof(band),
+                         arfcn, (int)sizeof(arfcn), pci, (int)sizeof(pci), nettype, (int)sizeof(nettype),
+                         ci, (int)sizeof(ci));
+        p = append(p, "{\"result\":\"success\",\"band\":\"");
+        p = append(p, band);
+        p = append(p, "\",\"arfcn\":\"");
+        p = append(p, arfcn);
+        p = append(p, "\",\"pci\":\"");
+        p = append(p, pci);
+        p = append(p, "\",\"ci\":\"");
+        p = append(p, ci);
+        p = append(p, "\",\"cell_lock_set\":\"");
+        p = append(p, lock_set);
+        p = append(p, "\",\"cell_lock_state\":\"");
+        p = append(p, lc_state);
+        p = append(p, "\",\"network_type\":\"");
+        p = append(p, nettype);
+        p = append(p, "\",\"cpin\":\"");
+        p = append(p, cpin);
+        p = append(p, "\"}");
+        *p = 0;
+        send_json(cfd, 200, json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/cell/neighbors") == 0) {
+        char fv[16];
+        int force = 0, n;
+        long now;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        fv[0] = 0;
+        if (query) get_param(query, "force", fv, (int)sizeof(fv));
+        if (seq(fv, "1") == 0) force = 1;
+        now = sys_time();
+        if (force) sys_unlink(NB_CACHE_PATH);
+        if (!force) {
+            n = read_file_all(NB_CACHE_PATH, g_nb_cache, (int)sizeof(g_nb_cache));
+            if (n > 0) {
+                send_json(cfd, 200, g_nb_cache);
+                sys_close(cfd); return;
+            }
+        }
+        {
+            long start_ts = now, elapsed;
+            int avg = 0, active;
+            char json[160], *jp = json;
+            active = nb_scan_active(now, &start_ts);
+            if (!active && !force) {
+                /* no cache and no scan running: do not auto-trigger, wait for user refresh */
+                send_json(cfd, 200, "{\"result\":\"success\",\"cells\":[],\"scanning\":false}");
+                sys_close(cfd); return;
+            }
+            if (!active) {
+                nb_start_scan(now, cfd);
+                start_ts = now;
+            }
+            elapsed = now - start_ts;
+            if (elapsed < 0) elapsed = 0;
+            avg = (int)nb_read_hist();
+            jp = append(jp, "{\"result\":\"success\",\"cells\":[],\"scanning\":true,\"elapsed\":");
+            jp = append_int(jp, (int)elapsed);
+            jp = append(jp, ",\"avg\":");
+            jp = append_int(jp, avg);
+            jp = append(jp, "}");
+            *jp = 0;
+            send_json(cfd, 200, json);
+        }
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/cell/set_lock") == 0) {
+        char lc[16], arfcn[16], pci[16];
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        lc[0] = 0; arfcn[0] = 0; pci[0] = 0;
+        if (query) {
+            get_param(query, "lc", lc, (int)sizeof(lc));
+            get_param(query, "arfcn", arfcn, (int)sizeof(arfcn));
+            get_param(query, "pci", pci, (int)sizeof(pci));
+        }
+        if (!lc[0] && body) {
+            get_param(body, "lc", lc, (int)sizeof(lc));
+            get_param(body, "arfcn", arfcn, (int)sizeof(arfcn));
+            get_param(body, "pci", pci, (int)sizeof(pci));
+        }
+        if (seq(lc, "0") != 0 && seq(lc, "1") != 0) {
+            send_err(cfd, "invalid_cell_lock");
+            sys_close(cfd); return;
+        }
+        if (seq(lc, "1") == 0 && (!digits_only(arfcn, 1, 6) || (pci[0] && !digits_only(pci, 1, 3)))) {
+            send_err(cfd, "invalid_cell_lock");
+            sys_close(cfd); return;
+        }
+        if (write_cell_control(lc, arfcn, pci) == 0) {
+            logmsg("[z39webd] set_lock_cell ok\n");
+            send_json(cfd, 200, "{\"result\":\"success\"}");
+        } else {
+            logmsg("[z39webd] set_lock_cell failed\n");
+            send_err(cfd, "write_failed");
+        }
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && (seq(path, "/debug/at") == 0 || seq(path, "/debug/shell") == 0)) {
+        static char dbg_cmd[2048];
+        int is_at = seq(path, "/debug/at") == 0;
+        int trunc = 0, tmo = 0, rc;
+        char *dp, *dend, *jp, *q;
+        char *argv[4];
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        dbg_cmd[0] = 0;
+        if (query) get_param(query, "cmd", dbg_cmd, (int)sizeof(dbg_cmd));
+        if (!dbg_cmd[0] && body) get_param(body, "cmd", dbg_cmd, (int)sizeof(dbg_cmd));
+        dp = dbg_cmd;
+        while (*dp == ' ' || *dp == '\t' || *dp == '\r' || *dp == '\n') dp++;
+        if (!*dp) { send_err(cfd, "invalid_cmd"); sys_close(cfd); return; }
+        dend = dp + slen(dp);
+        while (dend > dp && (dend[-1] == ' ' || dend[-1] == '\t' || dend[-1] == '\r' || dend[-1] == '\n')) dend--;
+        *dend = 0;
+        if (is_at) {
+            if ((dp[0] != 'A' && dp[0] != 'a') || (dp[1] != 'T' && dp[1] != 't')) {
+                send_err(cfd, "invalid_at_cmd"); sys_close(cfd); return;
+            }
+            if ((int)slen(dp) > 60) { send_err(cfd, "cmd_too_long"); sys_close(cfd); return; }
+            for (q = dp; *q; q++) {
+                if (*q == '\r' || *q == '\n') { send_err(cfd, "invalid_at_cmd"); sys_close(cfd); return; }
+            }
+            argv[0] = "/bin/gsmtty"; argv[1] = dp; argv[2] = 0;
+            rc = run_capture_timed(argv, g_dbg_out, (int)sizeof(g_dbg_out), DBG_AT_TIMEOUT, &trunc, &tmo, cfd);
+        } else {
+            if ((int)slen(dp) > 1024) { send_err(cfd, "cmd_too_long"); sys_close(cfd); return; }
+            argv[0] = "/bin/sh"; argv[1] = "-c"; argv[2] = dp; argv[3] = 0;
+            rc = run_capture_timed(argv, g_dbg_out, (int)sizeof(g_dbg_out), DBG_SHELL_TIMEOUT, &trunc, &tmo, cfd);
+        }
+        if (rc < 0) { send_err(cfd, "exec_failed"); sys_close(cfd); return; }
+        if (is_at) clean_at_output(g_dbg_out);
+        jp = g_dbg_json;
+        jp = append(jp, "{\"result\":\"success\",\"output\":\"");
+        jp = append_json_esc(jp, g_dbg_out);
+        jp = append(jp, "\",\"timeout\":");
+        jp = append(jp, tmo ? "true" : "false");
+        jp = append(jp, ",\"truncated\":");
+        jp = append(jp, trunc ? "true" : "false");
+        jp = append(jp, "}");
+        *jp = 0;
+        send_json(cfd, 200, g_dbg_json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && (seq(path, "/nic/adb") == 0 || seq(path, "/nic/mode") == 0)) {
+        char funcs[128], em[32], json[768], *jp, ser[8], acm[8], nvsel[32];
+        int adb_on = 0, adbd_on, mode = 0, net;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        if (nic_read_mode(&mode, &adb_on, funcs, (int)sizeof(funcs), em, (int)sizeof(em)) < 0) {
+            send_err(cfd, "read_failed"); sys_close(cfd); return;
+        }
+        adbd_on = proc_running("adbd");
+        ser[0] = 0; acm[0] = 0;
+        read_usb_attr("f_serial/instances_serial", ser, (int)sizeof(ser));
+        read_usb_attr("f_acm/instances", acm, (int)sizeof(acm));
+        nic_read_select_type(nvsel, (int)sizeof(nvsel));
+        net = nic_net_from_funcs(funcs);
+        if (net < 0) net = nic_net_from_nv(nvsel);
+        jp = json;
+        jp = append(jp, "{\"result\":\"success\",\"mode\":");
+        jp = append_int(jp, mode);
+        jp = append(jp, ",\"mode_name\":\"");
+        jp = append(jp, nic_mode_name(mode));
+        jp = append(jp, "\",\"adb\":");
+        jp = append(jp, adb_on ? "true" : "false");
+        jp = append(jp, ",\"adbd\":");
+        jp = append(jp, adbd_on ? "true" : "false");
+        jp = append(jp, ",\"custom\":");
+        jp = append(jp, nic_funcs_is_custom(funcs) ? "true" : "false");
+        jp = append(jp, ",\"usb_enum_mode\":\"");
+        jp = append_json_esc(jp, em);
+        jp = append(jp, "\",\"functions\":\"");
+        jp = append_json_esc(jp, funcs);
+        jp = append(jp, "\",\"net_type\":\"");
+        jp = append(jp, nic_net_name(net));
+        jp = append(jp, "\",\"net_nv\":\"");
+        jp = append_json_esc(jp, nvsel);
+        jp = append(jp, "\",\"serial_num\":\"");
+        jp = append_json_esc(jp, ser);
+        jp = append(jp, "\",\"acm_num\":\"");
+        jp = append_json_esc(jp, acm);
+        jp = append(jp, "\"}");
+        *jp = 0;
+        send_json(cfd, 200, json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/nic/apply") == 0) {
+        char mb[8], ab[8], rb[8], db[8], sb[8], cb[8], nb[8], want[64], funcs[128], em[32], nvsel[32], json[384], *jp, *p;
+        int mode, adb, rndis, diag, serial, acm, net = -1, cur_mode = 0, adb_on = 0, pid, changed;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        mb[0] = ab[0] = rb[0] = db[0] = sb[0] = cb[0] = nb[0] = 0;
+        if (query) {
+            get_param(query, "mode", mb, (int)sizeof(mb));
+            get_param(query, "adb", ab, (int)sizeof(ab));
+            get_param(query, "rndis", rb, (int)sizeof(rb));
+            get_param(query, "diag", db, (int)sizeof(db));
+            get_param(query, "serial", sb, (int)sizeof(sb));
+            get_param(query, "acm", cb, (int)sizeof(cb));
+            get_param(query, "net", nb, (int)sizeof(nb));
+        }
+        if (!mb[0] && body) {
+            get_param(body, "mode", mb, (int)sizeof(mb));
+            get_param(body, "adb", ab, (int)sizeof(ab));
+            get_param(body, "rndis", rb, (int)sizeof(rb));
+            get_param(body, "diag", db, (int)sizeof(db));
+            get_param(body, "serial", sb, (int)sizeof(sb));
+            get_param(body, "acm", cb, (int)sizeof(cb));
+            get_param(body, "net", nb, (int)sizeof(nb));
+        }
+        if (!(mb[0] >= '0' && mb[0] <= '3' && mb[1] == 0)) { send_err(cfd, "invalid_mode"); sys_close(cfd); return; }
+        if ((seq(ab, "0") != 0 && seq(ab, "1") != 0) ||
+            (seq(rb, "0") != 0 && seq(rb, "1") != 0) ||
+            (seq(db, "0") != 0 && seq(db, "1") != 0) ||
+            (seq(sb, "0") != 0 && seq(sb, "1") != 0) ||
+            (seq(cb, "0") != 0 && seq(cb, "1") != 0)) {
+            send_err(cfd, "invalid_funcs"); sys_close(cfd); return;
+        }
+        if (nb[0]) {
+            if (seq(nb, "rndis") == 0) net = 0;
+            else if (seq(nb, "ecm") == 0) net = 1;
+            else if (seq(nb, "mbim") == 0) net = 2;
+            else { send_err(cfd, "invalid_net"); sys_close(cfd); return; }
+        }
+        mode = mb[0] - '0';
+        adb = (ab[0] == '1'); rndis = (rb[0] == '1'); diag = (db[0] == '1'); serial = (sb[0] == '1'); acm = (cb[0] == '1');
+        if (!adb && !rndis && !diag && !serial && !acm) { send_err(cfd, "invalid_funcs"); sys_close(cfd); return; }
+        if (nic_read_mode(&cur_mode, &adb_on, funcs, (int)sizeof(funcs), em, (int)sizeof(em)) < 0) {
+            send_err(cfd, "read_failed"); sys_close(cfd); return;
+        }
+        if (net < 0) {
+            net = nic_net_from_funcs(funcs);
+            if (net < 0) net = 0;
+        }
+        p = want;
+        if (rndis) { p = append(p, nic_net_name(net)); p = append(p, ","); }
+        if (diag) p = append(p, "diag,");
+        if (adb) p = append(p, "adb,");
+        if (serial) p = append(p, "serial,");
+        if (acm) p = append(p, "acm,");
+        if (p > want && *(p - 1) == ',') p--;
+        *p = 0;
+        nic_read_select_type(nvsel, (int)sizeof(nvsel));
+        changed = (cur_mode != mode || seq(funcs, want) != 0 || seq(nvsel, nic_net_nv_value(net)) != 0) ? 1 : 0;
+        jp = json;
+        jp = append(jp, "{\"result\":\"success\",\"changed\":");
+        jp = append(jp, changed ? "true" : "false");
+        jp = append(jp, ",\"mode\":");
+        jp = append_int(jp, mode);
+        jp = append(jp, ",\"mode_name\":\"");
+        jp = append(jp, nic_mode_name(mode));
+        jp = append(jp, "\",\"net\":\"");
+        jp = append(jp, nic_net_name(net));
+        jp = append(jp, "\",\"net_nv\":\"");
+        jp = append(jp, nic_net_nv_value(net));
+        jp = append(jp, "\",\"functions\":\"");
+        jp = append_json_esc(jp, want);
+        jp = append(jp, "\"}");
+        *jp = 0;
+        if (!changed) {
+            send_json(cfd, 200, json);
+            sys_close(cfd); return;
+        }
+        pid = (int)sc6(SYS_fork, 0, 0, 0, 0, 0, 0);
+        if (pid == 0) {
+            sys_close(cfd);
+            if (g_listen_fd >= 0) sys_close(g_listen_fd);
+            sys_sleep_ms(300);
+            adb_apply_all(mode, want, net);
+            sys_exit(0);
+        }
+        if (pid < 0) { send_err(cfd, "exec_failed"); sys_close(cfd); return; }
+        send_json(cfd, 200, json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && (seq(path, "/nic/set_mode") == 0 || seq(path, "/nic/set_adb") == 0)) {
+        int is_mode = seq(path, "/nic/set_mode") == 0;
+        char val[16], funcs[128], em[32], json[192], *jp;
+        int desired = -1, cur = 0, pid;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        val[0] = 0;
+        if (is_mode) {
+            if (query) get_param(query, "mode", val, (int)sizeof(val));
+            if (!val[0] && body) get_param(body, "mode", val, (int)sizeof(val));
+            if (val[0] >= '0' && val[0] <= '3' && val[1] == 0) desired = val[0] - '0';
+        } else {
+            if (query) get_param(query, "enable", val, (int)sizeof(val));
+            if (!val[0] && body) get_param(body, "enable", val, (int)sizeof(val));
+            if (seq(val, "0") == 0) desired = 0;
+            else if (seq(val, "1") == 0) desired = 1;
+        }
+        if (desired < 0) { send_err(cfd, is_mode ? "invalid_mode" : "invalid_enable"); sys_close(cfd); return; }
+        if (nic_read_mode(&cur, 0, funcs, (int)sizeof(funcs), em, (int)sizeof(em)) < 0) {
+            send_err(cfd, "read_failed"); sys_close(cfd); return;
+        }
+        jp = json;
+        jp = append(jp, "{\"result\":\"success\",\"changed\":");
+        jp = append(jp, (cur == desired) ? "false" : "true");
+        jp = append(jp, ",\"mode\":");
+        jp = append_int(jp, desired);
+        jp = append(jp, ",\"mode_name\":\"");
+        jp = append(jp, nic_mode_name(desired));
+        jp = append(jp, "\"}");
+        *jp = 0;
+        if (cur == desired) {
+            send_json(cfd, 200, json);
+            sys_close(cfd); return;
+        }
+        pid = (int)sc6(SYS_fork, 0, 0, 0, 0, 0, 0);
+        if (pid == 0) {
+            sys_close(cfd);
+            if (g_listen_fd >= 0) sys_close(g_listen_fd);
+            sys_sleep_ms(300);
+            adb_apply_mode(desired);
+            sys_exit(0);
+        }
+        if (pid < 0) { send_err(cfd, "exec_failed"); sys_close(cfd); return; }
+        send_json(cfd, 200, json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 &&
+        (seq(path, "/baseband/set_sn") == 0 || seq(path, "/baseband/set_imei") == 0 ||
+         seq(path, "/baseband/set_wifi_mac") == 0 || seq(path, "/baseband/set_lan_mac") == 0)) {
+        char val[64];
+        char mac[16];
+        int is_sn = seq(path, "/baseband/set_sn") == 0;
+        int is_imei = seq(path, "/baseband/set_imei") == 0;
+        int is_wifi = seq(path, "/baseband/set_wifi_mac") == 0;
+        const char *pkey = is_sn ? "sn" : (is_imei ? "imei" : (is_wifi ? "wifi_mac" : "lan_mac"));
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        val[0] = 0;
+        if (query) get_param(query, pkey, val, sizeof(val));
+        if (!val[0]) get_param(body, pkey, val, sizeof(val));
+        if (is_sn) {
+            if (!all_digits_len(val, 14)) { send_err(cfd, "invalid_sn"); sys_close(cfd); return; }
+            if (write_sn(val) == 0) {
+                logmsg("[z39webd] set_sn ok\n");
+                send_json(cfd, 200, "{\"result\":\"success\"}");
+            } else {
+                logmsg("[z39webd] set_sn failed\n");
+                send_err(cfd, "write_failed");
+            }
+        } else if (is_imei) {
+            if (!all_digits_len(val, 15)) { send_err(cfd, "invalid_imei"); sys_close(cfd); return; }
+            if (write_imei(val) == 0) {
+                logmsg("[z39webd] set_imei ok\n");
+                send_json(cfd, 200, "{\"result\":\"success\"}");
+            } else {
+                logmsg("[z39webd] set_imei failed\n");
+                send_err(cfd, "write_failed");
+            }
+        } else {
+            if (normalize_mac(val, mac, (int)sizeof(mac)) < 0) {
+                send_err(cfd, is_wifi ? "invalid_wifi_mac" : "invalid_lan_mac");
+                sys_close(cfd); return;
+            }
+            if (write_mac(is_wifi ? 0 : 1, mac) == 0) {
+                logmsg(is_wifi ? "[z39webd] set_wifi_mac ok\n" : "[z39webd] set_lan_mac ok\n");
+                send_json(cfd, 200, "{\"result\":\"success\"}");
+            } else {
+                logmsg(is_wifi ? "[z39webd] set_wifi_mac failed\n" : "[z39webd] set_lan_mac failed\n");
+                send_err(cfd, "write_failed");
+            }
+        }
+        sys_close(cfd); return;
+    }
+
+    send_err(cfd, "not_found");
+    sys_close(cfd);
+}

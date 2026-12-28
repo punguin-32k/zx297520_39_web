@@ -1,0 +1,14 @@
+# Build outputs
+build/
+*.o
+device/z39webd
+
+# Local-only frontend and test harness
+# (modified MZ805 /etc_ro/web assets are ZTE-derived and not published here)
+mz805_web/
+preview/
+web/
+server.py
+selftest.py
+nv_state.json
+device/goahead/

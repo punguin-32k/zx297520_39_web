@@ -1,0 +1,148 @@
+# z39webd — ZX297520 / MZ805 39 端口后端助手
+
+**简体中文** | [English](README.en.md)
+
+`z39webd` 是运行在 ZTE MZ805（ZXIC ZX297520V3，Linux 3.4 ARM）上的无依赖静态 ELF 助手，监听 TCP `0.0.0.0:39`，
+提供 JSON-over-HTTP 接口，用于补充原厂 Web 未开放/受限的模组能力：基带信息读写、频段锁定、小区锁定与
+邻区扫描、AT/Shell 命令调试、USB 网卡模式/串口功能/网卡类型切换。
+
+> 本仓库仅包含**后端守护进程源码、构建脚本与技术文档**。
+> 修改版 MZ805 Web 前端（`/etc_ro/web` 下的 HTML/JS/多语言资源，基于中兴原厂固件修改）涉及 ZTE 版权，
+> 因此未包含在本仓库中，目前与后端分离开单独维护。
+
+## 功能
+
+- **基带设置**：读取/写入 SN、IMEI、Wi-Fi MAC、LAN MAC（写 IMEI 走 `/dev/cpnv` + nvrofs 重挂载）
+- **频段锁定**：读取支持/已锁/驻留频段，写入 `AT+ZLTEBAND` 并回读校验 + `CFUN=0/1` 复位
+- **小区锁定**：读取当前小区与锁定状态，`AT+ZLTELC` 锁定/解锁 + 回读校验
+- **附近小区**：单次触发 `AT+ZSCISCAN=?`、低频轮询 `AT+ZNCELLINFO?`（2 秒/最长 60 秒）、结果缓存与平滑耗时估计
+- **命令调试**：`/debug/at`（`/bin/gsmtty`）与 `/debug/shell`（`/bin/sh -c`，输出上限与超时控制）
+- **网卡配置**：USB 模式（user/debug/factory/amt）、functions 组合（网卡/DIAG/ADB/SERIAL/ACM）、
+  网卡类型（RNDIS/ECM/MBIM，写 NV `select_type` + 立即重枚举）
+- 所有外部命令带 5 秒超时并杀掉进程组，避免单线程服务被挂死的 `gsmtty` 阻塞
+
+## 目录与模块
+
+| 文件 | 职责 |
+|---|---|
+| `device/z39.h` | 公共类型、系统调用号、结构体与跨模块声明 |
+| `device/util.c` | 原始系统调用封装、内存/字符串/路径工具、JSON 转义、参数解析 |
+| `device/proc.c` | 子进程执行与输出捕获（超时/输出上限/进程组清理） |
+| `device/auth.c` | 复用原厂 goahead NV 登录态鉴权 |
+| `device/baseband.c` | SN/IMEI/MAC 读写、`/dev/cpnv` 与 nvrofs 操作 |
+| `device/band.c` | AT 辅助、频段锁定 |
+| `device/cell.c` | 小区锁定、邻区扫描后台任务与缓存 |
+| `device/debug.c` | AT 输出清理、调试输出缓冲 |
+| `device/nic.c` | USB 模式/functions/网卡类型切换与 NV 持久化 |
+| `device/http.c` | 极简 HTTP 响应与 CORS 头 |
+| `device/routes.c` | 请求解析、路由分发与各接口处理 |
+| `device/main.c` | 监听 socket、主循环与 `_start` 入口 |
+| `device/syscall.S` | `syscall6`（ARM AAPCS 7 参数系统调用桥） |
+| `device/link.ld` | 链接脚本（基址 `0x10000`） |
+| `Makefile` / `build.sh` | 构建脚本 |
+| `docs/zx297520-usb-kernel.md` | ZX297520 USB 内核层能力调研与网卡类型实测记录（中文） |
+
+## 构建
+
+需要 GNU Arm Embedded 工具链（测试版本 `arm-none-eabi-gcc 15.2.1`）：
+
+```sh
+./build.sh        # 或者：make
+```
+
+产物：`device/z39webd`（约 34 KB 静态 ELF，无 libc 依赖，仅原始系统调用）。
+
+手动编译：
+
+```sh
+mkdir -p build
+for f in util proc auth baseband band cell debug nic http routes main; do
+  arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
+    -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall \
+    -c device/$f.c -o build/$f.o
+done
+arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
+  -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
+  -T device/link.ld -Wl,--build-id=none -o device/z39webd build/*.o device/syscall.S
+```
+
+## 部署运行
+
+需要 root 权限（debug 模式下 ADB 可用；USB 网络不可用时也可通过 `adb forward` 访问）：
+
+```sh
+adb push device/z39webd /tmp/z39webd
+adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd >/tmp/z39webd.log 2>&1 < /dev/null &"'
+```
+
+- 监听 `0.0.0.0:39`，日志写标准输出（上面重定向到 `/tmp/z39webd.log`）。
+- 重新运行前先 `killall z39webd`；`/tmp` 在重启后清空，需要重新推送或自行放到持久分区。
+
+## 鉴权
+
+复用设备原厂 goahead 写入 NV 的登录状态，不校验 Cookie：
+
+- `loginfo == "ok"` 且 `user_ip_addr == 客户端 IP` 且 `now - user_login_timemark <= 600` 秒；
+- 或 `data_card == "1"`。
+
+否则返回 `{"result":"failure","error":"not_login"}`。客户端先通过原厂 Web 登录接口
+（`/reqproc/proc_post`，`goformId=LOGIN`）完成登录即可，之后可跨域访问 39 端口
+（响应带 `Access-Control-Allow-Origin: *`）。
+
+## HTTP API
+
+所有响应为 JSON；失败格式 `{"result":"failure","error":"<code>"}`。
+
+| 接口 | 参数 | 说明 / 返回 |
+|---|---|---|
+| `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |
+| `POST /baseband/set_sn` | `sn=<14 位数字>` | 写 `AT+BOARDNUM` + `nv set sn=...`；错误 `invalid_sn`/`write_failed` |
+| `POST /baseband/set_imei` | `imei=<15 位数字>` | 写 `/dev/cpnv`（0x13/0/8/BCD）并重挂载 nvrofs，建议重启；`invalid_imei` |
+| `POST /baseband/set_wifi_mac` | `wifi_mac=<12 位十六进制，可带冒号或连字符>` | `AT+MAC=...`；`invalid_wifi_mac` |
+| `POST /baseband/set_lan_mac` | `lan_mac=<12 位十六进制，可带冒号或连字符>` | `AT+MAC2=...`；`invalid_lan_mac` |
+| `GET /band/status` | — | `{"result":"success","support":"B1,...","locked":"B1,...","reside":"3,3"}` |
+| `POST /band/set_lock` | `band_list=B1,B3,...` | `AT+ZLTEBAND=<9 位位图>` + 回读校验 + CFUN 复位；`invalid_band_list`/`write_failed` |
+| `GET /cell/status` | — | `band`、`arfcn`、`pci`、`ci`、`cell_lock_set`、`cell_lock_state`、`network_type`、`cpin` |
+| `POST /cell/set_lock` | `lc=0/1&arfcn=<1-6 位>&pci=<0-3 位可选>` | 解锁 `lc=0` 或锁定 `AT+ZLTELC=1,arfcn[,pci]`，回读校验后复位；`invalid_cell_lock`/`write_failed` |
+| `GET /cell/neighbors` | `force=1` 可选 | 有缓存直接返回 `{"result":"success","cells":[...]}`；无缓存且未扫描返回 `cells:[],scanning:false`；扫描中 `cells:[],scanning:true,elapsed:N,avg:N`；`force=1` 清缓存并触发后台扫描 |
+| `POST /debug/at` | `cmd=<以 AT 开头，≤60 字符>` | 运行 `/bin/gsmtty <cmd>`，返回 `output`/`timeout`/`truncated`；`invalid_at_cmd`/`cmd_too_long` |
+| `POST /debug/shell` | `cmd=<≤1024 字符>` | 运行 `/bin/sh -c <cmd>`，最长 15 秒、输出上限 8192 字节；`invalid_cmd`/`cmd_too_long` |
+| `GET /nic/adb`、`GET /nic/mode` | — | `mode`(0 user/1 debug/2 factory/3 amt)、`mode_name`、`adb`、`adbd`、`custom`、`usb_enum_mode`、`functions`、`net_type`(rndis/ecm/mbim)、`net_nv`(NV `select_type` 原值)、`serial_num`、`acm_num` |
+| `POST /nic/set_mode` | `mode=0..3` | 兼容接口；运行时切换（按 NV `select_type` 选网卡类型），不写 NV；`invalid_mode` |
+| `POST /nic/set_adb` | `enable=1/0` | 兼容接口，等价于 `mode=1/0` |
+| `POST /nic/apply` | `mode=0..3&net=rndis/ecm/mbim&adb=0/1&rndis=0/1&diag=0/1&serial=0/1&acm=0/1` | 模式 + 网卡类型 + 功能一起应用并写 NV `select_type` + 重枚举。`net` 可省（取当前网卡类型或 rndis）；网卡勾选时以 net 名作为 functions 首项（如 `mbim,diag,adb,serial`），至少选一项。返回 `changed/mode/mode_name/net/net_nv/functions`；错误 `invalid_mode`/`invalid_net`/`invalid_funcs` |
+
+### 关键行为说明
+
+- **超时保护**：所有 `/bin/gsmtty`、`/bin/nv`、`/bin/sh` 捕获默认 5 秒超时（`/debug/shell` 15 秒、`/debug/at` 10 秒），
+  超时杀死子进程组并记录 `[z39webd] timeout:`，防止单线程服务阻塞。
+- **频段/小区锁定**：写入后回读校验，再 `AT+CFUN=0` → 1 秒 → `AT+CFUN=1`，等待 `+CFUN: 1` 后恢复 `AT+ZEMSCI=1`。
+- **邻区扫描**：`AT+ZSCISCAN=?` 只触发一次，随后每 2 秒轮询 `AT+ZNCELLINFO?`，最长 60 秒；成功结果原子写入
+  `/tmp/zte39_nb.json`，耗时平滑值存 `/tmp/zte39_nb.hist`。高频轮询/重复触发曾导致设备重启，故保持低频。
+- **网卡模式**：0=user（`usb_enum_mode=1`、默认 PID 1557）、1=debug（0、0581）、2=factory（2、0534）、3=amt（3、0201）；
+  写 `functions` 顺序 `<网卡>[,diag][,adb][,serial][,acm]`、`f_serial/instances_serial=2`、`f_acm/instances=1`、`idVendor=19d2`。
+  含 `mbim` 时 `idProduct=ff00`、`bmAttributes=224`，否则 `bmAttributes=192`。含 `adb` 则确保 `adbd` 运行，否则 `killall adbd`。
+- **网卡类型与 NV**：RNDIS→`select_type=select_rndis`，MBIM→`select_type=select_mbim`（重启保持）；
+  ECM 无对应 NV 值（仅主机 `sysId!=0` 或 ro NV `forcenetcard_type=force_ecm` 时原厂才枚举 ECM），
+  因此 ECM 仅当前运行生效，NV 写回 `select_rndis`，重启回到 RNDIS。NDIS 不提供（内核未注册 `f_ndis`）。
+- **MBIM**：当前固件 `f_mbim` 控制通道在 Windows 下不可用（约 72 秒后设备报代码 43，详见 `docs/zx297520-usb-kernel.md` 10.5），
+  仅作为实验选项保留。
+
+## 参考与外部项目
+
+本仓库不包含任何第三方项目的源代码或二进制。实现依据来自对自有设备原厂固件的本地逆向分析（仅为互操作目的）：
+
+- 原厂 `goahead` Web 服务：登录态 NV 字段与 `loginfo` / `data_card` 判定逻辑；
+- 原厂 `zte_ufi`：USB 模式枚举、`functions`/PID/`bmAttributes`、NV `select_type` / `forcenetcard_type` 规则；
+- 原厂 `at_server` / `libatext`：`AT+ZLTEBAND`、`AT+ZLTELC`、`AT+ZEMSCIQ`、`AT+ZSCISCAN`、`AT+ZNCELLINFO`、
+  `AT+BOARDNUM`、`AT+MAC`/`AT+MAC2` 等指令与应答格式。
+
+以上原厂组件及其固件镜像均未随本仓库分发，相关名称与商标归其权利人所有。
+构建使用开源 GNU Arm Embedded Toolchain（<https://developer.arm.com/downloads/-/gnu-rm>）。
+若后续引入其它开源项目的代码，将在此注明出处并链接到对应仓库。
+
+## 免责声明与许可
+
+- 本项目为非官方工具，仅供学习研究与自有设备调试；修改 SN/IMEI/MAC、锁定频段/小区、切换 USB 模式可能导致
+  设备无法联网或无法被系统识别，请自行评估风险并保留恢复手段（设备 Wi-Fi / 重启 / ADB）。
+- 本项目采用 AGPL-3.0 许可证，详见 [LICENSE](LICENSE)。

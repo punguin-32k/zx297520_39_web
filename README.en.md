@@ -1,0 +1,151 @@
+# z39webd — ZX297520 / MZ805 39-port backend helper
+
+[简体中文](README.md) | **English**
+
+`z39webd` is a dependency-free static ARM Linux ELF helper for ZTE MZ805 (ZXIC ZX297520V3, Linux 3.4 ARM).
+It listens on TCP `0.0.0.0:39` and exposes JSON-over-HTTP APIs that complement the stock web UI:
+baseband information read/write, band lock, cell lock and neighbor scan, AT/shell debugging, and USB
+NIC mode / port function / NIC type switching.
+
+> This repository contains **only the backend daemon source, build scripts and technical docs**.
+> The modified MZ805 web frontend (HTML/JS/i18n assets under `/etc_ro/web`, derived from ZTE firmware)
+> involves ZTE copyright, so it is not included here and is currently kept separately from the backend.
+
+## Features
+
+- **Baseband**: read/write SN, IMEI, Wi-Fi MAC, LAN MAC (IMEI uses `/dev/cpnv` + nvrofs remount)
+- **Band lock**: read supported/locked/resident bands, write `AT+ZLTEBAND` with readback verification and `CFUN=0/1` reset
+- **Cell lock**: read current cell and lock state, lock/unlock with `AT+ZLTELC` and readback verification
+- **Neighbor cells**: one-shot `AT+ZSCISCAN=?` trigger, low-rate `AT+ZNCELLINFO?` polling (2 s, max 60 s), cached JSON and smoothed duration estimate
+- **Command debug**: `/debug/at` (`/bin/gsmtty`) and `/debug/shell` (`/bin/sh -c`, with timeout and output cap)
+- **NIC config**: USB mode (user/debug/factory/amt), function combination (network/DIAG/ADB/SERIAL/ACM) and
+  NIC type (RNDIS/ECM/MBIM, writes NV `select_type` + re-enumerates immediately)
+- Every external command has a 5 s timeout and kills its process group, so a hung `gsmtty` never blocks the single-threaded server
+
+## Layout and modules
+
+| File | Responsibility |
+|---|---|
+| `device/z39.h` | Shared types, syscall numbers, structs and cross-module declarations |
+| `device/util.c` | Raw syscall wrappers, memory/string/path helpers, JSON escaping, parameter parsing |
+| `device/proc.c` | Child process execution and output capture (timeout, output cap, process-group kill) |
+| `device/auth.c` | Authentication reusing the stock goahead NV login state |
+| `device/baseband.c` | SN/IMEI/MAC read/write, `/dev/cpnv` and nvrofs handling |
+| `device/band.c` | AT helpers and band lock |
+| `device/cell.c` | Cell lock, background neighbor scan and cache |
+| `device/debug.c` | AT output cleanup and debug output buffers |
+| `device/nic.c` | USB mode / functions / NIC type switching and NV persistence |
+| `device/http.c` | Minimal HTTP responses and CORS headers |
+| `device/routes.c` | Request parsing, routing and endpoint handlers |
+| `device/main.c` | Listening socket, main loop and `_start` entry |
+| `device/syscall.S` | `syscall6` (ARM AAPCS 7-argument syscall bridge) |
+| `device/link.ld` | Linker script (base address `0x10000`) |
+| `Makefile` / `build.sh` | Build scripts |
+| `docs/zx297520-usb-kernel.md` | ZX297520 USB kernel capability research and NIC type test notes (Chinese) |
+
+## Build
+
+Requires GNU Arm Embedded Toolchain (tested with `arm-none-eabi-gcc 15.2.1`):
+
+```sh
+./build.sh        # or: make
+```
+
+Output: `device/z39webd` (~34 KB static ELF, no libc dependency, raw syscalls only).
+
+Manual build:
+
+```sh
+mkdir -p build
+for f in util proc auth baseband band cell debug nic http routes main; do
+  arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
+    -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall \
+    -c device/$f.c -o build/$f.o
+done
+arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
+  -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
+  -T device/link.ld -Wl,--build-id=none -o device/z39webd build/*.o device/syscall.S
+```
+
+## Deploy and run
+
+Requires root (ADB is available in debug mode; if the USB network is unavailable, reach it via `adb forward`):
+
+```sh
+adb push device/z39webd /tmp/z39webd
+adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd >/tmp/z39webd.log 2>&1 < /dev/null &"'
+```
+
+- Listens on `0.0.0.0:39`; logs go to stdout (redirected to `/tmp/z39webd.log` above).
+- Run `killall z39webd` before restarting; `/tmp` is wiped on reboot, so re-push it or install it on a persistent partition.
+
+## Authentication
+
+Reuses the login state that the stock goahead server stores in NV; cookies are not checked:
+
+- `loginfo == "ok"` and `user_ip_addr == client IP` and `now - user_login_timemark <= 600` seconds; or
+- `data_card == "1"`.
+
+Otherwise returns `{"result":"failure","error":"not_login"}`. Log in through the stock web login endpoint
+(`/reqproc/proc_post`, `goformId=LOGIN`) first; port 39 then answers cross-origin requests
+(`Access-Control-Allow-Origin: *`).
+
+## HTTP API
+
+All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
+
+| Endpoint | Parameters | Description / response |
+|---|---|---|
+| `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |
+| `POST /baseband/set_sn` | `sn=<14 digits>` | `AT+BOARDNUM` + `nv set sn=...`; errors `invalid_sn` / `write_failed` |
+| `POST /baseband/set_imei` | `imei=<15 digits>` | Writes `/dev/cpnv` (0x13/0/8/BCD) and remounts nvrofs; reboot recommended; `invalid_imei` |
+| `POST /baseband/set_wifi_mac` | `wifi_mac=<12 hex, colon/dash allowed>` | `AT+MAC=...`; `invalid_wifi_mac` |
+| `POST /baseband/set_lan_mac` | `lan_mac=<12 hex, colon/dash allowed>` | `AT+MAC2=...`; `invalid_lan_mac` |
+| `GET /band/status` | — | `{"result":"success","support":"B1,...","locked":"B1,...","reside":"3,3"}` |
+| `POST /band/set_lock` | `band_list=B1,B3,...` | `AT+ZLTEBAND=<9-int bitmask>` + readback + CFUN reset; `invalid_band_list` / `write_failed` |
+| `GET /cell/status` | — | `band`, `arfcn`, `pci`, `ci`, `cell_lock_set`, `cell_lock_state`, `network_type`, `cpin` |
+| `POST /cell/set_lock` | `lc=0/1&arfcn=<1-6 digits>&pci=<0-3 digits optional>` | Unlock `lc=0` or lock `AT+ZLTELC=1,arfcn[,pci]`, readback and reset; `invalid_cell_lock` / `write_failed` |
+| `GET /cell/neighbors` | `force=1` optional | Cached result `{"result":"success","cells":[...]}`; idle `cells:[],scanning:false`; scanning `cells:[],scanning:true,elapsed:N,avg:N`; `force=1` clears cache and starts a background scan |
+| `POST /debug/at` | `cmd=<AT command, ≤60 chars>` | Runs `/bin/gsmtty <cmd>`, returns `output` / `timeout` / `truncated`; `invalid_at_cmd` / `cmd_too_long` |
+| `POST /debug/shell` | `cmd=<≤1024 chars>` | Runs `/bin/sh -c <cmd>`, max 15 s, 8192-byte output cap; `invalid_cmd` / `cmd_too_long` |
+| `GET /nic/adb`, `GET /nic/mode` | — | `mode` (0 user/1 debug/2 factory/3 amt), `mode_name`, `adb`, `adbd`, `custom`, `usb_enum_mode`, `functions`, `net_type` (rndis/ecm/mbim), `net_nv` (raw NV `select_type`), `serial_num`, `acm_num` |
+| `POST /nic/set_mode` | `mode=0..3` | Compatibility endpoint; runtime switch only (NIC type from NV `select_type`), does not write NV; `invalid_mode` |
+| `POST /nic/set_adb` | `enable=1/0` | Compatibility endpoint, equivalent to `mode=1/0` |
+| `POST /nic/apply` | `mode=0..3&net=rndis/ecm/mbim&adb=0/1&rndis=0/1&diag=0/1&serial=0/1&acm=0/1` | Applies mode + NIC type + functions, writes NV `select_type` and re-enumerates. `net` optional (current type or rndis); when network is checked, `net` is the first `functions` entry (e.g. `mbim,diag,adb,serial`); at least one function is required. Returns `changed/mode/mode_name/net/net_nv/functions`; errors `invalid_mode` / `invalid_net` / `invalid_funcs` |
+
+### Behaviour notes
+
+- **Timeout protection**: captured commands (`/bin/gsmtty`, `/bin/nv`, `/bin/sh`) default to 5 s (`/debug/shell` 15 s, `/debug/at` 10 s);
+  on timeout the process group is killed and `[z39webd] timeout:` is logged.
+- **Band/cell lock**: write, read back to verify, then `AT+CFUN=0` → 1 s → `AT+CFUN=1`; wait for `+CFUN: 1` and restore `AT+ZEMSCI=1`.
+- **Neighbor scan**: `AT+ZSCISCAN=?` is triggered once, then `AT+ZNCELLINFO?` is polled every 2 s for up to 60 s; the result is
+  atomically written to `/tmp/zte39_nb.json` and the smoothed duration to `/tmp/zte39_nb.hist`. High-rate polling/retriggering
+  previously rebooted the device, so it stays low-rate.
+- **NIC modes**: 0=user (`usb_enum_mode=1`, default PID 1557), 1=debug (0, 0581), 2=factory (2, 0534), 3=amt (3, 0201).
+  Writes `functions` as `<net>[,diag][,adb][,serial][,acm]`, `f_serial/instances_serial=2`, `f_acm/instances=1`, `idVendor=19d2`.
+  With `mbim`: `idProduct=ff00`, `bmAttributes=224`; otherwise `bmAttributes=192`. Ensures `adbd` when `adb` is present, else `killall adbd`.
+- **NIC type and NV**: RNDIS → `select_type=select_rndis`, MBIM → `select_type=select_mbim` (persists across reboot).
+  ECM has no NV value (stock firmware only enumerates ECM on host `sysId!=0` or with factory ro NV `forcenetcard_type=force_ecm`),
+  so ECM is runtime-only and NV is written back to `select_rndis` (reboots as RNDIS). NDIS is not offered (no `f_ndis` in kernel).
+- **MBIM**: the current firmware's `f_mbim` control channel is unusable on Windows (device reports Code 43 after ~72 s; see
+  `docs/zx297520-usb-kernel.md` section 10.5); kept as an experimental option only.
+
+## References and external projects
+
+This repository contains no third-party source code or binaries. Behaviour was implemented from local reverse engineering
+of stock firmware on owned hardware, solely for interoperability:
+
+- Stock `goahead` web server: NV login fields and `loginfo` / `data_card` checks;
+- Stock `zte_ufi`: USB mode enumeration, `functions`/PID/`bmAttributes` and NV `select_type` / `forcenetcard_type` rules;
+- Stock `at_server` / `libatext`: `AT+ZLTEBAND`, `AT+ZLTELC`, `AT+ZEMSCIQ`, `AT+ZSCISCAN`, `AT+ZNCELLINFO`,
+  `AT+BOARDNUM`, `AT+MAC`/`AT+MAC2` commands and response formats.
+
+Those vendor components and firmware images are not distributed here; names and trademarks belong to their owners.
+The build uses the open-source GNU Arm Embedded Toolchain (<https://developer.arm.com/downloads/-/gnu-rm>).
+If code from other open-source projects is added later, it will be credited here with a link to its repository.
+
+## Disclaimer and license
+
+- Unofficial tool for study, research and debugging of devices you own. Changing SN/IMEI/MAC, locking bands/cells or
+  switching USB modes can make the device unreachable; keep recovery paths (device Wi-Fi / reboot / ADB) in mind.
+- Licensed under AGPL-3.0, see [LICENSE](LICENSE).
