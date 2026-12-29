@@ -29,7 +29,7 @@ This repository also contains:
 │  └─ README.md               # installer details
 ├─ docs/                      # technical docs
 ├─ build.sh / Makefile        # backend build scripts, output build/z39webd
-├─ version                    # project/installer version (extensionless, e.g. 1.0.0)
+├─ version                    # project/installer version (extensionless, e.g. 1.0.1)
 ├─ README.md / README.en.md
 └─ LICENSE                    # GNU Affero General Public License v3.0 full license text
 ```
@@ -87,7 +87,7 @@ This repository also contains:
 | Path | Responsibility |
 |---|---|
 | `installer/src/Z39WebInstaller.cs` | Windows installer (.NET Framework 3.5 WinForms, dark-teal theme UI + live streaming install log + CLI mode + multi-device selection by IMEI + online version update check that refuses installs from outdated versions and points to GitHub Releases) |
-| `version` | Project/installer version (extensionless, e.g. `1.0.0`); `installer/build.sh` generates `src/BuildInfo.g.cs` from it and the installer compares it with the remote `version` on startup — when the remote version is newer, installation is refused and the user is directed to GitHub Releases |
+| `version` | Project/installer version (extensionless, e.g. `1.0.1`); `installer/build.sh` generates `src/BuildInfo.g.cs` from it and the installer compares it with the remote `version` on startup — when the remote version is newer, installation is refused and the user is directed to GitHub Releases |
 | `installer/build.sh` | Reads root `version`, builds the installer and assembles `installer/dist/` (`payload/bin`, `payload/web/{hook,console}`, `adb/`) |
 | `installer/README.md` | Installer release layout, CLI and UI notes |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB kernel capability research and NIC type test notes (Chinese) |
@@ -255,7 +255,7 @@ All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
 
 | Endpoint | Parameters | Description / response |
 |---|---|---|
-| `GET /auth/status` | — | No login required; `{"result":"success","login":true/false,"version":"1.0.0","project":"...","banner":"zx297520_39_webd By punguin-32k"}` |
+| `GET /auth/status` | — | No login required; `{"result":"success","login":true/false,"version":"1.0.1","project":"...","banner":"zx297520_39_webd By punguin-32k"}` |
 | `POST /auth/login` | `password=<admin password>` | Verifies NV `admin_Password` and writes the goahead login state (`loginfo=ok`, `user_ip_addr`, `user_login_timemark`); returns `{"result":"success","login":true,"timeout":600}`; errors `missing_password` / `invalid_password` |
 | `POST /auth/logout` | — | Clears the login state and returns `{"result":"success"}` |
 | `GET /optimize/status` | — | No login required; returns the active `-o/--optimize` profile: `{"result":"success","profile":"szxf"}` (`profile:""` when `-o` is absent or not szxf); both web UIs show/hide the remote control entry based on this |

@@ -23,7 +23,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var loginView = $("loginView");
   var appView = $("appView");
-  var meta = { version: "1.0.0", project: "https://github.com/punguin-32k/zx297520_39_web", banner: "zx297520_39_webd By punguin-32k" };
+  var meta = { version: "1.0.1", project: "https://github.com/punguin-32k/zx297520_39_web", banner: "zx297520_39_webd By punguin-32k" };
   var VERSION_URL = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version";
   var latestVersionLoaded = false;
 

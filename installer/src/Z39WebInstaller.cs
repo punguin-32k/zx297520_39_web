@@ -749,7 +749,7 @@ namespace Z39Web
         public string GreetHighlight = "";
         public string SubText = "等待连接设备";
         public string SmallText = "ZX297520 · -- · --";
-        public string MetaLine = "ZX297520 控制台 · z39webd 1.0.0";
+        public string MetaLine = "ZX297520 控制台 · z39webd 1.0.1";
         public string VersionLine = "安装器";
         public string UpdateLine = "";
 

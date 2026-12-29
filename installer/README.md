@@ -36,7 +36,7 @@ cd installer && ./build.sh     # 编译安装器 + 组装 dist/（可用 ADB_SRC
 
 需要 .NET SDK（`dotnet build`，`TargetFramework=net35`，通过 `Microsoft.NETFramework.ReferenceAssemblies.net35` 引用程序集）。
 
-版本号统一维护在仓库根目录的 `version` 文件（无扩展名，内容如 `1.0.0`，可带 `v` 前缀）；`installer/build.sh` 读取它生成 `src/BuildInfo.g.cs` 并写入程序。安装器启动时会异步请求 `https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version`，若远端版本高于当前版本，在左侧品牌区显示「发现新版本 vX.Y.Z」并在日志中记录（网络不可用时静默忽略）。发现新版本后当前旧版本直接拒绝安装：点击「安装 Web 扩展」弹出「需要更新」提示（显示当前/最新版本与 Releases 地址，可选择立即打开发布页），命令行 `--auto-install` 同样拒绝执行并输出 `RESULT=FAIL`，卸载 / 恢复不受影响。下载地址为 `https://github.com/punguin-32k/zx297520_39_web/releases`（即使仓库尚未发布 Releases 也强制要求前往该页下载新版本）。
+版本号统一维护在仓库根目录的 `version` 文件（无扩展名，内容如 `1.0.1`，可带 `v` 前缀）；`installer/build.sh` 读取它生成 `src/BuildInfo.g.cs` 并写入程序。安装器启动时会异步请求 `https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version`，若远端版本高于当前版本，在左侧品牌区显示「发现新版本 vX.Y.Z」并在日志中记录（网络不可用时静默忽略）。发现新版本后当前旧版本直接拒绝安装：点击「安装 Web 扩展」弹出「需要更新」提示（显示当前/最新版本与 Releases 地址，可选择立即打开发布页），命令行 `--auto-install` 同样拒绝执行并输出 `RESULT=FAIL`，卸载 / 恢复不受影响。下载地址为 `https://github.com/punguin-32k/zx297520_39_web/releases`（即使仓库尚未发布 Releases 也强制要求前往该页下载新版本）。
 
 > `/bin/terminal_mgmt` 是设备自带的 ZTE SDK 组件，安装器不打包、不推送也不替换它（`payload/` 中不包含 terminal_mgmt）。
 
@@ -71,7 +71,7 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 
 界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要与版本信息）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。每次启动时日志框首先输出版权与 GNU AGPL-3.0 许可证声明（版权声明、无担保声明与协议地址）；右侧功能顶栏右上角设有「关于」按钮，点击弹出关于对话框：显示程序名称与版本、完整许可证声明文本框、开源协议名称与协议文档地址链接（`https://github.com/punguin-32k/zx297520_39_web/blob/main/LICENSE`）及随包 LICENSE 文件说明。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后：仅 1 台设备时直接自动选中并填充字段；多台设备时弹出与主题一致的单选设备弹窗（标题为「当前已连接x台设备，请选择需要连接的设备」，选项显示 `IMEI · adb 序列号`，默认选中第一台，支持单击选择、双击或 Enter 连接、Esc 取消），确认后填充字段并在日志框记录 `检测成功: IMEI · 序列号`。
 
-点击「安装 Web 扩展」时弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，安装日志在后台线程中实时输出并自动滚动到最新一行。安装器版本号取自仓库根目录 `version` 文件（当前 `1.0.0`，格式 `vx.x.x`；`build.sh` 生成 `src/BuildInfo.g.cs`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.0」；启动时异步拉取仓库远端 `version` 检查更新，若远端版本更高则在左侧显示「发现新版本 vX.Y.Z」并写入日志，同时提示栏变为「发现新版本 vX.Y.Z，当前版本已停止安装，请前往 GitHub Releases 下载新版本」，点击「安装 Web 扩展」弹出「需要更新」对话框（可一键打开 `https://github.com/punguin-32k/zx297520_39_web/releases`）。
+点击「安装 Web 扩展」时弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，安装日志在后台线程中实时输出并自动滚动到最新一行。安装器版本号取自仓库根目录 `version` 文件（当前 `1.0.1`，格式 `vx.x.x`；`build.sh` 生成 `src/BuildInfo.g.cs`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.1」；启动时异步拉取仓库远端 `version` 检查更新，若远端版本更高则在左侧显示「发现新版本 vX.Y.Z」并写入日志，同时提示栏变为「发现新版本 vX.Y.Z，当前版本已停止安装，请前往 GitHub Releases 下载新版本」，点击「安装 Web 扩展」弹出「需要更新」对话框（可一键打开 `https://github.com/punguin-32k/zx297520_39_web/releases`）。
 
 ## 适配的 SDK 差异（web/hook）
 
