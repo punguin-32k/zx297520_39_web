@@ -1,3 +1,18 @@
+/*
+ * Z39WebInstaller - Windows installer for the zx297520_39_web web extension (z39webd, web hook and standalone console)
+ * Copyright (C) punguin-32k 2010~2028
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ * Contact us at punguin2023@163.com
+ */
 // ZX297520 z39ext web hook installer (Windows 7+ / .NET Framework 3.5)
 // Builds with the .NET 3.5 csc.exe into a CLR v2 WinForms executable.
 using System;
@@ -7,6 +22,7 @@ using System.IO;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -18,6 +34,39 @@ namespace Z39Web
         public const string Version = BuildInfo.Version;
         public const string VersionUrl = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version";
         public const string ReleasesUrl = "https://github.com/punguin-32k/zx297520_39_web/releases";
+        public const string ProjectUrl = "https://github.com/punguin-32k/zx297520_39_web";
+        public const string LicenseUrl = "https://github.com/punguin-32k/zx297520_39_web/blob/main/LICENSE";
+
+        public static readonly string[] LicenseLines = new string[]
+        {
+            "Z39WebInstaller - Windows installer for the zx297520_39_web web extension (z39webd, web hook and standalone console)",
+            "Copyright (C) punguin-32k 2010~2028",
+            "This program is free software: you can redistribute it and/or modify",
+            "it under the terms of the GNU Affero General Public License as",
+            "published by the Free Software Foundation, either version 3 of the",
+            "License, or (at your option) any later version.",
+            "This program is distributed in the hope that it will be useful,",
+            "but WITHOUT ANY WARRANTY; without even the implied warranty of",
+            "MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the",
+            "GNU Affero General Public License for more details.",
+            "You should have received a copy of the GNU Affero General Public License",
+            "along with this program.  If not, see <https://www.gnu.org/licenses/>.",
+            "Contact us at punguin2023@163.com"
+        };
+
+        public static string LicenseNoticeText
+        {
+            get { return string.Join("\r\n", LicenseLines); }
+        }
+
+        [DllImport("kernel32.dll")]
+        static extern bool AttachConsole(int dwProcessId);
+
+        public static void WriteConsole(string s)
+        {
+            try { AttachConsole(-1); } catch { }
+            try { Console.Out.Write(s); Console.Out.Flush(); } catch { }
+        }
 
         public static string NormalizeVersion(string s)
         {
@@ -945,13 +994,118 @@ namespace Z39Web
         }
     }
 
+    public class AboutDialog : Form
+    {
+        public AboutDialog()
+        {
+            this.Text = "关于";
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+            this.ShowInTaskbar = false;
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Color.White;
+            this.Font = new Font("Microsoft YaHei", 9f);
+            int W = 620;
+            this.ClientSize = new Size(W, 474);
+
+            Label title = new Label();
+            title.Text = "ZX297520 Web 扩展安装器";
+            title.Font = new Font("Microsoft YaHei", 14f, FontStyle.Bold);
+            title.ForeColor = Color.FromArgb(27, 95, 90);
+            title.AutoSize = true;
+            title.Location = new Point(24, 20);
+            this.Controls.Add(title);
+
+            Label sub = new Label();
+            sub.Text = "版本 v" + Tools.Version + "  ·  By punguin-32k  ·  GNU Affero General Public License v3.0";
+            sub.Font = new Font("Microsoft YaHei", 9f);
+            sub.ForeColor = Color.FromArgb(122, 157, 153);
+            sub.AutoSize = true;
+            sub.Location = new Point(24, 54);
+            this.Controls.Add(sub);
+
+            TextBox txt = new TextBox();
+            txt.Multiline = true;
+            txt.ReadOnly = true;
+            txt.BorderStyle = BorderStyle.FixedSingle;
+            txt.BackColor = Color.FromArgb(248, 252, 252);
+            txt.ForeColor = Color.FromArgb(44, 75, 72);
+            txt.Font = new Font("Consolas", 9f);
+            txt.WordWrap = true;
+            txt.ScrollBars = ScrollBars.Vertical;
+            txt.Text = Tools.LicenseNoticeText;
+            txt.Bounds = new Rectangle(24, 84, W - 48, 236);
+            txt.TabStop = false;
+            this.Controls.Add(txt);
+
+            Label cap1 = new Label();
+            cap1.Text = "开源协议";
+            cap1.ForeColor = Color.FromArgb(122, 157, 153);
+            cap1.AutoSize = true;
+            cap1.Location = new Point(24, 336);
+            this.Controls.Add(cap1);
+            LinkLabel lnk1 = new LinkLabel();
+            lnk1.Text = "GNU Affero General Public License v3.0 (AGPL-3.0)";
+            lnk1.AutoSize = true;
+            lnk1.Location = new Point(96, 336);
+            lnk1.LinkColor = Color.FromArgb(35, 122, 116);
+            lnk1.ActiveLinkColor = Color.FromArgb(47, 162, 153);
+            lnk1.LinkBehavior = LinkBehavior.HoverUnderline;
+            lnk1.Click += delegate { try { Process.Start(Tools.LicenseUrl); } catch { } };
+            this.Controls.Add(lnk1);
+
+            Label cap2 = new Label();
+            cap2.Text = "协议文档";
+            cap2.ForeColor = Color.FromArgb(122, 157, 153);
+            cap2.AutoSize = true;
+            cap2.Location = new Point(24, 362);
+            this.Controls.Add(cap2);
+            LinkLabel lnk2 = new LinkLabel();
+            lnk2.Text = Tools.LicenseUrl;
+            lnk2.AutoSize = true;
+            lnk2.Location = new Point(96, 362);
+            lnk2.LinkColor = Color.FromArgb(35, 122, 116);
+            lnk2.ActiveLinkColor = Color.FromArgb(47, 162, 153);
+            lnk2.LinkBehavior = LinkBehavior.HoverUnderline;
+            lnk2.Click += delegate { try { Process.Start(Tools.LicenseUrl); } catch { } };
+            this.Controls.Add(lnk2);
+
+            Label note = new Label();
+            note.Text = "发布包内随附 LICENSE 文件（AGPL-3.0 完整协议文本）；问题反馈请前往项目仓库提交 issues。";
+            note.ForeColor = Color.FromArgb(122, 157, 153);
+            note.AutoSize = true;
+            note.Location = new Point(24, 394);
+            this.Controls.Add(note);
+
+            ModernButton ok = new ModernButton();
+            ok.Text = "关闭";
+            ok.Primary = true;
+            ok.Bounds = new Rectangle(W - 24 - 90, 424, 90, 36);
+            ok.Click += delegate(object s, EventArgs e) { this.Close(); };
+            this.Controls.Add(ok);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(57, 197, 187))) { e.Graphics.FillRectangle(b, 0, 0, Width, 4); }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { this.Close(); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+    }
+
     public class MainForm : Form
     {
         BrandPanel brand;
         Panel right;
         Label lblTip;
         Label lblSerial, lblZcgmi, lblRoot, lblWeb, lblCr, lblSdk, lblExt, lblCtl;
-        ModernButton btnConnect, btnInstall, btnUninstall;
+        ModernButton btnConnect, btnInstall, btnUninstall, btnAbout;
         Panel logWrap;
         TextBox txtLog;
         Session session = new Session();
@@ -1042,6 +1196,12 @@ namespace Z39Web
             btnUninstall.Click += OnUninstallClick;
             right.Controls.Add(btnUninstall);
 
+            btnAbout = new ModernButton();
+            btnAbout.Text = "关于";
+            btnAbout.Bounds = new Rectangle(right.ClientSize.Width - 28 - 72, 20, 72, 28);
+            btnAbout.Click += delegate(object s, EventArgs e) { ShowAbout(); };
+            right.Controls.Add(btnAbout);
+
             Label lblLog = new Label();
             lblLog.Text = "日志";
             lblLog.Font = new Font("Microsoft YaHei", 9f);
@@ -1067,8 +1227,18 @@ namespace Z39Web
             txtLog.Dock = DockStyle.Fill;
             logWrap.Controls.Add(txtLog);
             LayoutLog();
+            foreach (string line in Tools.LicenseLines) { AppendLog(line); }
+            AppendLog("");
             session.OnLog = delegate(string s) { AppendLog(s); };
             CheckUpdateAsync();
+        }
+
+        void ShowAbout()
+        {
+            using (AboutDialog dlg = new AboutDialog())
+            {
+                dlg.ShowDialog(this);
+            }
         }
 
         void CheckUpdateAsync()
@@ -1161,6 +1331,7 @@ namespace Z39Web
         void LayoutLog()
         {
             if (right == null || logWrap == null) { return; }
+            if (btnAbout != null) { btnAbout.Bounds = new Rectangle(right.ClientSize.Width - 28 - 72, 20, 72, 28); }
             int w = right.ClientSize.Width - 56;
             int h = right.ClientSize.Height - 331 - 22;
             if (w < 100 || h < 40) { return; }
@@ -1486,6 +1657,8 @@ namespace Z39Web
         static void RunCli(string mode)
         {
             Session s = new Session();
+            foreach (string l in Tools.LicenseLines) { s.Say(l); }
+            s.Say("");
             string err = "";
             bool ok = true;
             if (mode == "detect")
@@ -1527,20 +1700,45 @@ namespace Z39Web
             StringBuilder sb = new StringBuilder();
             foreach (string l in s.Log) { sb.AppendLine(l); }
             sb.AppendLine(ok ? "RESULT=OK" : "RESULT=FAIL");
-            try { File.WriteAllText(Path.Combine(Tools.BaseDir, "installer.log"), sb.ToString(), Encoding.UTF8); } catch { }
+            string text = sb.ToString();
+            try { File.WriteAllText(Path.Combine(Tools.BaseDir, "installer.log"), text, Encoding.UTF8); } catch { }
+            Tools.WriteConsole(text);
             Environment.Exit(ok ? 0 : 1);
+        }
+
+        static void RunHelp()
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("Z39WebInstaller v" + Tools.Version);
+            sb.AppendLine("ZX297520 Web extension installer (z39webd + web hook + standalone console)");
+            sb.AppendLine();
+            sb.AppendLine("Usage: Z39WebInstaller.exe [--help | --auto-detect | --auto-install | --auto-uninstall]");
+            sb.AppendLine("  (no arguments)     launch the GUI");
+            sb.AppendLine("  --help, -h         show this help, version and license notice");
+            sb.AppendLine("  --auto-detect      detect the connected device and write installer.log");
+            sb.AppendLine("  --auto-install     detect and install the web extension");
+            sb.AppendLine("  --auto-uninstall   uninstall / restore stock files");
+            sb.AppendLine();
+            foreach (string l in Tools.LicenseLines) { sb.AppendLine(l); }
+            string text = sb.ToString();
+            try { File.WriteAllText(Path.Combine(Tools.BaseDir, "installer.log"), text, Encoding.UTF8); } catch { }
+            Tools.WriteConsole(text);
+            Environment.Exit(0);
         }
 
         [STAThread]
         static void Main(string[] args)
         {
             string mode = "";
+            bool help = false;
             foreach (string a in args)
             {
                 if (a == "--auto-install") { mode = "install"; }
                 else if (a == "--auto-uninstall") { mode = "uninstall"; }
                 else if (a == "--auto-detect") { mode = "detect"; }
+                else if (a == "--help" || a == "-h") { help = true; }
             }
+            if (help) { RunHelp(); return; }
             if (mode.Length > 0) { RunCli(mode); return; }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

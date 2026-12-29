@@ -1,4 +1,17 @@
 #!/bin/sh
+# zx297520_39_web - build scripts and project files for the z39webd daemon and web extension
+# Copyright (C) punguin-32k 2010~2028
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+# Contact us at punguin2023@163.com
 # Build the Windows installer (run under Git Bash / MSYS).
 #  - compiles src/Z39WebInstaller.cs as net35 (CLR v2, Windows 7 compatible) via the .NET SDK
 #  - populates dist/payload from build/z39webd, web/hook/ and web/console/
@@ -23,6 +36,21 @@ if [ -z "$VERSION" ]; then
     exit 1
 fi
 cat > src/BuildInfo.g.cs <<EOF
+/*
+ * Z39WebInstaller - Windows installer for the zx297520_39_web web extension (z39webd, web hook and standalone console)
+ * Copyright (C) punguin-32k 2010~2028
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ * Contact us at punguin2023@163.com
+ */
 namespace Z39Web
 {
     internal static class BuildInfo
@@ -39,6 +67,7 @@ rm -rf dist/payload
 mkdir -p dist/payload/bin dist/adb
 mkdir -p dist/payload/web/hook/js/z39ext dist/payload/web/hook/subpg/z39ext
 mkdir -p dist/payload/web/console/css dist/payload/web/console/js dist/payload/web/console/assets
+cp -f ../LICENSE dist/LICENSE
 cp -f ../build/z39webd dist/payload/bin/z39webd
 cp -f ../web/hook/js/z39ext/*.js dist/payload/web/hook/js/z39ext/
 cp -f ../web/hook/subpg/z39ext/*.html dist/payload/web/hook/subpg/z39ext/

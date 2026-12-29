@@ -8,6 +8,7 @@
 ```
 Z39WebInstaller.exe         # 程序本体（installer/dist 生成，不入库）
 Z39WebInstaller.exe.config
+LICENSE                     # GNU Affero General Public License v3.0 完整协议文本（随包分发）
 payload/
   bin/
     z39webd                 # build/z39webd 交叉编译产物
@@ -24,7 +25,7 @@ adb/                        # 自备 Android platform-tools（不入库）
   AdbWinUsbApi.dll
 ```
 
-`adb.exe` 与 `AdbWin*.dll` 不提交到 git，发布时由 `installer/build.sh` 从环境变量 `ADB_SRC` 指定目录或 PATH 中的 platform-tools 自动拷入 `dist/adb/`（也可运行时使用 PATH 中的 `adb`）。
+`adb.exe` 与 `AdbWin*.dll` 不提交到 git，发布时由 `installer/build.sh` 从环境变量 `ADB_SRC` 指定目录或 PATH 中的 platform-tools 自动拷入 `dist/adb/`（也可运行时使用 PATH 中的 `adb`）。`LICENSE` 由 `installer/build.sh` 从仓库根目录复制到 `dist/`，随发布包向所有接收者提供 AGPL-3.0 协议副本。
 
 ## 构建
 
@@ -42,12 +43,13 @@ cd installer && ./build.sh     # 编译安装器 + 组装 dist/（可用 ADB_SRC
 ## 命令行模式
 
 ```sh
+Z39WebInstaller.exe --help            # 输出用法、版本与 AGPL 许可证声明
 Z39WebInstaller.exe --auto-detect     # 仅检测设备，结果写 installer.log
 Z39WebInstaller.exe --auto-install    # 检测 + 安装，成功退出码 0
 Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 ```
 
-日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响。命令行模式仍按 `adb devices` 中的第一台设备执行（同样全程带 `-s <序列号>`），多台设备同时连接时请使用图形界面选择，或先断开多余设备。`--auto-install` 在检测设备前会同步检查远端 `version`（超时 4 秒，网络不可用时放行），发现新版本时直接拒绝安装，日志记录 GitHub Releases 地址并以 `RESULT=FAIL` 退出；检测到 rootfs 为 squashfs 等非 jffs2 设备时同样拒绝安装（日志「当前设备 rootfs 为 squashfs，安装器尚未适配，已拒绝安装（仅支持 jffs2 设备）」，不改动设备）。
+日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响；所有命令行模式都会在 `installer.log` 开头写入版权与 GNU AGPL-3.0 许可证声明（同时输出到控制台），`--help` 输出用法与同一份声明并退出码 0。命令行模式仍按 `adb devices` 中的第一台设备执行（同样全程带 `-s <序列号>`），多台设备同时连接时请使用图形界面选择，或先断开多余设备。`--auto-install` 在检测设备前会同步检查远端 `version`（超时 4 秒，网络不可用时放行），发现新版本时直接拒绝安装，日志记录 GitHub Releases 地址并以 `RESULT=FAIL` 退出；检测到 rootfs 为 squashfs 等非 jffs2 设备时同样拒绝安装（日志「当前设备 rootfs 为 squashfs，安装器尚未适配，已拒绝安装（仅支持 jffs2 设备）」，不改动设备）。
 
 ## 使用
 
@@ -67,7 +69,7 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 
 ## 界面与版本
 
-界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要与版本信息）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后：仅 1 台设备时直接自动选中并填充字段；多台设备时弹出与主题一致的单选设备弹窗（标题为「当前已连接x台设备，请选择需要连接的设备」，选项显示 `IMEI · adb 序列号`，默认选中第一台，支持单击选择、双击或 Enter 连接、Esc 取消），确认后填充字段并在日志框记录 `检测成功: IMEI · 序列号`。
+界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要与版本信息）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。每次启动时日志框首先输出版权与 GNU AGPL-3.0 许可证声明（版权声明、无担保声明与协议地址）；右侧功能顶栏右上角设有「关于」按钮，点击弹出关于对话框：显示程序名称与版本、完整许可证声明文本框、开源协议名称与协议文档地址链接（`https://github.com/punguin-32k/zx297520_39_web/blob/main/LICENSE`）及随包 LICENSE 文件说明。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后：仅 1 台设备时直接自动选中并填充字段；多台设备时弹出与主题一致的单选设备弹窗（标题为「当前已连接x台设备，请选择需要连接的设备」，选项显示 `IMEI · adb 序列号`，默认选中第一台，支持单击选择、双击或 Enter 连接、Esc 取消），确认后填充字段并在日志框记录 `检测成功: IMEI · 序列号`。
 
 点击「安装 Web 扩展」时弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，安装日志在后台线程中实时输出并自动滚动到最新一行。安装器版本号取自仓库根目录 `version` 文件（当前 `1.0.0`，格式 `vx.x.x`；`build.sh` 生成 `src/BuildInfo.g.cs`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.0」；启动时异步拉取仓库远端 `version` 检查更新，若远端版本更高则在左侧显示「发现新版本 vX.Y.Z」并写入日志，同时提示栏变为「发现新版本 vX.Y.Z，当前版本已停止安装，请前往 GitHub Releases 下载新版本」，点击「安装 Web 扩展」弹出「需要更新」对话框（可一键打开 `https://github.com/punguin-32k/zx297520_39_web/releases`）。
 
