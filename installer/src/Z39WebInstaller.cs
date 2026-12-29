@@ -90,6 +90,12 @@ namespace Z39Web
         public bool HasConsole = false;
     }
 
+    public class AdbDevice
+    {
+        public string Serial = "";
+        public string Imei = "";
+    }
+
     public class Session
     {
         public string AdbPath;
@@ -134,6 +140,30 @@ namespace Z39Web
             return list;
         }
 
+        public List<AdbDevice> ListDeviceInfos(out string raw)
+        {
+            List<AdbDevice> infos = new List<AdbDevice>();
+            List<string> devs = ListDevices(out raw);
+            foreach (string serial in devs)
+            {
+                AdbDevice d = new AdbDevice();
+                d.Serial = serial;
+                string o;
+                Shell(serial, "nv get imei", out o, 8000);
+                string imei = FirstLine(o);
+                d.Imei = AllDigits(imei) ? imei : "";
+                infos.Add(d);
+            }
+            return infos;
+        }
+
+        static bool AllDigits(string s)
+        {
+            if (s == null || s.Length < 10) { return false; }
+            for (int i = 0; i < s.Length; i++) { if (s[i] < '0' || s[i] > '9') { return false; } }
+            return true;
+        }
+
         public bool Detect(out string msg)
         {
             msg = "";
@@ -145,8 +175,15 @@ namespace Z39Web
                 msg = "未找到处于 device 状态的 ADB 设备。\n请确认已安装 ADB 驱动、设备已开启 ADB 调试。";
                 return false;
             }
+            return DetectDevice(devs[0], out msg);
+        }
+
+        public bool DetectDevice(string serial, out string msg)
+        {
+            msg = "";
+            if (AdbPath == null) { AdbPath = Tools.FindAdb(); }
             Dev = new DeviceInfo();
-            Dev.Serial = devs[0];
+            Dev.Serial = serial;
             string o;
             Shell(Dev.Serial, "cat /proc/cmdline", out o);
             Shell(Dev.Serial, "cat /proc/mounts", out o);
@@ -669,6 +706,190 @@ namespace Z39Web
         }
     }
 
+    public class DeviceChoice : Control
+    {
+        public string TitleText = "";
+        public string Serial = "";
+        public bool UnknownImei = false;
+        public bool Checked = false;
+        bool hover = false;
+
+        public DeviceChoice()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.White;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { OnClick(EventArgs.Empty); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        static GraphicsPath RoundRect(Rectangle r, int radius)
+        {
+            GraphicsPath p = new GraphicsPath();
+            int d = radius * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d - 1, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d - 1, r.Bottom - d - 1, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d - 1, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color bg = Checked ? Color.FromArgb(231, 248, 247) : (hover ? Color.FromArgb(246, 251, 251) : Color.White);
+            Color bd = Checked ? Color.FromArgb(57, 197, 187) : Color.FromArgb(214, 228, 226);
+            using (GraphicsPath p = RoundRect(r, 6))
+            {
+                using (SolidBrush b = new SolidBrush(bg)) { g.FillPath(b, p); }
+                using (Pen pen = new Pen(bd, 1f)) { g.DrawPath(pen, p); }
+            }
+            Rectangle cr = new Rectangle(14, Height / 2 - 8, 16, 16);
+            using (Pen pen = new Pen(Checked ? Color.FromArgb(57, 197, 187) : Color.FromArgb(154, 179, 176), 1.6f)) { g.DrawEllipse(pen, cr); }
+            if (Checked)
+            {
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(57, 197, 187))) { g.FillEllipse(b, cr.X + 4, cr.Y + 4, 8, 8); }
+            }
+            using (Font f1 = new Font("Microsoft YaHei", 10f, FontStyle.Bold))
+            using (Font f2 = new Font("Microsoft YaHei", 9f))
+            using (SolidBrush b1 = new SolidBrush(UnknownImei ? Color.FromArgb(176, 106, 27) : Color.FromArgb(27, 95, 90)))
+            using (SolidBrush b2 = new SolidBrush(Color.FromArgb(122, 157, 153)))
+            {
+                float x = 40;
+                float y = (Height - 22) / 2f;
+                g.DrawString(TitleText, f1, b1, x, y);
+                float tw = g.MeasureString(TitleText, f1).Width;
+                g.DrawString("  ·  " + Serial, f2, b2, x + tw, y + 2);
+            }
+        }
+    }
+
+    public class DeviceSelectDialog : Form
+    {
+        public AdbDevice Selected = null;
+        List<AdbDevice> devices;
+        List<DeviceChoice> rows = new List<DeviceChoice>();
+        int selectedIndex = 0;
+
+        public DeviceSelectDialog(List<AdbDevice> devs)
+        {
+            devices = devs;
+            this.Text = "选择设备";
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+            this.ShowInTaskbar = false;
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Color.White;
+            this.Font = new Font("Microsoft YaHei", 9f);
+            this.DoubleBuffered = true;
+            this.KeyPreview = true;
+            int W = 500;
+            int n = devs.Count;
+            int listTop = 84;
+            int fullH = n * 50 - 8;
+            int listH = fullH > 248 ? 248 : fullH;
+            int clientH = listTop + listH + 18 + 36 + 22;
+            this.ClientSize = new Size(W, clientH);
+
+            Label head = new Label();
+            head.Text = "当前已连接" + n + "台设备，请选择需要连接的设备";
+            head.Font = new Font("Microsoft YaHei", 12.5f, FontStyle.Bold);
+            head.ForeColor = Color.FromArgb(27, 95, 90);
+            head.AutoSize = false;
+            head.Bounds = new Rectangle(24, 20, W - 48, 30);
+            this.Controls.Add(head);
+
+            Label tip = new Label();
+            tip.Text = "设备标识来自 nv get imei";
+            tip.Font = new Font("Microsoft YaHei", 9f);
+            tip.ForeColor = Color.FromArgb(122, 157, 153);
+            tip.AutoSize = true;
+            tip.Location = new Point(24, 54);
+            this.Controls.Add(tip);
+
+            Panel listWrap = new Panel();
+            listWrap.Location = new Point(24, listTop);
+            listWrap.Size = new Size(W - 48, listH);
+            listWrap.BackColor = Color.White;
+            listWrap.AutoScroll = fullH > 248;
+            this.Controls.Add(listWrap);
+
+            int rowW = (fullH > 248) ? (W - 48 - 22) : (W - 48 - 6);
+            for (int i = 0; i < n; i++)
+            {
+                int idx = i;
+                DeviceChoice row = new DeviceChoice();
+                row.Serial = devs[i].Serial;
+                if (devs[i].Imei.Length > 0) { row.TitleText = devs[i].Imei; row.UnknownImei = false; }
+                else { row.TitleText = "未知 IMEI"; row.UnknownImei = true; }
+                row.Bounds = new Rectangle(0, i * 50, rowW, 42);
+                row.Checked = (i == 0);
+                row.Click += delegate(object s, EventArgs e) { SelectRow(idx); };
+                row.DoubleClick += delegate(object s, EventArgs e) { SelectRow(idx); Accept(); };
+                listWrap.Controls.Add(row);
+                rows.Add(row);
+            }
+
+            ModernButton btnCancel = new ModernButton();
+            btnCancel.Text = "取消";
+            btnCancel.Bounds = new Rectangle(W - 24 - 84, clientH - 22 - 36, 84, 36);
+            btnCancel.Click += delegate(object s, EventArgs e) { this.DialogResult = DialogResult.Cancel; };
+            this.Controls.Add(btnCancel);
+
+            ModernButton btnOk = new ModernButton();
+            btnOk.Text = "连接";
+            btnOk.Primary = true;
+            btnOk.Bounds = new Rectangle(W - 24 - 84 - 10 - 90, clientH - 22 - 36, 90, 36);
+            btnOk.Click += delegate(object s, EventArgs e) { Accept(); };
+            this.Controls.Add(btnOk);
+        }
+
+        void SelectRow(int idx)
+        {
+            selectedIndex = idx;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                rows[i].Checked = (i == idx);
+                rows[i].Invalidate();
+            }
+        }
+
+        void Accept()
+        {
+            if (selectedIndex < 0 || selectedIndex >= devices.Count) { return; }
+            AdbDevice d = new AdbDevice();
+            d.Serial = devices[selectedIndex].Serial;
+            d.Imei = devices[selectedIndex].Imei;
+            Selected = d;
+            this.DialogResult = DialogResult.OK;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(57, 197, 187))) { e.Graphics.FillRectangle(b, 0, 0, Width, 4); }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { this.DialogResult = DialogResult.Cancel; e.Handled = true; }
+            else if (e.KeyCode == Keys.Enter) { Accept(); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+    }
+
     public class MainForm : Form
     {
         BrandPanel brand;
@@ -877,26 +1098,83 @@ namespace Z39Web
             Cursor = b ? Cursors.WaitCursor : Cursors.Default;
         }
 
+        void SetConnectedUi(DeviceInfo dev)
+        {
+            brand.GreetLead = "已连接，";
+            brand.GreetHighlight = dev.Serial;
+            brand.SubText = OrDash(dev.CrVersion);
+            brand.SmallText = "ZX297520 · " + UpperOrDash(dev.RootFs) + " · " + UpperOrDash(dev.Zcgmi);
+            brand.RefreshText();
+        }
+
+        void SetDisconnectedUi()
+        {
+            brand.GreetLead = "未连接";
+            brand.GreetHighlight = "";
+            brand.SubText = "等待连接设备";
+            brand.SmallText = "ZX297520 · -- · --";
+            brand.RefreshText();
+        }
+
+        void RestoreIdleTip()
+        {
+            SetTip(connected ? "已连接设备，可执行安装或卸载操作" : "点击「连接设备」后自动填充以下固定项");
+        }
+
         void DetectAsync(bool showLog)
         {
             if (busy) { return; }
             SetBusy(true);
-            SetTip("正在检测设备...");
-            brand.GreetLead = "正在连接设备...";
-            brand.GreetHighlight = "";
-            brand.SubText = "请稍候";
-            brand.SmallText = "ZX297520 · -- · --";
-            brand.RefreshText();
+            SetTip("正在搜索已连接的设备...");
             Thread t = new Thread(delegate()
             {
                 try
                 {
                     if (showLog) { AppendLog("=== 连接设备 ==="); }
-                    string msg;
-                    bool ok = session.Detect(out msg);
+                    string raw;
+                    List<AdbDevice> devs = session.ListDeviceInfos(out raw);
+                    if (devs.Count == 0)
+                    {
+                        string msg = "未找到处于 device 状态的 ADB 设备。\n请确认已安装 ADB 驱动、设备已开启 ADB 调试。";
+                        if (showLog) { AppendLog("检测失败：" + msg); }
+                        this.Invoke(new MethodInvoker(delegate
+                        {
+                            connected = false;
+                            ClearDeviceInfo();
+                            SetDisconnectedUi();
+                            SetTip("连接失败，请检查设备连接与 ADB 驱动");
+                        }));
+                        return;
+                    }
+                    AdbDevice chosen = null;
+                    this.Invoke(new MethodInvoker(delegate
+                    {
+                        using (DeviceSelectDialog dlg = new DeviceSelectDialog(devs))
+                        {
+                            if (dlg.ShowDialog(this) == DialogResult.OK) { chosen = dlg.Selected; }
+                        }
+                        if (chosen == null)
+                        {
+                            if (showLog) { AppendLog("已取消选择设备"); }
+                            RestoreIdleTip();
+                        }
+                        else
+                        {
+                            SetTip("正在检测设备...");
+                            brand.GreetLead = "正在连接设备...";
+                            brand.GreetHighlight = "";
+                            brand.SubText = "请稍候";
+                            brand.SmallText = "ZX297520 · -- · --";
+                            brand.RefreshText();
+                        }
+                    }));
+                    if (chosen == null) { return; }
+                    string msg2;
+                    bool ok = session.DetectDevice(chosen.Serial, out msg2);
                     if (showLog)
                     {
-                        session.Log.Add(ok ? "检测成功" : "检测失败：" + msg);
+                        string id = chosen.Imei.Length > 0 ? chosen.Imei : "未知 IMEI";
+                        session.Log.Add(ok ? ("检测成功: " + id + " · " + chosen.Serial) : "检测失败：" + msg2);
                         foreach (string l in session.Log) { AppendLog(l); }
                         session.Log.Clear();
                     }
@@ -906,22 +1184,14 @@ namespace Z39Web
                         {
                             connected = true;
                             UpdateDeviceInfo(session.Dev);
-                            brand.GreetLead = "已连接，";
-                            brand.GreetHighlight = session.Dev.Serial;
-                            brand.SubText = OrDash(session.Dev.CrVersion);
-                            brand.SmallText = "ZX297520 · " + UpperOrDash(session.Dev.RootFs) + " · " + UpperOrDash(session.Dev.Zcgmi);
-                            brand.RefreshText();
+                            SetConnectedUi(session.Dev);
                             SetTip("已连接设备，可执行安装或卸载操作");
                         }
                         else
                         {
                             connected = false;
                             ClearDeviceInfo();
-                            brand.GreetLead = "未连接";
-                            brand.GreetHighlight = "";
-                            brand.SubText = "等待连接设备";
-                            brand.SmallText = "ZX297520 · -- · --";
-                            brand.RefreshText();
+                            SetDisconnectedUi();
                             SetTip("连接失败，请检查设备连接与 ADB 驱动");
                         }
                     }));

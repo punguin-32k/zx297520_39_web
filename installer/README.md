@@ -41,12 +41,12 @@ Z39WebInstaller.exe --auto-install    # 检测 + 安装，成功退出码 0
 Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 ```
 
-日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响。
+日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响。命令行模式仍按 `adb devices` 中的第一台设备执行，多台设备同时连接时请使用图形界面选择，或先断开多余设备。
 
 ## 使用
 
 1. 设备用 USB 连接电脑并确认 `adb devices` 可见（`adb` 驱动已装）。
-2. 运行 `Z39WebInstaller.exe` → 「检测设备」：显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。
+2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识），弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」，列表项显示 `IMEI · adb 序列号`；选择后连接该设备并显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。取不到 IMEI 时显示「未知 IMEI · 序列号」。
 3. 「安装 Web 扩展」：
    - `mount -o remount,rw /` 把可写的 jffs2 rootfs 临时改为可写（仅支持 jffs2 设备；squashfs 设备会提示不支持）。
    - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rm_dev.sh.stock`，只在首次备份）。
@@ -61,7 +61,7 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 
 ## 界面与版本
 
-界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后填充字段并在日志框记录过程。
+界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后先弹出与主题一致的单选设备弹窗（标题为「当前已连接x台设备，请选择需要连接的设备」，选项显示 `IMEI · adb 序列号`，默认选中第一台，支持单击选择、双击或 Enter 连接、Esc 取消），确认后填充字段并在日志框记录 `检测成功: IMEI · 序列号`。即使只有 1 台设备也会弹出确认。
 
 安装器版本号统一维护在 `src/Z39WebInstaller.cs` 的 `Tools.Version`（当前 `1.0.0`，格式 `vx.x.x`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.0」。
 
