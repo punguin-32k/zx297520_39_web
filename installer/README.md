@@ -1,6 +1,6 @@
 # Z39WebInstaller（Windows 7+ / .NET Framework 3.5）
 
-通过 ADB 快速把 z39ext Web 扩展（`web_hook/`，挂载在原版 Web 上）+ 39 端口后端 `z39webd` + 独立前端「ZX297520 控制台」（`frontend/` → `/etc_ro/z39_web`，浏览器访问 `http://设备:39/`）安装到 ZX297520 设备上的 Windows 小工具。
+通过 ADB 快速把 z39ext Web 外挂（`web/hook/`，挂载在原版 Web 上）+ 39 端口后端 `z39webd` + 独立 Web 控制台「ZX297520 控制台」（`web/console/` → `/etc_ro/z39_web`，浏览器访问 `http://设备:39/`）安装到 ZX297520 设备上的 Windows 小工具。
 程序为 .NET Framework 3.5（CLR v2）WinForms，Windows 7 自带运行时即可直接打开。
 
 ## 发布目录结构
@@ -9,25 +9,28 @@
 Z39WebInstaller.exe         # 程序本体（installer/dist 生成，不入库）
 Z39WebInstaller.exe.config
 payload/
-  z39webd                   # device/z39webd 交叉编译产物
-  terminal_mgmt             # 远控输出捕获包装脚本 → /sbin/terminal_mgmt（755）
-  js/z39ext/*.js            # web_hook/js/z39ext/*
-  subpg/z39ext/*.html       # web_hook/subpg/z39ext/*
-  frontend/                 # frontend/*（ZX297520 控制台，装入 /etc_ro/z39_web）
-    index.html favicon.svg
-    css/style.css  js/app.js  assets/head_cyan.png
+  bin/
+    z39webd                 # build/z39webd 交叉编译产物
+    terminal_mgmt           # resources/terminal_mgmt → 设备 /sbin/terminal_mgmt（755）
+  web/
+    hook/
+      js/z39ext/*.js        # web/hook/js/z39ext/*
+      subpg/z39ext/*.html   # web/hook/subpg/z39ext/*
+    console/                # web/console/*（ZX297520 控制台，装入 /etc_ro/z39_web）
+      index.html favicon.svg
+      css/style.css  js/app.js  assets/head_cyan.png
 adb/                        # 自备 Android platform-tools（不入库）
   adb.exe
   AdbWinApi.dll
   AdbWinUsbApi.dll
 ```
 
-`adb.exe` 与 `AdbWin*.dll` 不提交到 git，发布时从本机 platform-tools 拷入 `dist/adb/`（或运行时使用 PATH 中的 `adb`）。
+`adb.exe` 与 `AdbWin*.dll` 不提交到 git，发布时由 `installer/build.sh` 从环境变量 `ADB_SRC` 指定目录或 PATH 中的 platform-tools 自动拷入 `dist/adb/`（也可运行时使用 PATH 中的 `adb`）。
 
 ## 构建
 
 ```sh
-cd .. && ./build.sh            # 先编译 device/z39webd
+cd .. && ./build.sh            # 先编译 build/z39webd
 cd installer && ./build.sh     # 编译安装器 + 组装 dist/（可用 ADB_SRC=... 指定 platform-tools 目录）
 ```
 
@@ -41,19 +44,19 @@ Z39WebInstaller.exe --auto-install    # 检测 + 安装，成功退出码 0
 Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 ```
 
-日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响。命令行模式仍按 `adb devices` 中的第一台设备执行，多台设备同时连接时请使用图形界面选择，或先断开多余设备。
+日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响。命令行模式仍按 `adb devices` 中的第一台设备执行（同样全程带 `-s <序列号>`），多台设备同时连接时请使用图形界面选择，或先断开多余设备。
 
 ## 使用
 
 1. 设备用 USB 连接电脑并确认 `adb devices` 可见（`adb` 驱动已装）。
-2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识），弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」，列表项显示 `IMEI · adb 序列号`；选择后连接该设备并显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。取不到 IMEI 时显示「未知 IMEI · 序列号」。
+2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识），弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」，列表项显示 `IMEI · adb 序列号`；选择后连接该设备并显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。取不到 IMEI 时显示「未知 IMEI · 序列号」。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`，单台设备时同样带 `-s`。
 3. 「安装 Web 扩展」：
    - `mount -o remount,rw /` 把可写的 jffs2 rootfs 临时改为可写（仅支持 jffs2 设备；squashfs 设备会提示不支持）。
    - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rm_dev.sh.stock`，只在首次备份）。
-   - 推送 `z39webd` → `/usr/bin/z39webd`（chmod 755）。
-   - 推送 `terminal_mgmt` 包装脚本 → `/sbin/terminal_mgmt`（chmod 755）：默认 PATH 中 `/sbin` 在 `/bin` 之前，原厂 `/etc/rc` 在 `terminal_mgmt_enable=1` 时执行 `terminal_mgmt &` 会命中该脚本并 `exec /usr/bin/z39webd --tm-supervise`，由 z39webd 在 pty 中启动真实的 `/bin/terminal_mgmt` 并把输出写入 `/tmp/terminal_mgmt.log`（不改 `/etc/rc`）；z39webd 不存在时脚本回退为直接 `exec /bin/terminal_mgmt`。
-   - 推送 `js/z39ext/*`、`subpg/z39ext/*` → `/etc_ro/web/` 对应目录。
-   - 推送 `frontend/*` → `/etc_ro/z39_web/`（独立前端「ZX297520 控制台」，直接访问 `http://设备:39/`；未安装时 39 根路径返回 `not_found`）。
+   - 推送 `payload/bin/z39webd` → `/usr/bin/z39webd`（chmod 755）。
+   - 推送 `payload/bin/terminal_mgmt`（源文件 `resources/terminal_mgmt`）→ `/sbin/terminal_mgmt`（chmod 755）：默认 PATH 中 `/sbin` 在 `/bin` 之前，原厂 `/etc/rc` 在 `terminal_mgmt_enable=1` 时执行 `terminal_mgmt &` 会命中该脚本并 `exec /usr/bin/z39webd --tm-supervise`，由 z39webd 在 pty 中启动真实的 `/bin/terminal_mgmt` 并把输出写入 `/tmp/terminal_mgmt.log`（不改 `/etc/rc`）；z39webd 不存在时脚本回退为直接 `exec /bin/terminal_mgmt`。
+   - 推送 `payload/web/hook/js/z39ext/*`、`payload/web/hook/subpg/z39ext/*` → `/etc_ro/web/` 对应目录。
+   - 推送 `payload/web/console/*`（源目录 `web/console/`）→ `/etc_ro/z39_web/`（独立 Web 控制台「ZX297520 控制台」，直接访问 `http://设备:39/`；未安装时 39 根路径返回 `not_found`）。
    - `index.html` 在 `</body>` 前注入 `<script src="js/z39ext/hook.js"></script>`（已存在则跳过）。
    - `/sbin/rm_dev.sh` 末尾追加 z39webd 开机自启段（已存在则跳过）并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）。原版 `/etc/rc` 中有 `sh /sbin/rm_dev.sh` 调用，改它不动 `/etc/rc`，即使脚本出问题也只会导致 z39webd 不自启，不会影响系统启动；若检测到旧版安装器写进 `/etc/rc` 的 z39webd 段会自动从 `rc.stock` 还原。
    - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（服务独立控制台；旧版安装器写的不带 `-s` 的启动行会自动升级）；检测到 szxf SDK（`nv get zcgmi` 返回 `SZXF`）时自动附加 `-o szxf`（启动时把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置，并启用「远控配置」功能；旧启动行会自动补上 `-o szxf`），通过 `adb forward` 请求 `/auth/status` 校验版本与控制台首页，然后恢复 `mount -o remount,ro /`。
@@ -65,7 +68,7 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 
 安装器版本号统一维护在 `src/Z39WebInstaller.cs` 的 `Tools.Version`（当前 `1.0.0`，格式 `vx.x.x`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.0」。
 
-## 适配的 SDK 差异（web_hook）
+## 适配的 SDK 差异（web/hook）
 
 - **MZ805 SDK**（如 qrzl 固件）：侧栏 = 省电/路由/防火墙/5 个扩展页/FOTA/USSD/DDNS/其他。
 - **szxf SDK**（`nv get zcgmi` = `SZXF`，如 F231）：侧栏 = 省电/路由/防火墙/5 个扩展页/远控配置/其他；TTL 设置改由 z39web 的「模组设置」页提供（`/ttl/status`、`/ttl/set`，持久化到 `/etc_rw/z39web_ttl`）；「远控配置」页仅在 z39webd 以 `-o szxf` 运行时出现（原版 Web 外挂在探测到 `GET :39/optimize/status` 返回 `profile=szxf` 后动态注册 `#remote_config` 路由与菜单，独立控制台显示「远控配置」标签页），页面上方“程序状态”按 `/bin/terminal_mgmt` 是否存在显示“远控程序可用，当前远控受到支持”或“远控文件不存在”（`/remote/status` 的 `available` 字段）；运行状态分“未运行 / 启动中（启动后 3 秒宽限期）/ 运行中|PID xxxx”，`ps` 结果直接显示在运行状态区域内；保存 NV `terminal_mgmt_enable`（是否启用远程控制程序）、`TM_SERVER_NAME`（服务器域名）、`URI_FIELD`（服务器地址）、`TM_SERVER_PORT`（服务器端口）后立即启动/停止 `/bin/terminal_mgmt`（`enabled=1` 先停旧进程再起新进程使新配置生效，`enabled=0` 立即停止），无需重启；通过 `/sbin/terminal_mgmt` 包装脚本 + `z39webd --tm-supervise` 在 pty 中启动程序并捕获 stdout/stderr 到 `/tmp/terminal_mgmt.log`（64KB 上限），页面“运行输出”展示末尾 4KB（`/remote/status` 的 `log` 字段），开机时原厂 `/etc/rc` 的 `terminal_mgmt &` 同样经该包装脚本被捕获；未带 `-o szxf` 时接口返回 `not_supported` 且页面不显示入口。

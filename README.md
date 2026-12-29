@@ -1,14 +1,37 @@
-# z39webd — ZXIC ZX297520 39 端口后端助手
+# z39webd — ZX297520 39 端口后端与 Web 扩展
 
 **简体中文** | [English](README.en.md)
 
-`z39webd` 是运行在 ZTE ZXIC ZX297520 系列（Linux 3.4 ARM；已在 MZ805、F231 等机型上测试通过）上的无依赖静态 ELF 助手，监听 TCP `0.0.0.0:39`，
-提供 JSON-over-HTTP 接口，用于补充原厂 Web 未开放/受限的模组能力：基带信息读写、频段锁定、小区锁定与
-邻区扫描、AT/Shell 命令调试、USB 网卡模式/串口功能/网卡类型切换。
+`z39webd` 是运行在 ZTE ZXIC ZX297520 系列（Linux 3.4 ARM；已在 MZ805、F231 等机型上测试通过）上的无依赖静态 ELF 后端，监听 TCP `0.0.0.0:39`，提供 JSON-over-HTTP 接口，用于补充原厂 Web 未开放/受限的模组能力：基带信息读写、TTL 设置、频段锁定、小区锁定与邻区扫描、AT/Shell 命令调试、USB 网卡配置、远控配置（szxf）以及独立 Web 控制台的登录页配置。
 
-> 本仓库包含**后端守护进程源码、构建脚本、技术文档、原创独立 Web 前端**（`frontend/`）与
-> **原厂 Web 外挂包**（`web_hook/`）。改造版原厂 Web 前端（`/etc_ro/web` 下的 HTML/JS/多语言资源，基于中兴原厂固件修改）涉及 ZTE 版权，
-> 因此未包含在本仓库中，目前单独维护。
+本仓库同时包含：
+
+- **`daemon/`** — `z39webd` 后端守护进程源码（C，freestanding，无 libc 依赖）
+- **`web/console/`** — 原创独立 Web 控制台「ZX297520 控制台」（原生 HTML/CSS/JS）
+- **`web/hook/`** — 原版 ZTE Web 外挂包（模块设置 / 频段锁定 / 小区锁定 / 命令调试 / 网卡配置 / 远控配置）
+- **`installer/`** — 面向 Windows 7+（.NET Framework 3.5）的图形/命令行安装器
+- **`docs/`** — 技术文档
+
+> 改造版原厂 Web 前端（`/etc_ro/web` 下的 HTML/JS/多语言资源，基于中兴原厂固件修改）涉及 ZTE 版权，未包含在本仓库中，目前单独维护。
+
+## 目录结构
+
+```text
+.
+├─ daemon/                    # z39webd 后端源码（C）
+├─ web/
+│  ├─ console/                # 独立 Web 控制台「ZX297520 控制台」
+│  └─ hook/                   # 原版 ZTE Web 外挂包（js/z39ext、subpg/z39ext、install_hook.py）
+├─ installer/                 # Windows 安装器工程
+│  ├─ src/Z39WebInstaller.cs  # WinForms 界面与 CLI
+│  ├─ resources/terminal_mgmt # 远控输出捕获包装脚本（安装到设备 /sbin/terminal_mgmt）
+│  ├─ build.sh                # 组装 dist/ 发布目录（payload、adb 等）
+│  └─ README.md               # 安装器详细说明
+├─ docs/                      # 技术文档
+├─ build.sh / Makefile        # 后端构建脚本，产物 build/z39webd
+├─ README.md / README.en.md
+└─ LICENSE
+```
 
 ## 功能
 
@@ -19,64 +42,78 @@
 - **小区锁定**：读取当前小区与锁定状态，`AT+ZLTELC` 锁定/解锁 + 回读校验
 - **附近小区**：单次触发 `AT+ZSCISCAN=?`、低频轮询 `AT+ZNCELLINFO?`（2 秒/最长 60 秒）、结果缓存与平滑耗时估计
 - **命令调试**：`/debug/at`（`/bin/gsmtty`）与 `/debug/shell`（`/bin/sh -c`，输出上限与超时控制）
-- **网卡配置**：USB 模式（user/debug/factory/amt）、functions 组合（网卡/DIAG/ADB/SERIAL/ACM）、
-  网卡类型（RNDIS/ECM/MBIM，写 NV `select_type` + 立即重枚举）
-- **独立 Web 控制台**：`frontend/`（原生 HTML/CSS/JS，无外部依赖，方案 F 深青侧栏布局，主色 `#39C5BB` 可配置），由 `z39webd` 在 39 端口直接静态提供；首次访问需使用设备管理密码登录（登录页与原厂 Web 共用登录态，含可配置欢迎语/提示/头像与登录页背景，图片在浏览器端自动压缩后上传），包含模组设置、频段锁定、小区锁定/邻区搜索、命令调试、网卡配置、远控配置（仅 `-o szxf` 时显示）、登录页管理与关于页面（各功能字段顺序与帮助文案与改造版原厂 Web 页面一致）
-- **运行时 Web 优化（`-o/--optimize <profile>`）**：启动时通过 `/bin/nv set` 把指定 SDK 原版 Web 的重复功能开关置 0（`szxf`：`band_select_enable=0`、`cstm_webui_bandselect=0`、`cstm_webui_imei=0`、`cstm_webui_ttl=0`，关闭原版频段选择 / IMEI 设置 / TTL 设置）；配合 `web_hook` 时原版 AT 命令框与残留的「频段选择」侧栏入口也会被隐藏
+- **网卡配置**：USB 模式（user/debug/factory/amt）、functions 组合（网卡/DIAG/ADB/SERIAL/ACM）、网卡类型（RNDIS/ECM/MBIM，写 NV `select_type` + 立即重枚举）
+- **独立 Web 控制台**：`web/console/`（原生 HTML/CSS/JS，无外部依赖，方案 F 深青侧栏布局，主色 `#39C5BB` 可配置），由 `z39webd` 在 39 端口直接静态提供；首次访问需使用设备管理密码登录（登录页与原厂 Web 共用登录态，含可配置欢迎语/提示/头像与登录页背景，图片在浏览器端自动压缩后上传），包含模组设置、频段锁定、小区锁定/邻区搜索、命令调试、网卡配置、远控配置（仅 `-o szxf` 时显示）、登录页管理与关于页面（各功能字段顺序与帮助文案与改造版原厂 Web 页面一致）
+- **运行时 Web 优化（`-o/--optimize <profile>`）**：启动时通过 `/bin/nv set` 把指定 SDK 原版 Web 的重复功能开关置 0（`szxf`：`band_select_enable=0`、`cstm_webui_bandselect=0`、`cstm_webui_imei=0`、`cstm_webui_ttl=0`，关闭原版频段选择 / IMEI 设置 / TTL 设置）；配合 `web/hook/` 外挂时原版 AT 命令框与残留的「频段选择」侧栏入口也会被隐藏
 - **CLI 扩展**：GNU 风格短/长选项（`--help`、`--version`、`--port`、`--s/--serve`、`--optimize`、`--ignore-lock`、`--lock-file`）、单实例文件锁
 - 所有外部命令带 5 秒超时并杀掉进程组，避免单线程服务被挂死的 `gsmtty` 阻塞
 
-## 目录与模块
+## 模块说明
+
+### 后端（daemon/）
 
 | 文件 | 职责 |
 |---|---|
-| `device/z39.h` | 公共类型、系统调用号、结构体与跨模块声明 |
-| `device/util.c` | 原始系统调用封装、内存/字符串/路径工具、JSON 转义、参数解析 |
-| `device/proc.c` | 子进程执行与输出捕获（超时/输出上限/进程组清理） |
-| `device/auth.c` | 复用原厂 goahead NV 登录态鉴权 |
-| `device/baseband.c` | SN/IMEI/MAC 读写、`/dev/cpnv` 与 nvrofs 操作 |
-| `device/band.c` | AT 辅助、频段锁定 |
-| `device/cell.c` | 小区锁定、邻区扫描后台任务与缓存 |
-| `device/debug.c` | AT 输出清理、调试输出缓冲 |
-| `device/nic.c` | USB 模式/functions/网卡类型切换与 NV 持久化 |
-| `device/http.c` | 极简 HTTP 响应、二进制响应与 CORS 头 |
-| `device/loginpage.c` | 登录页/主题配置读写（`/etc_rw/z39web_login.conf`）、头像与登录页背景保存与读取（`/etc_rw/z39web_avatar`、`/etc_rw/z39web_bg`） |
-| `device/optimize.c` | `-o/--optimize <profile>` 运行时优化：按 profile 把原版 Web 重复功能 NV 置 0，并记录当前生效 profile（`optimize_active()`） |
-| `device/ttl.c` | TTL 读取/应用与启动恢复（NV `ttl_value`、`/etc_rw/z39web_ttl`、`ip_default_ttl`、iptables mangle 规则） |
-| `device/remote.c` | 远控配置：szxf 能力判断、NV 四项读写（`terminal_mgmt_enable`/`TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`）、`ps` 探测 `/bin/terminal_mgmt` 运行状态与 PID |
-| `device/tm.c` | 远控进程管理与输出捕获：`--tm-supervise` 在伪终端（pty）中启动 `/bin/terminal_mgmt` 并把 stdout/stderr 写入 `/tmp/terminal_mgmt.log`（64KB 上限）；`tm_start`/`tm_stop`/`tm_starting`/`tm_log_tail` |
-| `device/web.c` | 39 端口静态 Web 文件服务（默认根目录 `/etc_ro/z39_web`，`-s/--s` 可覆盖） |
-| `device/routes.c` | 请求解析、路由分发与各接口处理 |
-| `device/main.c` | 监听 socket、主循环与 `_start` 入口 |
-| `device/syscall.S` | `syscall6`（ARM AAPCS 7 参数系统调用桥） |
-| `device/link.ld` | 链接脚本（基址 `0x10000`） |
-| `Makefile` / `build.sh` | 构建脚本 |
-| `frontend/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg`、`assets/head_cyan.png`（默认头像，第三方同人插画，仅作界面装饰，版权归原作者）；含“远控配置”页（仅 `-o szxf` 时显示） |
-| `web_hook/` | 原版 ZTE Web 外挂包：`js/z39ext/hook.js`、6 个功能模块（含 szxf 远控配置 `remote_config`）、`subpg/z39ext/*.html` 页面片段与 `install_hook.py`（不修改原版基础文件，仅向 `index.html` 注入一行脚本） |
+| `daemon/z39.h` | 公共类型、系统调用号、结构体与跨模块声明 |
+| `daemon/util.c` | 原始系统调用封装、内存/字符串/路径工具、JSON 转义、参数解析 |
+| `daemon/proc.c` | 子进程执行与输出捕获（超时/输出上限/进程组清理） |
+| `daemon/auth.c` | 复用原厂 goahead NV 登录态鉴权 |
+| `daemon/baseband.c` | SN/IMEI/MAC 读写、`/dev/cpnv` 与 nvrofs 操作 |
+| `daemon/band.c` | AT 辅助、频段锁定 |
+| `daemon/cell.c` | 小区锁定、邻区扫描后台任务与缓存 |
+| `daemon/debug.c` | AT 输出清理、调试输出缓冲 |
+| `daemon/nic.c` | USB 模式/functions/网卡类型切换与 NV 持久化 |
+| `daemon/http.c` | 极简 HTTP 响应、二进制响应与 CORS 头 |
+| `daemon/loginpage.c` | 登录页/主题配置读写（`/etc_rw/z39web_login.conf`）、头像与登录页背景保存与读取（`/etc_rw/z39web_avatar`、`/etc_rw/z39web_bg`） |
+| `daemon/optimize.c` | `-o/--optimize <profile>` 运行时优化：按 profile 把原版 Web 重复功能 NV 置 0，并记录当前生效 profile（`optimize_active()`） |
+| `daemon/ttl.c` | TTL 读取/应用与启动恢复（NV `ttl_value`、`/etc_rw/z39web_ttl`、`ip_default_ttl`、iptables mangle 规则） |
+| `daemon/remote.c` | 远控配置：szxf 能力判断、NV 四项读写（`terminal_mgmt_enable`/`TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`）、`ps` 探测 `/bin/terminal_mgmt` 运行状态与 PID |
+| `daemon/tm.c` | 远控进程管理与输出捕获：`--tm-supervise` 在伪终端（pty）中启动 `/bin/terminal_mgmt` 并把 stdout/stderr 写入 `/tmp/terminal_mgmt.log`（64KB 上限）；`tm_start`/`tm_stop`/`tm_starting`/`tm_log_tail` |
+| `daemon/routes.c` | 请求解析、路由分发与各接口处理 |
+| `daemon/web.c` | 39 端口静态 Web 文件服务（默认根目录 `/etc_ro/z39_web`，`-s/--s` 可覆盖） |
+| `daemon/main.c` | 监听 socket、主循环与 `_start` 入口 |
+| `daemon/syscall.S` / `daemon/link.ld` | `syscall6`（ARM AAPCS 7 参数系统调用桥）与链接脚本（基址 `0x10000`） |
+
+### Web 前端与外挂（web/）
+
+| 路径 | 职责 |
+|---|---|
+| `web/console/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg`、`assets/head_cyan.png`（默认头像，第三方同人插画，仅作界面装饰，版权归原作者）；含“远控配置”页（仅 `-o szxf` 时显示） |
+| `web/hook/` | 原版 ZTE Web 外挂包：`js/z39ext/hook.js`、6 个功能模块（含 szxf 远控配置 `remote_config`）、`subpg/z39ext/*.html` 页面片段与 `install_hook.py`（不修改原版基础文件，仅向 `index.html` 注入一行脚本） |
+
+### 安装器与文档
+
+| 路径 | 职责 |
+|---|---|
+| `installer/src/Z39WebInstaller.cs` | Windows 安装器（.NET Framework 3.5 WinForms，深青主题界面 + CLI 模式 + 多设备按 IMEI 选择） |
+| `installer/resources/terminal_mgmt` | 远控输出捕获包装脚本（安装到设备 `/sbin/terminal_mgmt`） |
+| `installer/build.sh` | 编译安装器并组装 `installer/dist/`（`payload/bin`、`payload/web/{hook,console}`、`adb/`） |
+| `installer/README.md` | 安装器发布结构、命令行与界面说明 |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB 内核层能力调研与网卡类型实测记录（中文） |
+| `build.sh` / `Makefile` | 后端构建入口（产物 `build/z39webd`） |
 
 ## 构建
 
 需要 GNU Arm Embedded 工具链（测试版本 `arm-none-eabi-gcc 15.2.1`）：
 
 ```sh
-./build.sh        # 或者：make
+./build.sh        # 或者：make；产物 build/z39webd
 ```
 
-产物：`device/z39webd`（约 45 KB 静态 ELF，无 libc 依赖，仅原始系统调用）。
+产物：`build/z39webd`（约 56 KB 静态 ELF，无 libc 依赖，仅原始系统调用）。
 
 手动编译：
 
 ```sh
 mkdir -p build
-for f in util proc auth baseband band cell debug nic http routes main web loginpage optimize ttl remote; do
+for f in util proc auth baseband band cell debug nic http routes main web loginpage optimize ttl remote tm; do
   arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
-    -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall \
-    -c device/$f.c -o build/$f.o
+    -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idaemon -Wall \
+    -c daemon/$f.c -o build/$f.o
 done
 arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
   -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
-  -T device/link.ld -Wl,--build-id=none -o device/z39webd build/*.o device/syscall.S
+  -T daemon/link.ld -Wl,--build-id=none -o build/z39webd build/*.o daemon/syscall.S
 ```
 
 ## 命令行选项
@@ -88,7 +125,7 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
 | `-h`, `--help` | 显示帮助、版本与项目地址并退出 |
 | `-V`, `--version` | 显示版本与项目地址并退出（同时兼容 `-v`） |
 | `-p`, `--port <port>` | 监听端口，默认 `39`（`1-65535`） |
-| `-s`, `--s <dir>` | Run web files separately：在监听端口上提供静态 Web 文件；省略时默认 `/etc_ro/z39_web`（独立前端目录；目录不存在时除 API 外的请求返回 `not_found`），别名 `--serve` |
+| `-s`, `--s <dir>` | Run web files separately：在监听端口上提供静态 Web 文件；省略时默认 `/etc_ro/z39_web`（独立控制台目录；目录不存在时除 API 外的请求返回 `not_found`），别名 `--serve` |
 | `-i`, `--ignore-lock` | 忽略单实例进程锁（允许同时运行多个实例；别名 `--no-lock`） |
 | `-f`, `--lock-file <path>` | 单实例锁文件路径，默认 `/tmp/z39webd.lock` |
 | `-o`, `--optimize <profile>` | 运行时优化：按机型 profile 把原版 Web 的重复/冲突功能 NV 置 0（当前支持 `szxf`：`band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl`）；同时 `-o szxf` 也是启用“远控配置”功能（`/remote/*` 接口与两套 Web 页面入口）的开关；每次启动执行一次，未知 profile 报参数错误 |
@@ -102,24 +139,24 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
 需要 root 权限（debug 模式下 ADB 可用；USB 网络不可用时也可通过 `adb forward` 访问）：
 
 ```sh
-adb push frontend/. /tmp/z39_web/
-adb push device/z39webd /tmp/z39webd
+adb push web/console/. /tmp/z39_web/
+adb push build/z39webd /tmp/z39webd
 adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /tmp/z39_web >/tmp/z39webd.log 2>&1 < /dev/null &"'
 ```
 
-- 监听 `0.0.0.0:39`；不带 `-s` 时静态根目录默认为 `/etc_ro/z39_web`（独立前端目录）。该目录不存在时（例如只装了 `web_hook/` 外挂）除 API 外的请求一律返回 `{"result":"failure","error":"not_found"}`，不会回落到原版 `/etc_ro/web`。
+- 监听 `0.0.0.0:39`；不带 `-s` 时静态根目录默认为 `/etc_ro/z39_web`（独立控制台目录）。该目录不存在时（例如只装了 `web/hook/` 外挂）除 API 外的请求一律返回 `{"result":"failure","error":"not_found"}`，不会回落到原版 `/etc_ro/web`。
 - 在 szxf SDK 设备（`nv get zcgmi` 返回 `SZXF`，原版路由表含 `#band_selection`，如 F231）上可加 `-o szxf`（如 `./z39webd -o szxf`）：启动时把原版 Web 的 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置；同时启用“远控配置”功能（`GET /optimize/status` 返回 `profile:"szxf"` 时接口与页面入口开放）；日志输出 `[z39webd] optimize szxf: <key>=0 ok`。
-- 远控输出捕获：安装器会推送包装脚本 `/sbin/terminal_mgmt`（默认 PATH 为 `/sbin:/usr/sbin:/bin:/usr/bin`，`/sbin` 优先于 `/bin`，因此原厂 `/etc/rc` 在 `terminal_mgmt_enable=1` 时执行的 `terminal_mgmt &` 会命中该脚本，不改动 `/etc/rc`）；脚本 `exec /usr/bin/z39webd --tm-supervise`，由 `device/tm.c` 分配 pty 并以 `/bin/terminal_mgmt` 真实路径启动原程序，使其 stdout 行缓冲并将输出写入 `/tmp/terminal_mgmt.log`（`/tmp` 为 tmpfs，重启清空）。保存远控配置时 `z39webd` 也通过同一 supervisor 立即重启/停止程序：`enabled=1` 时先停止旧进程再启动新进程（新服务器配置立即生效），`enabled=0` 时终止进程；`/tmp/terminal_mgmt.time` 记录启动时间戳，3 秒内状态显示“启动中”。
+- 远控输出捕获：安装器会推送包装脚本 `/sbin/terminal_mgmt`（默认 PATH 为 `/sbin:/usr/sbin:/bin:/usr/bin`，`/sbin` 优先于 `/bin`，因此原厂 `/etc/rc` 在 `terminal_mgmt_enable=1` 时执行的 `terminal_mgmt &` 会命中该脚本，不改动 `/etc/rc`）；脚本 `exec /usr/bin/z39webd --tm-supervise`，由 `daemon/tm.c` 分配 pty 并以 `/bin/terminal_mgmt` 真实路径启动原程序，使其 stdout 行缓冲并将输出写入 `/tmp/terminal_mgmt.log`（`/tmp` 为 tmpfs，重启清空）。保存远控配置时 `z39webd` 也通过同一 supervisor 立即重启/停止程序：`enabled=1` 时先停止旧进程再启动新进程（新服务器配置立即生效），`enabled=0` 时终止进程；`/tmp/terminal_mgmt.time` 记录启动时间戳，3 秒内状态显示“启动中”。
 - 浏览器访问 `http://<设备IP>:39/`，首次进入需登录（设备管理密码，默认 `admin`，与 goahead Web 共用 NV 登录态）；登录页提示“在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”。
 - 登录页配置（欢迎语称呼、登录提示、主题色、整面斜纹开关、头像、登录页背景）可在登录后于「登录页管理」中修改并实时预览，配置持久化在 `/etc_rw/z39web_login.conf`（/etc_rw -> /mnt/userdata/etc_rw）、`/etc_rw/z39web_avatar` 与 `/etc_rw/z39web_bg`；头像（最大边 512）与背景（最大边 1280）由浏览器端画布自动缩放并重编码为 JPEG 后上传（分别控制在 180KB / 300KB 以内，服务端上限 200KB / 320KB）。
 - 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
 
-## 原版 ZTE Web 外挂（web_hook/）
+## 原版 Web 外挂（web/hook/）
 
-`web_hook/` 用于把本项目的 ZTE Web 改造部分（模组设置、频段锁定、小区锁定、命令调试、网卡配置，以及仅 szxf 可用的远控配置）从原版 Web 中分离出来：原版 ZTE Web（`/etc_ro/web`）原有 HTML/JS/CSS/i18n 文件全部保持原样，仅新增 `js/z39ext/`、`subpg/z39ext/` 两个目录，并在 `index.html` 的 `</body>` 前加入一行 `<script src="js/z39ext/hook.js"></script>`。
+`web/hook/` 用于把本项目的 ZTE Web 改造部分（模组设置、频段锁定、小区锁定、命令调试、网卡配置，以及仅 szxf 可用的远控配置）从原版 Web 中分离出来：原版 ZTE Web（`/etc_ro/web`）原有 HTML/JS/CSS/i18n 文件全部保持原样，仅新增 `js/z39ext/`、`subpg/z39ext/` 两个目录（对应仓库内 `web/hook/js/z39ext/`、`web/hook/subpg/z39ext/`），并在 `index.html` 的 `</body>` 前加入一行 `<script src="js/z39ext/hook.js"></script>`。
 
 ```sh
-python web_hook/install_hook.py <原版 web 根目录>
+python web/hook/install_hook.py <原版 web 根目录>
 ```
 
 - `hook.js` 在运行时向 RequireJS 路由表（`ext/menu` / `ext/menu_pppoe`）追加 5 条基础路由，并在包含高级设置侧栏（含 `#filter_main` 链接）的原版页面上自动插入「模组设置 / 频段锁定 / 小区锁定 / 命令调试 / 网卡配置」菜单项；启动时异步探测 `GET :39/optimize/status`，仅当返回 `profile:"szxf"` 时再动态追加第 6 条路由 `#remote_config` 与「远控配置」菜单项。
@@ -129,17 +166,16 @@ python web_hook/install_hook.py <原版 web 根目录>
 - 未修改原版 `index.html`、`js/main.js`、`js/ext/menu*.js`、`js/com.js`、`subpg/*.html`、`i18n/*.properties` 等任何基础内容（仅 `index.html` 增加一行外挂脚本标签）。
 - **多 SDK 适配**：szxf SDK 以 `nv get zcgmi` 返回 `SZXF` 识别（不绑定具体机型），`z39webd -o szxf` 把原版频段选择 / IMEI 设置 / TTL 设置的 NV 开关置 0。`hook.js` 检测原版路由表是否含 `#band_selection`（szxf/F231 SDK）：是则 z39ext 工具页侧栏隐藏 FOTA/USSD/DDNS 项，并隐藏原版 Web 上与 z39ext 重复的功能入口——`#frmAtCmd`（AT 命令框，无 NV 开关）、`.setImei`（IMEI 设置）、`.setTTLForm`（TTL 设置）、「基带调试」标题及各页面侧栏指向 `#band_selection` 的「频段选择」链接（原版多数页面未绑定 NV 开关）。MZ805 SDK 保持原版侧栏（FOTA/USSD/DDNS 项）。`z39webd` 读取模组 SN（`AT+BOARDNUM?`）接受 14 位字母数字（szxf 的 SN 形如 `XF251402003292`），页面 SN 校验同步放宽为 `[0-9A-Za-z]{14}`。
 
-
 ## Windows 安装器（installer/）
 
-`installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，通过自带的 `adb.exe`（不入库）把 `web_hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
+`installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，界面采用与 39 登录页一致的深青主题（左侧品牌区 + 右侧固定设备信息字段与唯一日志框，版本号 `vx.x.x` 统一维护在 `Tools.Version`），通过自带的 `adb.exe`（不入库）把 `web/hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
 
-- 「检测设备」：`adb devices` → 读 `cr_version`、`nv get zcgmi`（`SZXF` 即 szxf SDK）、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK；
-- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）、`/sbin/terminal_mgmt`（755，远控输出捕获包装脚本）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立前端 `frontend/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动（szxf SDK，即 `zcgmi=SZXF`，自动附加 `-o szxf`，即启用运行时 Web 优化与远控配置）→ 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
-- 「卸载 / 恢复」：删除推送文件（含 `/etc_ro/z39_web` 控制台）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
-- 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1）。
+- 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 adb 序列号作为标识），弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（选项显示 `IMEI · adb 序列号`）；选择后带 `-s <序列号>` 读取 `cr_version`、`nv get zcgmi`（`SZXF` 即 szxf SDK）、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK，并填充设备信息字段；
+- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）、`/sbin/terminal_mgmt`（755，远控输出捕获包装脚本）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立控制台 `web/console/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动（szxf SDK，即 `zcgmi=SZXF`，自动附加 `-o szxf`，即启用运行时 Web 优化与远控配置）→ 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
+- 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除推送文件（含 `/sbin/terminal_mgmt`、`/etc_ro/z39_web` 控制台与 `/tmp/terminal_mgmt.*`）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
+- 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1；多设备时仍使用第一台设备，建议用 GUI 选择）。
 
-构建：先 `./build.sh` 编译 `device/z39webd`，再 `cd installer && ./build.sh`（.NET SDK，`TargetFramework=net35`）；`adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 不提交仓库，发布时放到 `dist/adb/`（详见 `installer/README.md`）。当前版本仅支持 jffs2 且可 `remount,rw` 的设备，squashfs 设备会提示不支持。
+构建：先在仓库根执行 `./build.sh` 生成 `build/z39webd`，再 `cd installer && ./build.sh`（.NET SDK，`TargetFramework=net35`，自动从 PATH 中的 platform-tools 或 `ADB_SRC` 复制 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 到 `dist/adb/`，这些文件不提交仓库）；发布目录 `installer/dist/payload/` 布局为 `bin/{z39webd,terminal_mgmt}`、`web/hook/{js,subpg}/z39ext/*`、`web/console/*`（详见 `installer/README.md`）。当前版本仅支持 jffs2 且可 `remount,rw` 的设备，squashfs 设备会提示不支持。
 
 ## 鉴权
 
@@ -149,7 +185,7 @@ python web_hook/install_hook.py <原版 web 根目录>
 - 或 `data_card == "1"`。
 
 否则返回 `{"result":"failure","error":"not_login"}`。可通过原厂 Web 登录接口（`/reqproc/proc_post`，`goformId=LOGIN`）登录，
-也可直接调用 39 端口的 `POST /auth/login`（独立前端使用该接口）：校验通过后写入同一组 NV 登录字段，会话空闲 600 秒过期。
+也可直接调用 39 端口的 `POST /auth/login`（独立控制台使用该接口）：校验通过后写入同一组 NV 登录字段，会话空闲 600 秒过期。
 响应带 `Access-Control-Allow-Origin: *`。
 
 ## HTTP API
@@ -196,19 +232,12 @@ python web_hook/install_hook.py <原版 web 根目录>
 
 ### 关键行为说明
 
-- **超时保护**：所有 `/bin/gsmtty`、`/bin/nv`、`/bin/sh` 捕获默认 5 秒超时（`/debug/shell` 15 秒、`/debug/at` 10 秒），
-  超时杀死子进程组并记录 `[z39webd] timeout:`，防止单线程服务阻塞。
+- **超时保护**：所有 `/bin/gsmtty`、`/bin/nv`、`/bin/sh` 捕获默认 5 秒超时（`/debug/shell` 15 秒、`/debug/at` 10 秒），超时杀死子进程组并记录 `[z39webd] timeout:`，防止单线程服务阻塞。
 - **频段/小区锁定**：写入后回读校验，再 `AT+CFUN=0` → 1 秒 → `AT+CFUN=1`，等待 `+CFUN: 1` 后恢复 `AT+ZEMSCI=1`。
-- **邻区扫描**：`AT+ZSCISCAN=?` 只触发一次，随后每 2 秒轮询 `AT+ZNCELLINFO?`，最长 60 秒；成功结果原子写入
-  `/tmp/zte39_nb.json`，耗时平滑值存 `/tmp/zte39_nb.hist`。高频轮询/重复触发曾导致设备重启，故保持低频。
-- **网卡模式**：0=user（`usb_enum_mode=1`、默认 PID 1557）、1=debug（0、0581）、2=factory（2、0534）、3=amt（3、0201）；
-  写 `functions` 顺序 `<网卡>[,diag][,adb][,serial][,acm]`、`f_serial/instances_serial=2`、`f_acm/instances=1`、`idVendor=19d2`。
-  含 `mbim` 时 `idProduct=ff00`、`bmAttributes=224`，否则 `bmAttributes=192`。含 `adb` 则确保 `adbd` 运行，否则 `killall adbd`。
-- **网卡类型与 NV**：RNDIS→`select_type=select_rndis`，MBIM→`select_type=select_mbim`（重启保持）；
-  ECM 无对应 NV 值（仅主机 `sysId!=0` 或 ro NV `forcenetcard_type=force_ecm` 时原厂才枚举 ECM），
-  因此 ECM 仅当前运行生效，NV 写回 `select_rndis`，重启回到 RNDIS。NDIS 不提供（内核未注册 `f_ndis`）。
-- **MBIM**：当前固件 `f_mbim` 控制通道在 Windows 下不可用（约 72 秒后设备报代码 43，详见 `docs/zx297520-usb-kernel.md` 10.5），
-  仅作为实验选项保留。
+- **邻区扫描**：`AT+ZSCISCAN=?` 只触发一次，随后每 2 秒轮询 `AT+ZNCELLINFO?`，最长 60 秒；成功结果原子写入 `/tmp/zte39_nb.json`，耗时平滑值存 `/tmp/zte39_nb.hist`。高频轮询/重复触发曾导致设备重启，故保持低频。
+- **网卡模式**：0=user（`usb_enum_mode=1`、默认 PID 1557）、1=debug（0、0581）、2=factory（2、0534）、3=amt（3、0201）；写 `functions` 顺序 `<网卡>[,diag][,adb][,serial][,acm]`、`f_serial/instances_serial=2`、`f_acm/instances=1`、`idVendor=19d2`。含 `mbim` 时 `idProduct=ff00`、`bmAttributes=224`，否则 `bmAttributes=192`。含 `adb` 则确保 `adbd` 运行，否则 `killall adbd`。
+- **网卡类型与 NV**：RNDIS→`select_type=select_rndis`，MBIM→`select_type=select_mbim`（重启保持）；ECM 无对应 NV 值（仅主机 `sysId!=0` 或 ro NV `forcenetcard_type=force_ecm` 时原厂才枚举 ECM），因此 ECM 仅当前运行生效，NV 写回 `select_rndis`，重启回到 RNDIS。NDIS 不提供（内核未注册 `f_ndis`）。
+- **MBIM**：当前固件 `f_mbim` 控制通道在 Windows 下不可用（约 72 秒后设备报代码 43，详见 `docs/zx297520-usb-kernel.md` 10.5），仅作为实验选项保留。
 
 ## 参考与外部项目
 
@@ -216,8 +245,7 @@ python web_hook/install_hook.py <原版 web 根目录>
 
 - 原厂 `goahead` Web 服务：登录态 NV 字段与 `loginfo` / `data_card` 判定逻辑；
 - 原厂 `zte_ufi`：USB 模式枚举、`functions`/PID/`bmAttributes`、NV `select_type` / `forcenetcard_type` 规则；
-- 原厂 `at_server` / `libatext`：`AT+ZLTEBAND`、`AT+ZLTELC`、`AT+ZEMSCIQ`、`AT+ZSCISCAN`、`AT+ZNCELLINFO`、
-  `AT+BOARDNUM`、`AT+MAC`/`AT+MAC2` 等指令与应答格式。
+- 原厂 `at_server` / `libatext`：`AT+ZLTEBAND`、`AT+ZLTELC`、`AT+ZEMSCIQ`、`AT+ZSCISCAN`、`AT+ZNCELLINFO`、`AT+BOARDNUM`、`AT+MAC`/`AT+MAC2` 等指令与应答格式。
 
 以上原厂组件及其固件镜像均未随本仓库分发，相关名称与商标归其权利人所有。
 构建使用开源 GNU Arm Embedded Toolchain（<https://developer.arm.com/downloads/-/gnu-rm>）。
@@ -225,6 +253,5 @@ python web_hook/install_hook.py <原版 web 根目录>
 
 ## 免责声明与许可
 
-- 本项目为非官方工具，仅供学习研究与自有设备调试；修改 SN/IMEI/MAC、锁定频段/小区、切换 USB 模式可能导致
-  设备无法联网或无法被系统识别，请自行评估风险并保留恢复手段（设备 Wi-Fi / 重启 / ADB）。
+- 本项目为非官方工具，仅供学习研究与自有设备调试；修改 SN/IMEI/MAC、锁定频段/小区、切换 USB 模式可能导致设备无法联网或无法被系统识别，请自行评估风险并保留恢复手段（设备 Wi-Fi / 重启 / ADB）。
 - 本项目采用 AGPL-3.0 许可证，详见 [LICENSE](LICENSE)。

@@ -1,17 +1,15 @@
 # Build outputs
 build/
 *.o
-device/z39webd
 
-# Local-only frontend and test harness
+# Local-only test harness and vendor-derived assets
 # (modified MZ805 /etc_ro/web assets are ZTE-derived and not published here)
 mz805_web/
 preview/
-web/
 server.py
 selftest.py
 nv_state.json
-device/goahead/
+daemon/goahead/
 
 # Windows installer build outputs (adb.exe is not redistributed in this repo)
 installer/dist/

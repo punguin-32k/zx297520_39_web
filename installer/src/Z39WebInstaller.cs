@@ -261,19 +261,19 @@ namespace Z39Web
             if (Dev == null) { err = "请先检测设备"; return false; }
             string S = Dev.Serial;
             string payload = FindPayload();
-            if (!File.Exists(Path.Combine(payload, "z39webd")))
+            if (!File.Exists(Path.Combine(Path.Combine(payload, "bin"), "z39webd")))
             {
-                err = "缺少 payload/z39webd（请把发布包完整解压）";
+                err = "缺少 payload/bin/z39webd（请把发布包完整解压）";
                 return false;
             }
-            if (!File.Exists(Path.Combine(Path.Combine(payload, "frontend"), "index.html")))
+            if (!File.Exists(Path.Combine(Path.Combine(Path.Combine(payload, "web"), "console"), "index.html")))
             {
-                err = "缺少 payload/frontend（ZX297520 控制台前端，请把发布包完整解压）";
+                err = "缺少 payload/web/console（ZX297520 控制台前端，请把发布包完整解压）";
                 return false;
             }
-            if (!File.Exists(Path.Combine(payload, "terminal_mgmt")))
+            if (!File.Exists(Path.Combine(Path.Combine(payload, "bin"), "terminal_mgmt")))
             {
-                err = "缺少 payload/terminal_mgmt（远控日志捕获包装脚本，请把发布包完整解压）";
+                err = "缺少 payload/bin/terminal_mgmt（远控日志捕获包装脚本，请把发布包完整解压）";
                 return false;
             }
             if (Dev.RootFs != "jffs2")
@@ -305,15 +305,15 @@ namespace Z39Web
             Say("备份与目录准备完成");
 
             // 3. push z39webd
-            if (!Push(S, Path.Combine(payload, "z39webd"), "/usr/bin/z39webd", out o)) { err = "推送 z39webd 失败: " + o; return false; }
+            if (!Push(S, Path.Combine(Path.Combine(payload, "bin"), "z39webd"), "/usr/bin/z39webd", out o)) { err = "推送 z39webd 失败: " + o; return false; }
             Shell(S, "chmod 755 /usr/bin/z39webd", out o);
             Say("z39webd 已推送 (/usr/bin/z39webd)");
-            if (!Push(S, Path.Combine(payload, "terminal_mgmt"), "/sbin/terminal_mgmt", out o)) { err = "推送 terminal_mgmt 包装脚本失败: " + o; return false; }
+            if (!Push(S, Path.Combine(Path.Combine(payload, "bin"), "terminal_mgmt"), "/sbin/terminal_mgmt", out o)) { err = "推送 terminal_mgmt 包装脚本失败: " + o; return false; }
             Shell(S, "chmod 755 /sbin/terminal_mgmt", out o);
             Say("terminal_mgmt 包装脚本已推送 (/sbin/terminal_mgmt，捕获远控输出)");
 
             // 4. push web hook files
-            string jsDir = Path.Combine(payload, "js");
+            string jsDir = Path.Combine(Path.Combine(Path.Combine(payload, "web"), "hook"), "js");
             if (Directory.Exists(Path.Combine(jsDir, "z39ext")))
             {
                 foreach (string f in Directory.GetFiles(Path.Combine(jsDir, "z39ext")))
@@ -322,7 +322,7 @@ namespace Z39Web
                     if (!Push(S, f, "/etc_ro/web/js/z39ext/" + name, out o)) { err = "推送 " + name + " 失败: " + o; return false; }
                 }
             }
-            string subDir = Path.Combine(payload, "subpg");
+            string subDir = Path.Combine(Path.Combine(Path.Combine(payload, "web"), "hook"), "subpg");
             if (Directory.Exists(Path.Combine(subDir, "z39ext")))
             {
                 foreach (string f in Directory.GetFiles(Path.Combine(subDir, "z39ext")))
@@ -331,11 +331,11 @@ namespace Z39Web
                     if (!Push(S, f, "/etc_ro/web/subpg/z39ext/" + name, out o)) { err = "推送 " + name + " 失败: " + o; return false; }
                 }
             }
-            Say("web_hook 文件已推送");
+            Say("Web 外挂文件已推送");
 
             // 4b. push standalone console (ZX297520 控制台) to /etc_ro/z39_web
             {
-                string feDir = Path.Combine(payload, "frontend");
+                string feDir = Path.Combine(Path.Combine(payload, "web"), "console");
                 string[] feFiles = new string[] { "index.html", "favicon.svg", "css/style.css", "js/app.js", "assets/head_cyan.png" };
                 foreach (string rel in feFiles)
                 {

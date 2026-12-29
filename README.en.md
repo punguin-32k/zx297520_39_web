@@ -1,16 +1,37 @@
-# z39webd — ZXIC ZX297520 39-port backend helper
+# z39webd — ZX297520 39-port backend and Web extensions
 
 [简体中文](README.md) | **English**
 
-`z39webd` is a dependency-free static ARM Linux ELF helper for the ZTE ZXIC ZX297520 family (Linux 3.4 ARM; tested on MZ805, F231 and similar models).
-It listens on TCP `0.0.0.0:39` and exposes JSON-over-HTTP APIs that complement the stock web UI:
-baseband information read/write, band lock, cell lock and neighbor scan, AT/shell debugging, and USB
-NIC mode / port function / NIC type switching.
+`z39webd` is a dependency-free static ARM Linux ELF backend for the ZTE ZXIC ZX297520 family (Linux 3.4 ARM; tested on MZ805, F231 and similar models). It listens on TCP `0.0.0.0:39` and exposes JSON-over-HTTP APIs that complement the stock web UI: baseband information read/write, TTL setting, band lock, cell lock and neighbor scan, AT/shell debugging, USB NIC configuration, remote control configuration (szxf) and login-page settings for the standalone web console.
 
-> This repository contains the **backend daemon source, build scripts, technical docs and an original
-> standalone web frontend** (`frontend/`). The modified stock web frontend (HTML/JS/i18n assets under
-> `/etc_ro/web`, derived from ZTE firmware) involves ZTE copyright, so it is not included here and is kept
-> separately from the backend.
+This repository also contains:
+
+- **`daemon/`** — `z39webd` backend source (C, freestanding, no libc dependency)
+- **`web/console/`** — original standalone web console “ZX297520 控制台” (vanilla HTML/CSS/JS)
+- **`web/hook/`** — external hook package for the stock ZTE web UI (module settings / band lock / cell lock / command debug / NIC config / remote control)
+- **`installer/`** — Windows 7+ (.NET Framework 3.5) graphical/CLI installer
+- **`docs/`** — technical documents
+
+> The modified stock web frontend (HTML/JS/i18n assets under `/etc_ro/web`, derived from ZTE firmware) involves ZTE copyright and is not included here; it is kept separately.
+
+## Repository layout
+
+```text
+.
+├─ daemon/                    # z39webd backend source (C)
+├─ web/
+│  ├─ console/                # standalone web console “ZX297520 控制台”
+│  └─ hook/                   # stock ZTE web hook package (js/z39ext, subpg/z39ext, install_hook.py)
+├─ installer/                 # Windows installer project
+│  ├─ src/Z39WebInstaller.cs  # WinForms UI and CLI
+│  ├─ resources/terminal_mgmt # remote daemon output-capture wrapper (installed to /sbin/terminal_mgmt)
+│  ├─ build.sh                # assembles dist/ (payload, adb, etc.)
+│  └─ README.md               # installer details
+├─ docs/                      # technical docs
+├─ build.sh / Makefile        # backend build scripts, output build/z39webd
+├─ README.md / README.en.md
+└─ LICENSE
+```
 
 ## Features
 
@@ -21,64 +42,78 @@ NIC mode / port function / NIC type switching.
 - **Cell lock**: read current cell and lock state, lock/unlock with `AT+ZLTELC` and readback verification
 - **Neighbor cells**: one-shot `AT+ZSCISCAN=?` trigger, low-rate `AT+ZNCELLINFO?` polling (2 s, max 60 s), cached JSON and smoothed duration estimate
 - **Command debug**: `/debug/at` (`/bin/gsmtty`) and `/debug/shell` (`/bin/sh -c`, with timeout and output cap)
-- **NIC config**: USB mode (user/debug/factory/amt), function combination (network/DIAG/ADB/SERIAL/ACM) and
-  NIC type (RNDIS/ECM/MBIM, writes NV `select_type` + re-enumerates immediately)
-- **Standalone web console**: `frontend/` (vanilla HTML/CSS/JS, no external dependencies, layout F dark-teal sidebar with configurable `#39C5BB` theme color), served directly by `z39webd` on its listening port; login with the device admin password is required first (login page shares the NV login state with the stock web UI and supports configurable greeting/hint/avatar and login-page background, with images auto-compressed in the browser before upload), with pages for module settings (模组设置), band lock, cell lock/neighbors, command debug, NIC config, remote control config (shown only with `-o szxf`), login-page management and about (field order and help texts follow the modified stock web pages)
-- **Runtime web optimization (`-o/--optimize <profile>`)**: at startup sets the selected SDK's stock web feature switches to 0 via `/bin/nv set` (`szxf`: `band_select_enable=0`, `cstm_webui_bandselect=0`, `cstm_webui_imei=0`, `cstm_webui_ttl=0`, disabling the stock band selection, IMEI editor and TTL setting); with `web_hook` installed the stock AT command box and the remaining 「频段选择」 sidebar links are hidden as well
+- **NIC config**: USB mode (user/debug/factory/amt), function combination (network/DIAG/ADB/SERIAL/ACM) and NIC type (RNDIS/ECM/MBIM, writes NV `select_type` + re-enumerates immediately)
+- **Standalone web console**: `web/console/` (vanilla HTML/CSS/JS, no external dependencies, layout F dark-teal sidebar with configurable `#39C5BB` theme color), served directly by `z39webd` on its listening port; login with the device admin password is required first (login page shares the NV login state with the stock web UI and supports configurable greeting/hint/avatar and login-page background, with images auto-compressed in the browser before upload), with pages for module settings (模组设置), band lock, cell lock/neighbors, command debug, NIC config, remote control config (shown only with `-o szxf`), login-page management and about (field order and help texts follow the modified stock web pages)
+- **Runtime web optimization (`-o/--optimize <profile>`)**: at startup sets the selected SDK's stock web feature switches to 0 via `/bin/nv set` (`szxf`: `band_select_enable=0`, `cstm_webui_bandselect=0`, `cstm_webui_imei=0`, `cstm_webui_ttl=0`, disabling the stock band selection, IMEI editor and TTL setting); with `web/hook/` installed the stock AT command box and the remaining 「频段选择」 sidebar links are hidden as well
 - **CLI extensions**: GNU-style short/long options (`--help`, `--version`, `--port`, `--s/--serve`, `--optimize`, `--ignore-lock`, `--lock-file`) and a single-instance file lock
 - Every external command has a 5 s timeout and kills its process group, so a hung `gsmtty` never blocks the single-threaded server
 
-## Layout and modules
+## Modules
+
+### Backend (daemon/)
 
 | File | Responsibility |
 |---|---|
-| `device/z39.h` | Shared types, syscall numbers, structs and cross-module declarations |
-| `device/util.c` | Raw syscall wrappers, memory/string/path helpers, JSON escaping, parameter parsing |
-| `device/proc.c` | Child process execution and output capture (timeout, output cap, process-group kill) |
-| `device/auth.c` | Authentication reusing the stock goahead NV login state |
-| `device/baseband.c` | SN/IMEI/MAC read/write, `/dev/cpnv` and nvrofs handling |
-| `device/band.c` | AT helpers and band lock |
-| `device/cell.c` | Cell lock, background neighbor scan and cache |
-| `device/debug.c` | AT output cleanup and debug output buffers |
-| `device/nic.c` | USB mode / functions / NIC type switching and NV persistence |
-| `device/http.c` | Minimal HTTP responses, binary responses and CORS headers |
-| `device/loginpage.c` | Login-page/theme config storage (`/etc_rw/z39web_login.conf`), avatar and login-page background save/read (`/etc_rw/z39web_avatar`, `/etc_rw/z39web_bg`) |
-| `device/optimize.c` | `-o/--optimize <profile>` runtime optimization: sets the stock web duplicate-feature NVs to 0 per profile and records the active profile (`optimize_active()`) |
-| `device/ttl.c` | TTL read/apply and boot restore (NV `ttl_value`, `/etc_rw/z39web_ttl`, `ip_default_ttl`, iptables mangle rules) |
-| `device/remote.c` | Remote control config: szxf capability check, four NV keys (`terminal_mgmt_enable`/`TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`), `ps` probe for `/bin/terminal_mgmt` with PID |
-| `device/tm.c` | Remote daemon supervision and output capture: `--tm-supervise` runs `/bin/terminal_mgmt` on a pty and copies its stdout/stderr into `/tmp/terminal_mgmt.log` (64 KB cap); `tm_start`/`tm_stop`/`tm_starting`/`tm_log_tail` |
-| `device/web.c` | Static web file server on the listening port (default root `/etc_ro/z39_web`, overridable via `-s/--s`) |
-| `device/routes.c` | Request parsing, routing and endpoint handlers |
-| `device/main.c` | Listening socket, main loop and `_start` entry |
-| `device/syscall.S` | `syscall6` (ARM AAPCS 7-argument syscall bridge) |
-| `device/link.ld` | Linker script (base address `0x10000`) |
-| `Makefile` / `build.sh` | Build scripts |
-| `frontend/` | Original standalone web console: `index.html`, `css/style.css`, `js/app.js`, `favicon.svg`, `assets/head_cyan.png` (default avatar, third-party fan illustration for decoration only; copyright belongs to its author); includes the remote control page (shown only with `-o szxf`) |
-| `web_hook/` | External hook for the stock ZTE web UI: `js/z39ext/hook.js`, 6 feature modules (including the szxf remote control page `remote_config`), `subpg/z39ext/*.html` page fragments and `install_hook.py` (leaves stock files untouched; only injects one script tag into `index.html`) |
+| `daemon/z39.h` | Shared types, syscall numbers, structs and cross-module declarations |
+| `daemon/util.c` | Raw syscall wrappers, memory/string/path helpers, JSON escaping, parameter parsing |
+| `daemon/proc.c` | Child process execution and output capture (timeout, output cap, process-group kill) |
+| `daemon/auth.c` | Authentication reusing the stock goahead NV login state |
+| `daemon/baseband.c` | SN/IMEI/MAC read/write, `/dev/cpnv` and nvrofs handling |
+| `daemon/band.c` | AT helpers and band lock |
+| `daemon/cell.c` | Cell lock, background neighbor scan and cache |
+| `daemon/debug.c` | AT output cleanup and debug output buffers |
+| `daemon/nic.c` | USB mode / functions / NIC type switching and NV persistence |
+| `daemon/http.c` | Minimal HTTP responses, binary responses and CORS headers |
+| `daemon/loginpage.c` | Login-page/theme config storage (`/etc_rw/z39web_login.conf`), avatar and login-page background save/read (`/etc_rw/z39web_avatar`, `/etc_rw/z39web_bg`) |
+| `daemon/optimize.c` | `-o/--optimize <profile>` runtime optimization: sets the stock web duplicate-feature NVs to 0 per profile and records the active profile (`optimize_active()`) |
+| `daemon/ttl.c` | TTL read/apply and boot restore (NV `ttl_value`, `/etc_rw/z39web_ttl`, `ip_default_ttl`, iptables mangle rules) |
+| `daemon/remote.c` | Remote control config: szxf capability check, four NV keys (`terminal_mgmt_enable`/`TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`), `ps` probe for `/bin/terminal_mgmt` with PID |
+| `daemon/tm.c` | Remote daemon supervision and output capture: `--tm-supervise` runs `/bin/terminal_mgmt` on a pty and copies its stdout/stderr into `/tmp/terminal_mgmt.log` (64 KB cap); `tm_start`/`tm_stop`/`tm_starting`/`tm_log_tail` |
+| `daemon/web.c` | Static web file server on the listening port (default root `/etc_ro/z39_web`, overridable via `-s/--s`) |
+| `daemon/routes.c` | Request parsing, routing and endpoint handlers |
+| `daemon/main.c` | Listening socket, main loop and `_start` entry |
+| `daemon/syscall.S` / `daemon/link.ld` | `syscall6` (ARM AAPCS 7-argument syscall bridge) and linker script (base address `0x10000`) |
+
+### Web frontends and hook (web/)
+
+| Path | Responsibility |
+|---|---|
+| `web/console/` | Original standalone web console: `index.html`, `css/style.css`, `js/app.js`, `favicon.svg`, `assets/head_cyan.png` (default avatar, third-party fan illustration for decoration only; copyright belongs to its author); includes the remote control page (shown only with `-o szxf`) |
+| `web/hook/` | External hook for the stock ZTE web UI: `js/z39ext/hook.js`, 6 feature modules (including the szxf remote control page `remote_config`), `subpg/z39ext/*.html` page fragments and `install_hook.py` (leaves stock files untouched; only injects one script tag into `index.html`) |
+
+### Installer and docs
+
+| Path | Responsibility |
+|---|---|
+| `installer/src/Z39WebInstaller.cs` | Windows installer (.NET Framework 3.5 WinForms, dark-teal theme UI + CLI mode + multi-device selection by IMEI) |
+| `installer/resources/terminal_mgmt` | Remote daemon output-capture wrapper (installed to `/sbin/terminal_mgmt`) |
+| `installer/build.sh` | Builds the installer and assembles `installer/dist/` (`payload/bin`, `payload/web/{hook,console}`, `adb/`) |
+| `installer/README.md` | Installer release layout, CLI and UI notes |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB kernel capability research and NIC type test notes (Chinese) |
+| `build.sh` / `Makefile` | Backend build entry (output `build/z39webd`) |
 
 ## Build
 
 Requires GNU Arm Embedded Toolchain (tested with `arm-none-eabi-gcc 15.2.1`):
 
 ```sh
-./build.sh        # or: make
+./build.sh        # or: make; output build/z39webd
 ```
 
-Output: `device/z39webd` (~45 KB static ELF, no libc dependency, raw syscalls only).
+Output: `build/z39webd` (~56 KB static ELF, no libc dependency, raw syscalls only).
 
 Manual build:
 
 ```sh
 mkdir -p build
-for f in util proc auth baseband band cell debug nic http routes main web loginpage optimize ttl remote; do
+for f in util proc auth baseband band cell debug nic http routes main web loginpage optimize ttl remote tm; do
   arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
-    -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall \
-    -c device/$f.c -o build/$f.o
+    -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idaemon -Wall \
+    -c daemon/$f.c -o build/$f.o
 done
 arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
   -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
-  -T device/link.ld -Wl,--build-id=none -o device/z39webd build/*.o device/syscall.S
+  -T daemon/link.ld -Wl,--build-id=none -o build/z39webd build/*.o daemon/syscall.S
 ```
 
 ## Command-line options
@@ -90,7 +125,7 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
 | `-h`, `--help` | Show help, version and project URL, then exit |
 | `-V`, `--version` | Show version and project URL, then exit (`-v` also accepted) |
 | `-p`, `--port <port>` | TCP listen port, default `39` (`1-65535`) |
-| `-s`, `--s <dir>` | Run web files separately: serve static web files from `<dir>` on the listening port (default `/etc_ro/z39_web`, the standalone frontend directory; when it does not exist non-API requests return `not_found`; alias `--serve`) |
+| `-s`, `--s <dir>` | Run web files separately: serve static web files from `<dir>` on the listening port (default `/etc_ro/z39_web`, the standalone console directory; when it does not exist non-API requests return `not_found`; alias `--serve`) |
 | `-i`, `--ignore-lock` | Ignore the single-instance lock (allow multiple instances; alias `--no-lock`) |
 | `-f`, `--lock-file <path>` | Lock file path, default `/tmp/z39webd.lock` |
 | `-o`, `--optimize <profile>` | Runtime web NV optimizations: sets the stock web feature switches of the given model profile to 0 (currently `szxf`: `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei`, `cstm_webui_ttl`); `-o szxf` also enables the remote control feature (`/remote/*` endpoints and both web UI entries); applied once at every startup, unknown profiles are rejected as a bad argument |
@@ -104,24 +139,24 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
 Requires root (ADB is available in debug mode; if the USB network is unavailable, reach it via `adb forward`):
 
 ```sh
-adb push frontend/. /tmp/z39_web/
-adb push device/z39webd /tmp/z39webd
+adb push web/console/. /tmp/z39_web/
+adb push build/z39webd /tmp/z39webd
 adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /tmp/z39_web >/tmp/z39webd.log 2>&1 < /dev/null &"'
 ```
 
-- Listens on `0.0.0.0:39`; without `-s` the static root defaults to `/etc_ro/z39_web` (standalone frontend directory). When that directory does not exist (e.g. web_hook-only installs) non-API requests return `{"result":"failure","error":"not_found"}` instead of falling back to the stock `/etc_ro/web`.
+- Listens on `0.0.0.0:39`; without `-s` the static root defaults to `/etc_ro/z39_web` (standalone console directory). When that directory does not exist (e.g. `web/hook/`-only installs) non-API requests return `{"result":"failure","error":"not_found"}` instead of falling back to the stock `/etc_ro/web`.
 - Open `http://<device-ip>:39/`; login is required first (device admin password, default `admin`, sharing the goahead NV login state). The login page shows the hint “在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”.
 - Login-page settings (welcome names, login hint, theme color, full-panel stripes toggle, avatar, login-page background) can be edited with live preview in **登录页管理** after login and persist in `/etc_rw/z39web_login.conf` (`/etc_rw` -> `/mnt/userdata/etc_rw`), `/etc_rw/z39web_avatar` and `/etc_rw/z39web_bg`; the avatar (max side 512) and background (max side 1280) are scaled on a browser canvas and re-encoded as JPEG before upload (targets 180 KB / 300 KB, server limits 200 KB / 320 KB).
 - Logs go to stdout (redirected to `/tmp/z39webd.log` above); run `killall z39webd` before restarting; `/tmp` is wiped on reboot.
 - On szxf SDK devices (`nv get zcgmi` returns `SZXF`, stock route table contains `#band_selection`, e.g. F231) add `-o szxf` (e.g. `./z39webd -o szxf`): the startup sets the stock web NV `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei` and `cstm_webui_ttl` to 0, disabling the stock band selection / IMEI editor / TTL setting, and enables the remote control feature (`GET /optimize/status` returns `profile:"szxf"`, which unlocks the endpoints and UI entries); the log prints `[z39webd] optimize szxf: <key>=0 ok`.
 - Remote daemon output capture: the installer pushes the wrapper script `/sbin/terminal_mgmt` (default PATH is `/sbin:/usr/sbin:/bin:/usr/bin`, `/sbin` precedes `/bin`, so the stock `/etc/rc` running `terminal_mgmt &` when `terminal_mgmt_enable=1` hits this wrapper without touching `/etc/rc`); it runs `exec /usr/bin/z39webd --tm-supervise`, which allocates a pty and launches the real `/bin/terminal_mgmt`, making its stdout line-buffered and copying the output into `/tmp/terminal_mgmt.log` (`/tmp` is tmpfs, cleared on reboot). Saving the remote config also starts/stops the daemon immediately through the same supervisor: `enabled=1` stops any old process and starts a new one (new server settings apply at once), `enabled=0` terminates it; `/tmp/terminal_mgmt.time` records the start timestamp so the state shows Starting for 3 seconds.
 
-## Stock ZTE Web external hook (web_hook/)
+## Stock ZTE Web external hook (web/hook/)
 
-`web_hook/` separates our ZTE Web changes (module settings, band lock, cell lock, command debug, NIC config, plus the szxf-only remote control config) from the stock web: all stock files (`/etc_ro/web` HTML/JS/CSS/i18n) stay untouched; the hook only adds `js/z39ext/` and `subpg/z39ext/` and injects one line `<script src="js/z39ext/hook.js"></script>` before `</body>` in `index.html`.
+`web/hook/` separates our ZTE Web changes (module settings, band lock, cell lock, command debug, NIC config, plus the szxf-only remote control config) from the stock web: all stock files (`/etc_ro/web` HTML/JS/CSS/i18n) stay untouched; the hook only adds `js/z39ext/` and `subpg/z39ext/` (from repository `web/hook/js/z39ext/` and `web/hook/subpg/z39ext/`) and injects one line `<script src="js/z39ext/hook.js"></script>` before `</body>` in `index.html`.
 
 ```sh
-python web_hook/install_hook.py <stock-web-root>
+python web/hook/install_hook.py <stock-web-root>
 ```
 
 - At runtime `hook.js` appends 5 base routes to the RequireJS route table (`ext/menu` / `ext/menu_pppoe`) and injects the five base entries (模组设置 / 频段锁定 / 小区锁定 / 命令调试 / 网卡配置) into stock pages whose advanced-settings sidebar contains a `#filter_main` link; it also probes `GET :39/optimize/status` asynchronously and only when it returns `profile:"szxf"` adds a 6th route `#remote_config` and the 「远控配置」 menu entry.
@@ -131,17 +166,16 @@ python web_hook/install_hook.py <stock-web-root>
 - Stock `index.html` gets only the single hook script tag; `js/main.js`, `js/ext/menu*.js`, `js/com.js`, `subpg/*.html` and `i18n/*.properties` are not modified.
 - **Multi-SDK support**: szxf SDK devices are identified by `nv get zcgmi` returning `SZXF` (not tied to a single model); `z39webd -o szxf` sets the stock band selection / IMEI / TTL NV switches to 0. `hook.js` checks whether the stock route table contains `#band_selection` (szxf/F231 SDK); if so, the z39ext tool pages hide the FOTA/USSD/DDNS sidebar entries, and the hook hides stock features that duplicate the z39ext pages: `#frmAtCmd` (AT command box, no NV switch), `.setImei` (IMEI setter), `.setTTLForm` (TTL setting), the 「基带调试」 heading and the sidebar links to `#band_selection` (most stock pages do not bind the NV switch). The MZ805 SDK keeps FOTA/USSD/DDNS. `z39webd` accepts a 14-character alphanumeric SN (`AT+BOARDNUM?`, e.g. `XF251402003292` on F231), and the page SN validation is relaxed to `[0-9A-Za-z]{14}`.
 
-
 ## Windows installer (installer/)
 
-`installer/` contains `Z39WebInstaller.exe`, a Windows 7+ (.NET Framework 3.5, CLR v2) WinForms tool that installs `web_hook/` and `z39webd` through a bundled `adb.exe` (not tracked in git) on devices with a writable jffs2 rootfs:
+`installer/` contains `Z39WebInstaller.exe`, a Windows 7+ (.NET Framework 3.5, CLR v2) WinForms tool with the same dark-teal theme as the 39 login page (brand panel on the left, fixed device fields and a single log box on the right; version `vx.x.x` kept in `Tools.Version`). It installs `web/hook/` and `z39webd` through a bundled `adb.exe` (not tracked in git) on devices with a writable jffs2 rootfs:
 
-- **Detect device**: `adb devices` → `cr_version`, `nv get zcgmi` (`SZXF` = szxf SDK), `/proc/mounts` rootfs type, `/etc_ro/web` presence and the `#band_selection` menu entry for SDK detection.
-- **Install**: `mount -o remount,rw /` → back up `/etc_ro/web/index.html` and `/sbin/rm_dev.sh` to `/mnt/userdata/z39_bak/` → push `/usr/bin/z39webd` (755), `/sbin/terminal_mgmt` (755, remote daemon output-capture wrapper) plus `js/z39ext/*` and `subpg/z39ext/*` → inject the hook tag into `index.html` → append the z39webd startup block to `/sbin/rm_dev.sh` (the stock `/etc/rc` runs `sh /sbin/rm_dev.sh`; editing that file instead of `/etc/rc` is safer — a broken hook only skips z39webd startup and never blocks boot) and `chmod 755 /sbin/rm_dev.sh` (adb push resets the exec bit) → push the standalone frontend `frontend/*` to `/etc_ro/z39_web/` (the "ZX297520 控制台" console, served at `http://<device>:39/`) → start `z39webd -s /etc_ro/z39_web` (with `-o szxf` appended automatically on szxf SDK devices, `zcgmi=SZXF`) → verify port 39 `/auth/status` and the console home page via `adb forward` → restore `mount -o remount,ro /`.
-- **Uninstall / restore**: remove pushed files (including `/etc_ro/z39_web`) and restore `index.html` and `/sbin/rm_dev.sh` from the backup.
-- **CLI mode**: `Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall` (writes `installer.log` next to the exe, `RESULT=OK/FAIL`, exit code 0/1).
+- **Connect device**: enumerates devices in `device` state via `adb devices`, reads `nv get imei` on each device as the identifier (the adb serial is not trusted as an identity), then shows a radio-button dialog titled “当前已连接x台设备，请选择需要连接的设备” (entries show `IMEI · adb serial`). The selected device is addressed with `-s <serial>` for all later adb calls; detection reads `cr_version`, `nv get zcgmi` (`SZXF` = szxf SDK), `/proc/mounts` rootfs type, `/etc_ro/web` presence and the `#band_selection` menu entry for SDK detection, then fills the fixed device fields.
+- **Install**: `mount -o remount,rw /` → back up `/etc_ro/web/index.html` and `/sbin/rm_dev.sh` to `/mnt/userdata/z39_bak/` → push `/usr/bin/z39webd` (755), `/sbin/terminal_mgmt` (755, remote daemon output-capture wrapper) plus `js/z39ext/*` and `subpg/z39ext/*` → inject the hook tag into `index.html` → append the z39webd startup block to `/sbin/rm_dev.sh` (the stock `/etc/rc` runs `sh /sbin/rm_dev.sh`; editing that file instead of `/etc/rc` is safer — a broken hook only skips z39webd startup and never blocks boot) and `chmod 755 /sbin/rm_dev.sh` (adb push resets the exec bit) → push the standalone console `web/console/*` to `/etc_ro/z39_web/` (the “ZX297520 控制台” console, served at `http://<device>:39/`) → start `z39webd -s /etc_ro/z39_web` (with `-o szxf` appended automatically on szxf SDK devices, `zcgmi=SZXF`) → verify port 39 `/auth/status` and the console home page via `adb forward` → restore `mount -o remount,ro /`.
+- **Uninstall / restore**: kill z39webd and terminal_mgmt, remove pushed files (including `/sbin/terminal_mgmt`, `/etc_ro/z39_web` and `/tmp/terminal_mgmt.*`) and restore `index.html` and `/sbin/rm_dev.sh` from the backup.
+- **CLI mode**: `Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall` (writes `installer.log` next to the exe, `RESULT=OK/FAIL`, exit code 0/1; with multiple devices it still uses the first one, so prefer the GUI selection).
 
-Build: run `./build.sh` for `device/z39webd`, then `cd installer && ./build.sh` (.NET SDK, `TargetFramework=net35`). `adb.exe`, `AdbWinApi.dll` and `AdbWinUsbApi.dll` are not committed; place them under `dist/adb/` when packaging (see `installer/README.md`). Only jffs2 rootfs devices with `remount,rw` are supported for now; squashfs devices are rejected with a message.
+Build: run `./build.sh` in the repository root to produce `build/z39webd`, then `cd installer && ./build.sh` (.NET SDK, `TargetFramework=net35`; copies `adb.exe`, `AdbWinApi.dll` and `AdbWinUsbApi.dll` from `$ADB_SRC` or the platform-tools on PATH into `dist/adb/`; these files are not committed). The release payload under `installer/dist/payload/` is laid out as `bin/{z39webd,terminal_mgmt}`, `web/hook/{js,subpg}/z39ext/*` and `web/console/*` (see `installer/README.md`). Only jffs2 rootfs devices with `remount,rw` are supported for now; squashfs devices are rejected with a message.
 
 ## Authentication
 
@@ -150,9 +184,7 @@ Reuses the login state that the stock goahead server stores in NV; cookies are n
 - `loginfo == "ok"` and `user_ip_addr == client IP` and `now - user_login_timemark <= 600` seconds; or
 - `data_card == "1"`.
 
-Otherwise returns `{"result":"failure","error":"not_login"}`. You can log in through the stock web endpoint
-(`/reqproc/proc_post`, `goformId=LOGIN`) or call `POST /auth/login` on port 39 (used by the standalone frontend),
-which writes the same NV session fields; sessions expire after 600 s idle. Responses include `Access-Control-Allow-Origin: *`.
+Otherwise returns `{"result":"failure","error":"not_login"}`. You can log in through the stock web endpoint (`/reqproc/proc_post`, `goformId=LOGIN`) or call `POST /auth/login` on port 39 (used by the standalone console), which writes the same NV session fields; sessions expire after 600 s idle. Responses include `Access-Control-Allow-Origin: *`.
 
 ## HTTP API
 
@@ -198,30 +230,20 @@ Static files: `GET`/`HEAD` requests that do not match an API route are served fr
 
 ### Behaviour notes
 
-- **Timeout protection**: captured commands (`/bin/gsmtty`, `/bin/nv`, `/bin/sh`) default to 5 s (`/debug/shell` 15 s, `/debug/at` 10 s);
-  on timeout the process group is killed and `[z39webd] timeout:` is logged.
+- **Timeout protection**: captured commands (`/bin/gsmtty`, `/bin/nv`, `/bin/sh`) default to 5 s (`/debug/shell` 15 s, `/debug/at` 10 s); on timeout the process group is killed and `[z39webd] timeout:` is logged.
 - **Band/cell lock**: write, read back to verify, then `AT+CFUN=0` → 1 s → `AT+CFUN=1`; wait for `+CFUN: 1` and restore `AT+ZEMSCI=1`.
-- **Neighbor scan**: `AT+ZSCISCAN=?` is triggered once, then `AT+ZNCELLINFO?` is polled every 2 s for up to 60 s; the result is
-  atomically written to `/tmp/zte39_nb.json` and the smoothed duration to `/tmp/zte39_nb.hist`. High-rate polling/retriggering
-  previously rebooted the device, so it stays low-rate.
-- **NIC modes**: 0=user (`usb_enum_mode=1`, default PID 1557), 1=debug (0, 0581), 2=factory (2, 0534), 3=amt (3, 0201).
-  Writes `functions` as `<net>[,diag][,adb][,serial][,acm]`, `f_serial/instances_serial=2`, `f_acm/instances=1`, `idVendor=19d2`.
-  With `mbim`: `idProduct=ff00`, `bmAttributes=224`; otherwise `bmAttributes=192`. Ensures `adbd` when `adb` is present, else `killall adbd`.
-- **NIC type and NV**: RNDIS → `select_type=select_rndis`, MBIM → `select_type=select_mbim` (persists across reboot).
-  ECM has no NV value (stock firmware only enumerates ECM on host `sysId!=0` or with factory ro NV `forcenetcard_type=force_ecm`),
-  so ECM is runtime-only and NV is written back to `select_rndis` (reboots as RNDIS). NDIS is not offered (no `f_ndis` in kernel).
-- **MBIM**: the current firmware's `f_mbim` control channel is unusable on Windows (device reports Code 43 after ~72 s; see
-  `docs/zx297520-usb-kernel.md` section 10.5); kept as an experimental option only.
+- **Neighbor scan**: `AT+ZSCISCAN=?` is triggered once, then `AT+ZNCELLINFO?` is polled every 2 s for up to 60 s; the result is atomically written to `/tmp/zte39_nb.json` and the smoothed duration to `/tmp/zte39_nb.hist`. High-rate polling/retriggering previously rebooted the device, so it stays low-rate.
+- **NIC modes**: 0=user (`usb_enum_mode=1`, default PID 1557), 1=debug (0, 0581), 2=factory (2, 0534), 3=amt (3, 0201). Writes `functions` as `<net>[,diag][,adb][,serial][,acm]`, `f_serial/instances_serial=2`, `f_acm/instances=1`, `idVendor=19d2`. With `mbim`: `idProduct=ff00`, `bmAttributes=224`; otherwise `bmAttributes=192`. Ensures `adbd` when `adb` is present, else `killall adbd`.
+- **NIC type and NV**: RNDIS → `select_type=select_rndis`, MBIM → `select_type=select_mbim` (persists across reboot). ECM has no NV value (stock firmware only enumerates ECM on host `sysId!=0` or with factory ro NV `forcenetcard_type=force_ecm`), so ECM is runtime-only and NV is written back to `select_rndis` (reboots as RNDIS). NDIS is not offered (no `f_ndis` in kernel).
+- **MBIM**: the current firmware's `f_mbim` control channel is unusable on Windows (device reports Code 43 after ~72 s; see `docs/zx297520-usb-kernel.md` section 10.5); kept as an experimental option only.
 
 ## References and external projects
 
-This repository contains no third-party source code or binaries. Behaviour was implemented from local reverse engineering
-of stock firmware on owned hardware, solely for interoperability:
+This repository contains no third-party source code or binaries. Behaviour was implemented from local reverse engineering of stock firmware on owned hardware, solely for interoperability:
 
 - Stock `goahead` web server: NV login fields and `loginfo` / `data_card` checks;
 - Stock `zte_ufi`: USB mode enumeration, `functions`/PID/`bmAttributes` and NV `select_type` / `forcenetcard_type` rules;
-- Stock `at_server` / `libatext`: `AT+ZLTEBAND`, `AT+ZLTELC`, `AT+ZEMSCIQ`, `AT+ZSCISCAN`, `AT+ZNCELLINFO`,
-  `AT+BOARDNUM`, `AT+MAC`/`AT+MAC2` commands and response formats.
+- Stock `at_server` / `libatext`: `AT+ZLTEBAND`, `AT+ZLTELC`, `AT+ZEMSCIQ`, `AT+ZSCISCAN`, `AT+ZNCELLINFO`, `AT+BOARDNUM`, `AT+MAC`/`AT+MAC2` commands and response formats.
 
 Those vendor components and firmware images are not distributed here; names and trademarks belong to their owners.
 The build uses the open-source GNU Arm Embedded Toolchain (<https://developer.arm.com/downloads/-/gnu-rm>).
@@ -229,6 +251,5 @@ If code from other open-source projects is added later, it will be credited here
 
 ## Disclaimer and license
 
-- Unofficial tool for study, research and debugging of devices you own. Changing SN/IMEI/MAC, locking bands/cells or
-  switching USB modes can make the device unreachable; keep recovery paths (device Wi-Fi / reboot / ADB) in mind.
+- Unofficial tool for study, research and debugging of devices you own. Changing SN/IMEI/MAC, locking bands/cells or switching USB modes can make the device unreachable; keep recovery paths (device Wi-Fi / reboot / ADB) in mind.
 - Licensed under AGPL-3.0, see [LICENSE](LICENSE).
