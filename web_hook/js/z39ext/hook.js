@@ -73,7 +73,7 @@
   "remote_invalid_uri": "请输入服务器地址",
   "remote_not_login": "登录状态失效，请重新登录",
   "remote_fail": "操作失败",
-  "remote_note": "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），其运行输出显示在上方；重启后仍按“是否启用”自动启动。",
+  "remote_note": "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。",
   "baseband_read_ok": "读取成功",
   "baseband_saving": "正在保存...",
   "baseband_saved": "保存成功，请重启设备生效",
@@ -248,7 +248,7 @@
   "remote_invalid_uri": "Enter the server address",
   "remote_not_login": "Login expired, please log in again",
   "remote_fail": "Operation failed",
-  "remote_note": "Saved to NV; the remote control daemon (/bin/terminal_mgmt) is started or stopped immediately and its output is shown above. At boot it still starts automatically according to the enable setting.",
+  "remote_note": "Saved to NV; the remote control daemon (/bin/terminal_mgmt) is started or stopped immediately and its output is shown on this page. At boot it still starts automatically according to the enable setting.",
   "baseband_read_ok": "Read OK",
   "baseband_saving": "Saving...",
   "baseband_saved": "Saved. Please reboot the device.",
@@ -560,13 +560,21 @@
     }
   }
 
-  /* Inject the five menu entries into the stock advanced-settings sidebar. */
+  /* Inject the z39ext menu entries into the stock advanced-settings sidebar,
+     keeping the order: firewall -> baseband -> band_lock -> cell_lock ->
+     cmd_debug -> nic_config -> remote_config -> stock items (fota/usat/ddns/more). */
   Z.injectMenu = function () {
     if (!document.querySelectorAll) { return; }
     if (Z.hasBandSelection) {
       var zuls = document.querySelectorAll('#innerContainer[data-z39ext="1"] .nav_right ul');
       for (var zi = 0; zi < zuls.length; zi++) { adaptSidebar(zuls[zi]); }
       hideConflicts();
+    }
+    function findMenuLi(ul, href) {
+      var a = ul.querySelector('a[href="' + href + '"]');
+      if (!a) { return null; }
+      var p = a.parentNode;
+      return (p && p.parentNode === ul) ? p : null;
     }
     var uls = document.querySelectorAll(".nav_right ul");
     for (var i = 0; i < uls.length; i++) {
@@ -578,10 +586,9 @@
         if (a) { fw = lis[j]; break; }
       }
       if (!fw) { continue; }
-      var ref = fw.nextSibling;
       for (var k = 0; k < Z.menuItems.length; k++) {
         var it = Z.menuItems[k];
-        if (ul.querySelector('a[href="' + it.href + '"]')) { continue; }
+        if (findMenuLi(ul, it.href)) { continue; }
         var li = document.createElement("li");
         li.setAttribute("data-z39ext", "1");
         var aa = document.createElement("a");
@@ -589,7 +596,18 @@
         aa.setAttribute("data-trans", it.key);
         aa.textContent = Z.text(it.key);
         li.appendChild(aa);
-        ul.insertBefore(li, ref);
+        var nextLi = null, prevLi = null, n, nl;
+        for (n = k + 1; n < Z.menuItems.length; n++) {
+          nl = findMenuLi(ul, Z.menuItems[n].href);
+          if (nl) { nextLi = nl; break; }
+        }
+        if (nextLi) { ul.insertBefore(li, nextLi); continue; }
+        for (n = k - 1; n >= 0; n--) {
+          nl = findMenuLi(ul, Z.menuItems[n].href);
+          if (nl) { prevLi = nl; break; }
+        }
+        if (prevLi) { ul.insertBefore(li, prevLi.nextSibling); continue; }
+        ul.insertBefore(li, fw.nextSibling);
       }
     }
   };
