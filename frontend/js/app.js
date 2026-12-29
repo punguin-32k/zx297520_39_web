@@ -461,6 +461,7 @@
     if (code === "invalid_sn") { return "SN必须为14位字母或数字"; }
     if (code === "invalid_imei") { return "IMEI必须为15位数字"; }
     if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") { return "MAC地址必须为12位十六进制"; }
+    if (code === "invalid_ttl") { return "TTL 必须为 1-255 的数字"; }
     if (code === "not_login") { return "登录状态失效，请重新登录"; }
     return "操作失败";
   }
@@ -533,6 +534,37 @@
   $("btnBasebandRead").addEventListener("click", function () { refreshBaseband(true); });
   $("btnBasebandSave").addEventListener("click", saveBaseband);
   $("btnBasebandReboot").addEventListener("click", rebootDevice);
+  function loadTtl() {
+    api("/ttl/status").then(function (r) {
+      var row = $("ttlRow");
+      if (r && r.result === "success" && r.ttl >= 1) {
+        var sel = $("inTtl");
+        if (sel) {
+          var v = String(r.ttl), found = false;
+          for (var i = 0; i < sel.options.length; i++) { if (sel.options[i].value === v) { found = true; break; } }
+          if (!found) {
+            var op = document.createElement("option");
+            op.value = v; op.textContent = v;
+            sel.appendChild(op);
+          }
+          sel.value = v;
+        }
+        if (row) { row.style.display = ""; }
+      } else if (row) { row.style.display = "none"; }
+    }).catch(function () {});
+  }
+  function applyTtl() {
+    var v = parseInt($("inTtl").value, 10);
+    var msg = $("ttlMsg");
+    if (!(v >= 1 && v <= 255)) { if (msg) { msg.textContent = "TTL 必须为 1-255 的数字"; msg.className = "msg err"; } return; }
+    api("/ttl/set", { ttl: v }).then(function (r) {
+      if (r && r.result === "success") {
+        if (msg) { msg.textContent = "TTL 已设置为 " + r.ttl; msg.className = "msg ok"; }
+      } else if (msg) { msg.textContent = basebandErrText(r); msg.className = "msg err"; }
+    }).catch(function (e) { if (!e.authLost && msg) { msg.textContent = "操作失败"; msg.className = "msg err"; } });
+  }
+  $("btnTtlApply").addEventListener("click", applyTtl);
+  loadTtl();
   function bindMacFormat(id) {
     var el = $(id);
     if (!el) { return; }

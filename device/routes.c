@@ -269,6 +269,45 @@ void handle_client(int cfd, const char *client_ip) {
         sys_close(cfd); return;
     }
 
+    if (seq(method, "GET") == 0 && seq(path, "/ttl/status") == 0) {
+        int ttl = 0;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        if (ttl_read(&ttl) != 0) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        {
+            char json[64], *jp = json;
+            jp = append(jp, "{\"result\":\"success\",\"ttl\":");
+            jp = append_int(jp, ttl);
+            jp = append(jp, "}");
+            *jp = 0;
+            send_json(cfd, 200, json);
+        }
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/ttl/set") == 0) {
+        char val[16];
+        long v;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        val[0] = 0;
+        if (query) get_param(query, "ttl", val, (int)sizeof(val));
+        if (!val[0] && body) get_param(body, "ttl", val, (int)sizeof(val));
+        trim_eol(val);
+        if (!digits_only(val, 1, 3)) { send_err(cfd, "invalid_ttl"); sys_close(cfd); return; }
+        v = parse_dec(val);
+        if (v < 1 || v > 255) { send_err(cfd, "invalid_ttl"); sys_close(cfd); return; }
+        if (ttl_apply((int)v) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
+        logmsg("[z39webd] ttl set ok\n");
+        {
+            char json[64], *jp = json;
+            jp = append(jp, "{\"result\":\"success\",\"ttl\":");
+            jp = append_int(jp, (int)v);
+            jp = append(jp, "}");
+            *jp = 0;
+            send_json(cfd, 200, json);
+        }
+        sys_close(cfd); return;
+    }
+
     if (seq(method, "GET") == 0 && seq(path, "/baseband/status") == 0) {
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
         {

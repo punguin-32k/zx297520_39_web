@@ -94,6 +94,19 @@
             <label>状态</label>
             <div class="field-wrap"><div id="basebandMsg" class="msg"></div></div>
           </div>
+          <div class="form-row" id="ttlRow" style="display:none;">
+            <label for="inTtl">TTL</label>
+            <div class="field-wrap">
+              <select id="inTtl">
+                <option value="32">32</option>
+                <option value="64">64</option>
+                <option value="65">65</option>
+                <option value="128">128</option>
+              </select>
+              <button type="button" class="btn" id="btnTtlApply" style="margin-left:10px;">应用</button>
+              <span id="ttlMsg" class="msg" style="margin-left:10px;"></span>
+            </div>
+          </div>
           <div class="form-actions right">
             <button type="button" class="btn primary" id="btnBasebandRead">读取</button>
             <button type="button" class="btn primary" id="btnBasebandSave">保存</button>

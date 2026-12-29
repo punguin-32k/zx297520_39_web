@@ -75,6 +75,8 @@ namespace Z39Web
     {
         public string Serial = "";
         public string CrVersion = "";
+        public string Zcgmi = "";
+        public bool IsSzxf = false;
         public string RootFs = "";
         public string RootMount = "";
         public string Sdk = "";
@@ -161,13 +163,18 @@ namespace Z39Web
             // cr_version
             Shell(Dev.Serial, "nv get cr_version", out o);
             Dev.CrVersion = FirstLine(o);
+            // zcgmi: customer/platform code ("SZXF" = szxf SDK devices, not tied to one model)
+            Shell(Dev.Serial, "nv get zcgmi", out o);
+            Dev.Zcgmi = FirstLine(o);
             // web index
             Shell(Dev.Serial, "[ -f /etc_ro/web/index.html ] && echo WEB_YES || echo WEB_NO", out o);
             Dev.WebIndex = (o.IndexOf("WEB_YES") >= 0) ? "/etc_ro/web/index.html" : "";
             // sdk signature: band_selection menu entry
             Shell(Dev.Serial, "grep band_selection /etc_ro/web/js/ext/menu.js", out o);
             Dev.BandSelectionSdk = o.IndexOf("band_selection") >= 0;
-            Dev.Sdk = Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK";
+            Dev.IsSzxf = Dev.Zcgmi.ToUpperInvariant() == "SZXF";
+            Dev.Sdk = Dev.IsSzxf ? "ZX297520 szxf SDK (zcgmi=SZXF)"
+                : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK");
 
             // installed state: z39webd binary + boot hook in /sbin/rm_dev.sh
             Shell(Dev.Serial, "grep z39webd /sbin/rm_dev.sh 2>/dev/null", out o);
@@ -183,6 +190,7 @@ namespace Z39Web
             mb.Append("固件: ").Append(Dev.CrVersion).Append("\n");
             mb.Append("rootfs: ").Append(Dev.RootFs).Append("  (").Append(Dev.RootMount).Append(")\n");
             mb.Append("Web: ").Append(Dev.WebIndex.Length > 0 ? "/etc_ro/web (OK)" : "/etc_ro/web 未找到").Append("\n");
+            mb.Append("zcgmi: ").Append(Dev.Zcgmi.Length > 0 ? Dev.Zcgmi : "-").Append("\n");
             mb.Append("SDK: ").Append(Dev.Sdk).Append("\n");
             mb.Append("扩展: ").Append(Dev.Installed ? "已安装" : "未安装").Append("\n");
             mb.Append("控制台: ").Append(hasConsole ? "已安装" : "未安装");
@@ -226,8 +234,8 @@ namespace Z39Web
                 return false;
             }
             string o;
-            string optArg = Dev.BandSelectionSdk ? " -o szxf" : "";
-            if (optArg.Length > 0) { Say("检测到 F231/band_selection SDK：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI 设置等重复功能）"); }
+            string optArg = Dev.IsSzxf ? " -o szxf" : "";
+            if (optArg.Length > 0) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
             // 1. remount rw
             Shell(S, "mount -o remount,rw /", out o, 20000);
             Shell(S, "cat /proc/mounts", out o);

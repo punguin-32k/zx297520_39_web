@@ -40,6 +40,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
   function errorText(r) {
     var code = r && r.error ? String(r.error) : "";
     if (code === "not_login") { return ti("baseband_not_login", "登录状态失效，请重新登录"); }
+    if (code === "invalid_ttl") { return ti("baseband_ttl_invalid", "TTL 必须为 1-255 的数字"); }
     if (code === "invalid_sn") { return ti("baseband_sn_invalid", "SN必须为14位字母或数字"); }
     if (code === "invalid_imei") { return ti("baseband_imei_invalid", "IMEI必须为15位数字"); }
     if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") {
@@ -144,6 +145,46 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     });
   }
 
+  function loadTtl() {
+    api("/ttl/status").done(function (r) {
+      if (r && r.result === "success" && r.ttl >= 1) {
+        var sel = document.getElementById("basebandTtl");
+        if (sel) {
+          var v = String(r.ttl);
+          var found = false;
+          for (var i = 0; i < sel.options.length; i++) { if (sel.options[i].value === v) { found = true; break; } }
+          if (!found) {
+            var op = document.createElement("option");
+            op.value = v; op.textContent = v;
+            sel.appendChild(op);
+          }
+          sel.value = v;
+        }
+        $("#basebandTtlRow").show();
+      } else {
+        $("#basebandTtlRow").hide();
+      }
+    });
+  }
+
+  function applyTtl() {
+    var v = parseInt($("#basebandTtl").val(), 10);
+    var msg = $("#ttlMsg");
+    if (!(v >= 1 && v <= 255)) { msg.text(ti("baseband_ttl_invalid", "TTL 必须为 1-255 的数字")).css("color", "#9b3d2e"); return; }
+    $("#btnTtlApply").prop("disabled", true);
+    api("/ttl/set", { ttl: v }).done(function (r) {
+      if (r && r.result === "success") {
+        msg.text(ti("baseband_ttl_applied", "TTL 已设置为 ") + r.ttl).css("color", "#3f6b32");
+      } else {
+        msg.text(errorText(r)).css("color", "#9b3d2e");
+      }
+    }).fail(function () {
+      msg.text(ti("baseband_fail", "操作失败")).css("color", "#9b3d2e");
+    }).always(function () {
+      $("#btnTtlApply").prop("disabled", false);
+    });
+  }
+
   function bindMacFormat(sel) {
     $(sel).off("input.baseband blur.baseband").on("input.baseband blur.baseband", function () {
       $(this).val(formatMac($(this).val()));
@@ -163,7 +204,9 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       $("#btnBasebandRead").off("click.baseband").on("click.baseband", function () { refresh(true); });
       $("#btnBasebandSave").off("click.baseband").on("click.baseband", save);
       $("#btnBasebandReboot").off("click.baseband").on("click.baseband", reboot);
+      $("#btnTtlApply").off("click.baseband").on("click.baseband", applyTtl);
       refresh(true);
+      loadTtl();
     }
   };
 });

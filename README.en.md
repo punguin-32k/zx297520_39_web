@@ -15,6 +15,7 @@ NIC mode / port function / NIC type switching.
 ## Features
 
 - **Baseband**: read/write SN, IMEI, Wi-Fi MAC, LAN MAC (IMEI uses `/dev/cpnv` + nvrofs remount)
+- **TTL**: read/set the outgoing TTL (1-255, typically 32/64/65/128); writes NV `ttl_value` and persists to `/etc_rw/z39web_ttl`, applies `ip_default_ttl` and the `iptables mangle` TTL rules immediately (br0→ttl, wan1/eth0/wlan0-vxd→ttl+1), and re-applies them on z39webd startup
 - **Band lock**: read supported/locked/resident bands, write `AT+ZLTEBAND` with readback verification and `CFUN=0/1` reset
 - **Cell lock**: read current cell and lock state, lock/unlock with `AT+ZLTELC` and readback verification
 - **Neighbor cells**: one-shot `AT+ZSCISCAN=?` trigger, low-rate `AT+ZNCELLINFO?` polling (2 s, max 60 s), cached JSON and smoothed duration estimate
@@ -22,7 +23,7 @@ NIC mode / port function / NIC type switching.
 - **NIC config**: USB mode (user/debug/factory/amt), function combination (network/DIAG/ADB/SERIAL/ACM) and
   NIC type (RNDIS/ECM/MBIM, writes NV `select_type` + re-enumerates immediately)
 - **Standalone web console**: `frontend/` (vanilla HTML/CSS/JS, no external dependencies, layout F dark-teal sidebar with configurable `#39C5BB` theme color), served directly by `z39webd` on its listening port; login with the device admin password is required first (login page shares the NV login state with the stock web UI and supports configurable greeting/hint/avatar and login-page background, with images auto-compressed in the browser before upload), with pages for module settings (模组设置), band lock, cell lock/neighbors, command debug, NIC config, login-page management and about (field order and help texts follow the modified stock web pages)
-- **Runtime web optimization (`-o/--optimize <profile>`)**: at startup sets the selected SDK's stock web feature switches to 0 via `/bin/nv set` (`szxf`: `band_select_enable=0`, `cstm_webui_bandselect=0`, `cstm_webui_imei=0`, disabling the stock band selection and IMEI editor); with `web_hook` installed the stock AT command box and the remaining 「频段选择」 sidebar links are hidden as well
+- **Runtime web optimization (`-o/--optimize <profile>`)**: at startup sets the selected SDK's stock web feature switches to 0 via `/bin/nv set` (`szxf`: `band_select_enable=0`, `cstm_webui_bandselect=0`, `cstm_webui_imei=0`, `cstm_webui_ttl=0`, disabling the stock band selection, IMEI editor and TTL setting); with `web_hook` installed the stock AT command box and the remaining 「频段选择」 sidebar links are hidden as well
 - **CLI extensions**: GNU-style short/long options (`--help`, `--version`, `--port`, `--s/--serve`, `--optimize`, `--ignore-lock`, `--lock-file`) and a single-instance file lock
 - Every external command has a 5 s timeout and kills its process group, so a hung `gsmtty` never blocks the single-threaded server
 
@@ -87,7 +88,7 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
 | `-s`, `--s <dir>` | Run web files separately: serve static web files from `<dir>` on the listening port (default `/etc_ro/z39_web`, the standalone frontend directory; when it does not exist non-API requests return `not_found`; alias `--serve`) |
 | `-i`, `--ignore-lock` | Ignore the single-instance lock (allow multiple instances; alias `--no-lock`) |
 | `-f`, `--lock-file <path>` | Lock file path, default `/tmp/z39webd.lock` |
-| `-o`, `--optimize <profile>` | Runtime web NV optimizations: sets the stock web feature switches of the given model profile to 0 (currently `szxf`: `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei`); applied once at every startup, unknown profiles are rejected as a bad argument |
+| `-o`, `--optimize <profile>` | Runtime web NV optimizations: sets the stock web feature switches of the given model profile to 0 (currently `szxf`: `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei`, `cstm_webui_ttl`); applied once at every startup, unknown profiles are rejected as a bad argument |
 
 - Long options accept `--opt value` and `--opt=value`; short options accept `-p 39` and `-p39`.
 - Single-instance locking uses `flock(LOCK_EX|LOCK_NB)`: a second instance exits with code `4`, an unusable lock file exits `5`, bad arguments exit `2`.
@@ -107,7 +108,7 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 - Open `http://<device-ip>:39/`; login is required first (device admin password, default `admin`, sharing the goahead NV login state). The login page shows the hint “在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”.
 - Login-page settings (welcome names, login hint, theme color, full-panel stripes toggle, avatar, login-page background) can be edited with live preview in **登录页管理** after login and persist in `/etc_rw/z39web_login.conf` (`/etc_rw` -> `/mnt/userdata/etc_rw`), `/etc_rw/z39web_avatar` and `/etc_rw/z39web_bg`; the avatar (max side 512) and background (max side 1280) are scaled on a browser canvas and re-encoded as JPEG before upload (targets 180 KB / 300 KB, server limits 200 KB / 320 KB).
 - Logs go to stdout (redirected to `/tmp/z39webd.log` above); run `killall z39webd` before restarting; `/tmp` is wiped on reboot.
-- On F231-class models (`cr_version=F231ZC_*`, stock route table contains `#band_selection`) add `-o szxf` (e.g. `./z39webd -o szxf`): the startup sets the stock web NV `band_select_enable`, `cstm_webui_bandselect` and `cstm_webui_imei` to 0, disabling the stock band selection / IMEI editor; the log prints `[z39webd] optimize szxf: <key>=0 ok`.
+- On szxf SDK devices (`nv get zcgmi` returns `SZXF`, stock route table contains `#band_selection`, e.g. F231) add `-o szxf` (e.g. `./z39webd -o szxf`): the startup sets the stock web NV `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei` and `cstm_webui_ttl` to 0, disabling the stock band selection / IMEI editor / TTL setting; the log prints `[z39webd] optimize szxf: <key>=0 ok`.
 
 ## Stock ZTE Web external hook (web_hook/)
 
@@ -122,15 +123,15 @@ python web_hook/install_hook.py <stock-web-root>
 - Route hashes: `#baseband_setting`, `#band_lock`, `#cell_lock`, `#cmd_debug`, `#nic_config`. Band lock uses the new `#band_lock` hash so the stock `#network_info` page and its links remain fully functional.
 - `hook.js` overrides `$.i18n.prop` to supply 143 added/changed translations (Chinese and English, including our five pages plus the `copyright` / SIM-selection label overrides) across language switches, and keeps the JSON parse fallback (`errorType:"Unknown"`) used by `com.js`.
 - Stock `index.html` gets only the single hook script tag; `js/main.js`, `js/ext/menu*.js`, `js/com.js`, `subpg/*.html` and `i18n/*.properties` are not modified.
-- **Multi-SDK support**: `hook.js` checks whether the stock route table contains `#band_selection` (F231 SDK, e.g. `cr_version=F231ZC_*`); if so, the z39ext tool pages hide the FOTA/USSD/DDNS sidebar entries, and the hook hides stock features that duplicate the z39ext pages: `#frmAtCmd` (AT command box, no NV switch), `.setImei` (IMEI setter) and the sidebar links to `#band_selection` (most stock pages do not bind the NV switch); `z39webd -o szxf` additionally sets the stock band selection / IMEI NV switches to 0. The MZ805 SDK keeps FOTA/USSD/DDNS. `z39webd` accepts a 14-character alphanumeric SN (`AT+BOARDNUM?`, e.g. `XF251402003292` on F231), and the page SN validation is relaxed to `[0-9A-Za-z]{14}`.
+- **Multi-SDK support**: szxf SDK devices are identified by `nv get zcgmi` returning `SZXF` (not tied to a single model); `z39webd -o szxf` sets the stock band selection / IMEI / TTL NV switches to 0. `hook.js` checks whether the stock route table contains `#band_selection` (szxf/F231 SDK); if so, the z39ext tool pages hide the FOTA/USSD/DDNS sidebar entries, and the hook hides stock features that duplicate the z39ext pages: `#frmAtCmd` (AT command box, no NV switch), `.setImei` (IMEI setter), `.setTTLForm` (TTL setting), the 「基带调试」 heading and the sidebar links to `#band_selection` (most stock pages do not bind the NV switch). The MZ805 SDK keeps FOTA/USSD/DDNS. `z39webd` accepts a 14-character alphanumeric SN (`AT+BOARDNUM?`, e.g. `XF251402003292` on F231), and the page SN validation is relaxed to `[0-9A-Za-z]{14}`.
 
 
 ## Windows installer (installer/)
 
 `installer/` contains `Z39WebInstaller.exe`, a Windows 7+ (.NET Framework 3.5, CLR v2) WinForms tool that installs `web_hook/` and `z39webd` through a bundled `adb.exe` (not tracked in git) on devices with a writable jffs2 rootfs:
 
-- **Detect device**: `adb devices` → `cr_version`, `/proc/mounts` rootfs type, `/etc_ro/web` presence and the `#band_selection` menu entry for SDK detection.
-- **Install**: `mount -o remount,rw /` → back up `/etc_ro/web/index.html` and `/sbin/rm_dev.sh` to `/mnt/userdata/z39_bak/` → push `/usr/bin/z39webd` (755) plus `js/z39ext/*` and `subpg/z39ext/*` → inject the hook tag into `index.html` → append the z39webd startup block to `/sbin/rm_dev.sh` (the stock `/etc/rc` runs `sh /sbin/rm_dev.sh`; editing that file instead of `/etc/rc` is safer — a broken hook only skips z39webd startup and never blocks boot) and `chmod 755 /sbin/rm_dev.sh` (adb push resets the exec bit) → push the standalone frontend `frontend/*` to `/etc_ro/z39_web/` (the "ZX297520 控制台" console, served at `http://<device>:39/`) → start `z39webd -s /etc_ro/z39_web` (with `-o szxf` appended automatically on F231/band_selection SDKs) → verify port 39 `/auth/status` and the console home page via `adb forward` → restore `mount -o remount,ro /`.
+- **Detect device**: `adb devices` → `cr_version`, `nv get zcgmi` (`SZXF` = szxf SDK), `/proc/mounts` rootfs type, `/etc_ro/web` presence and the `#band_selection` menu entry for SDK detection.
+- **Install**: `mount -o remount,rw /` → back up `/etc_ro/web/index.html` and `/sbin/rm_dev.sh` to `/mnt/userdata/z39_bak/` → push `/usr/bin/z39webd` (755) plus `js/z39ext/*` and `subpg/z39ext/*` → inject the hook tag into `index.html` → append the z39webd startup block to `/sbin/rm_dev.sh` (the stock `/etc/rc` runs `sh /sbin/rm_dev.sh`; editing that file instead of `/etc/rc` is safer — a broken hook only skips z39webd startup and never blocks boot) and `chmod 755 /sbin/rm_dev.sh` (adb push resets the exec bit) → push the standalone frontend `frontend/*` to `/etc_ro/z39_web/` (the "ZX297520 控制台" console, served at `http://<device>:39/`) → start `z39webd -s /etc_ro/z39_web` (with `-o szxf` appended automatically on szxf SDK devices, `zcgmi=SZXF`) → verify port 39 `/auth/status` and the console home page via `adb forward` → restore `mount -o remount,ro /`.
 - **Uninstall / restore**: remove pushed files (including `/etc_ro/z39_web`) and restore `index.html` and `/sbin/rm_dev.sh` from the backup.
 - **CLI mode**: `Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall` (writes `installer.log` next to the exe, `RESULT=OK/FAIL`, exit code 0/1).
 
@@ -156,6 +157,8 @@ All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
 | `GET /auth/status` | — | No login required; `{"result":"success","login":true/false,"version":"1.0.0","project":"...","banner":"zx297520_39_webd By punguin-32k"}` |
 | `POST /auth/login` | `password=<admin password>` | Verifies NV `admin_Password` and writes the goahead login state (`loginfo=ok`, `user_ip_addr`, `user_login_timemark`); returns `{"result":"success","login":true,"timeout":600}`; errors `missing_password` / `invalid_password` |
 | `POST /auth/logout` | — | Clears the login state and returns `{"result":"success"}` |
+| `GET /ttl/status` | Login required | Current TTL `{"result":"success","ttl":64}` (from `/etc_rw/z39web_ttl`, then NV `ttl_value`, then `/proc/sys/net/ipv4/ip_default_ttl`) |
+| `POST /ttl/set` | Login required; `ttl=<1-255>` | Writes NV `ttl_value`, persists to `/etc_rw/z39web_ttl`, applies `ip_default_ttl` and the `iptables mangle` TTL rules (br0→ttl, wan1/eth0/wlan0-vxd→ttl+1) immediately; returns `ttl`; errors `invalid_ttl` / `write_failed` |
 | `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |
 | `POST /baseband/set_sn` | `sn=<14 letters/digits>` | `AT+BOARDNUM` + `nv set sn=...`; errors `invalid_sn` / `write_failed` |
 | `POST /baseband/set_imei` | `imei=<15 digits>` | Writes `/dev/cpnv` (0x13/0/8/BCD) and remounts nvrofs; reboot recommended; `invalid_imei` |

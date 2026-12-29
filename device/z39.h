@@ -209,6 +209,11 @@ int lp_bg_serve(int fd);
 int optimize_valid(const char *profile);
 int optimize_apply(const char *profile);
 
+/* ttl.c */
+int ttl_read(int *ttl);
+int ttl_apply(int ttl);
+int ttl_boot_apply(void);
+
 /* http.c */
 u16 htons16(u16 v);
 void send_json(int fd, int code, const char *body);

@@ -29,7 +29,8 @@ static void show_help(void) {
     logmsg("  -f, --lock-file <path>  Lock file path (default: /tmp/z39webd.lock)\n");
     logmsg("  -o, --optimize <profile> Apply runtime web NV optimizations\n");
     logmsg("                          (profiles: szxf: band_select_enable=0,\n");
-    logmsg("                          cstm_webui_bandselect=0, cstm_webui_imei=0)\n");
+    logmsg("                          cstm_webui_bandselect=0, cstm_webui_imei=0,\n");
+    logmsg("                          cstm_webui_ttl=0)\n");
 }
 
 static void cli_error(const char *msg, const char *arg) {
@@ -215,6 +216,7 @@ void c_main(long *sp) {
     logmsg("\n");
 
     if (optimize) optimize_apply(optimize);
+    ttl_boot_apply();
 
     sfd = (int)sc6(SYS_socket, AF_INET, SOCK_STREAM, 0, 0, 0, 0);
     if (sfd < 0) { logmsg("[z39webd] socket failed\n"); sys_exit(1); }

@@ -43,6 +43,10 @@
   "baseband_save": "保存",
   "baseband_note": "修改SN/IMEI/MAC后需重启设备生效（SN为14位字母或数字，IMEI为15位数字，MAC为12位十六进制）。",
   "baseband_loading": "正在读取...",
+  "baseband_ttl": "TTL",
+  "baseband_ttl_apply": "应用",
+  "baseband_ttl_applied": "TTL 已设置为 ",
+  "baseband_ttl_invalid": "TTL 必须为 1-255 的数字",
   "baseband_read_ok": "读取成功",
   "baseband_saving": "正在保存...",
   "baseband_saved": "保存成功，请重启设备生效",
@@ -188,6 +192,10 @@
   "baseband_save": "Save",
   "baseband_note": "Reboot is required after changing SN/IMEI/MAC (SN: 14 letters or digits, IMEI: 15 digits, MAC: 12 hex digits).",
   "baseband_loading": "Reading...",
+  "baseband_ttl": "TTL",
+  "baseband_ttl_apply": "Apply",
+  "baseband_ttl_applied": "TTL set to ",
+  "baseband_ttl_invalid": "TTL must be a number between 1 and 255",
   "baseband_read_ok": "Read OK",
   "baseband_saving": "Saving...",
   "baseband_saved": "Saved. Please reboot the device.",
@@ -457,10 +465,16 @@
     for (var i = 0; i < si.length; i++) {
       if (si[i].style.display !== "none") { si[i].style.display = "none"; }
     }
+    var tf = document.querySelector(".setTTLForm");
+    if (tf && tf.style.display !== "none") { tf.style.display = "none"; }
     var links = document.querySelectorAll('.nav_right a[href="#band_selection"]');
     for (var j = 0; j < links.length; j++) {
       var li = links[j].parentNode;
       if (li && li.tagName === "LI" && li.style.display !== "none") { li.style.display = "none"; }
+    }
+    var hs = document.querySelectorAll("#container h3");
+    for (var k = 0; k < hs.length; k++) {
+      if ((hs[k].textContent || "").replace(/\s+/g, "") === "基带调试" && hs[k].style.display !== "none") { hs[k].style.display = "none"; }
     }
   }
 

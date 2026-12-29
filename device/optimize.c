@@ -17,6 +17,7 @@ static const char *const szxf_keys[] = {
     "band_select_enable",
     "cstm_webui_bandselect",
     "cstm_webui_imei",
+    "cstm_webui_ttl",
     0
 };
 

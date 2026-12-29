@@ -9,7 +9,7 @@ CFLAGS ?= -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib -ffreestanding \
           -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall
 LDFLAGS ?= -T device/link.ld -Wl,--build-id=none
 
-SRCS := util proc auth baseband band cell debug nic http routes main web loginpage optimize
+SRCS := util proc auth baseband band cell debug nic http routes main web loginpage optimize ttl
 OBJS := $(addprefix build/,$(addsuffix .o,$(SRCS)))
 TARGET := device/z39webd
 
