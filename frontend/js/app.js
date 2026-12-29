@@ -1297,7 +1297,14 @@
       $("remoteName").value = r.server_name || "";
       $("remoteUri").value = r.uri_field || "";
       $("remotePort").value = r.server_port || "";
-      var elState = $("remoteState"), elPs = $("remotePs"), elLog = $("remoteLog");
+      var elProg = $("remoteProgram"), elState = $("remoteState"), elPs = $("remotePs"), elLog = $("remoteLog");
+      if (r.available) {
+        elProg.textContent = "远控程序可用，当前远控受到支持";
+        elProg.style.color = "#3f6b32";
+      } else {
+        elProg.textContent = "远控文件不存在";
+        elProg.style.color = "#9b3d2e";
+      }
       if (st === "running") {
         elState.textContent = "运行中|PID " + (r.pid || 0);
         elState.style.color = "#3f6b32";

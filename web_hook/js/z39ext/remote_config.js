@@ -63,6 +63,11 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
 
   function render(r) {
     var state = r.state || "stopped";
+    if (r.available) {
+      $("#remoteProgram").text(ti("remote_prog_ok", "远控程序可用，当前远控受到支持")).css("color", "#3f6b32");
+    } else {
+      $("#remoteProgram").text(ti("remote_prog_missing", "远控文件不存在")).css("color", "#9b3d2e");
+    }
     $("#remoteEnabled").val(r.enabled ? "1" : "0");
     $("#remoteName").val(r.server_name || "");
     $("#remoteUri").val(r.uri_field || "");
