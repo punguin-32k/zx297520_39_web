@@ -5,6 +5,8 @@
   var loginView = $("loginView");
   var appView = $("appView");
   var meta = { version: "1.0.0", project: "https://github.com/punguin-32k/zx297520_39_web", banner: "zx297520_39_webd By punguin-32k" };
+  var VERSION_URL = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version";
+  var latestVersionLoaded = false;
 
   var state = {
     tab: "baseband",
@@ -362,6 +364,31 @@
     var fp = $("footProject"); if (fp) { fp.href = meta.project; }
   }
 
+  function normalizeVersion(s) {
+    var v = String(s == null ? "" : s).trim();
+    if (v.charAt(0) === "v" || v.charAt(0) === "V") { v = v.slice(1); }
+    var m = v.match(/^[0-9A-Za-z._-]+/);
+    return m ? m[0] : "";
+  }
+
+  function loadLatestVersion(force) {
+    var el = $("aboutLatest");
+    if (!el) { return Promise.resolve(); }
+    if (latestVersionLoaded && !force) { return Promise.resolve(); }
+    el.textContent = "获取中...";
+    return fetch(VERSION_URL, { cache: "no-store" }).then(function (res) {
+      if (!res.ok) { throw new Error("http " + res.status); }
+      return res.text();
+    }).then(function (txt) {
+      var v = normalizeVersion(txt);
+      if (!v) { throw new Error("empty"); }
+      el.textContent = "v" + v;
+      latestVersionLoaded = true;
+    }).catch(function () {
+      el.textContent = "获取失败";
+    });
+  }
+
   function showLogin(msg) {
     stopNeighborPolling();
     appView.classList.add("hidden");
@@ -433,6 +460,7 @@
     if (name === "nic") { refreshNic(); }
     if (name === "remote") { refreshRemote(); }
     if (name === "loginpage") { loadLoginCfg(); }
+    if (name === "about") { loadLatestVersion(false); }
   }
   $("tabs").addEventListener("click", function (e) {
     var btn = e.target.closest ? e.target.closest(".tab") : null;
@@ -446,6 +474,7 @@
     else if (state.tab === "remote") { refreshRemote(true); }
     else if (state.tab === "debug") { toast("命令调试页无需刷新"); }
     else if (state.tab === "loginpage") { loadLoginCfg().then(function () { toast("已刷新"); }); }
+    else if (state.tab === "about") { loadLatestVersion(true).then(function () { toast("已刷新"); }); }
     else { toast("当前页面无需刷新"); }
   });
 

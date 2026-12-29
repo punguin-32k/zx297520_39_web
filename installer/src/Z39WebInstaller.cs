@@ -323,7 +323,7 @@ namespace Z39Web
             }
             if (Dev.RootFs != "jffs2")
             {
-                err = "当前 rootfs 类型为 " + Dev.RootFs + "，本版本仅支持 jffs2 设备（remount rw 后写入）。";
+                err = "当前设备 rootfs 为 " + Dev.RootFs + "，安装器尚未适配，仅支持 jffs2 设备，已拒绝安装。";
                 return false;
             }
             string o;
@@ -1108,8 +1108,18 @@ namespace Z39Web
                 return;
             }
             btnConnect.Enabled = !busy;
-            btnInstall.Enabled = !busy && connected && updateCheckDone;
+            btnInstall.Enabled = !busy && connected && updateCheckDone && DeviceSupported();
             btnUninstall.Enabled = !busy && connected;
+        }
+
+        bool DeviceSupported()
+        {
+            return session.Dev != null && session.Dev.RootFs == "jffs2";
+        }
+
+        string RootFsName()
+        {
+            return (session.Dev != null && session.Dev.RootFs.Length > 0) ? session.Dev.RootFs : "未知";
         }
 
         string IdleTip()
@@ -1117,6 +1127,10 @@ namespace Z39Web
             if (updateRequired)
             {
                 return "发现新版本 v" + latestVersion + "，当前版本已停止安装，请前往 GitHub Releases 下载新版本";
+            }
+            if (connected && !DeviceSupported())
+            {
+                return "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 设备，无法安装";
             }
             return connected ? "已连接设备，可执行安装或卸载操作" : "点击「连接设备」后自动填充以下固定项";
         }
@@ -1129,7 +1143,7 @@ namespace Z39Web
                 return;
             }
             SetTip(IdleTip());
-            if (updateRequired) { lblTip.ForeColor = CWarn; }
+            if (updateRequired || (connected && !DeviceSupported())) { lblTip.ForeColor = CWarn; }
         }
 
         void ShowUpdateRequired()
@@ -1187,6 +1201,7 @@ namespace Z39Web
             lblSerial.Text = OrDash(d.Serial);
             lblCr.Text = OrDash(d.CrVersion);
             lblRoot.Text = OrDash(d.RootFs);
+            lblRoot.ForeColor = (d.RootFs == "jffs2") ? CValue : CBad;
             lblZcgmi.Text = OrDash(d.Zcgmi);
             lblSdk.Text = OrDash(d.Sdk);
             if (d.WebIndex.Length > 0) { lblWeb.Text = "/etc_ro/web (OK)"; lblWeb.ForeColor = CValue; }
@@ -1326,6 +1341,10 @@ namespace Z39Web
                         foreach (string l in session.Log) { AppendLog(l); }
                         session.Log.Clear();
                     }
+                    if (ok && session.Dev != null && session.Dev.RootFs != "jffs2")
+                    {
+                        AppendLog("当前设备 rootfs 为 " + session.Dev.RootFs + "，安装器尚未适配，已禁用安装（仅支持 jffs2 设备）");
+                    }
                     this.Invoke(new MethodInvoker(delegate
                     {
                         if (ok && session.Dev != null)
@@ -1366,6 +1385,12 @@ namespace Z39Web
         {
             if (busy) { return; }
             if (updateRequired) { ShowUpdateRequired(); return; }
+            if (!connected) { return; }
+            if (!DeviceSupported())
+            {
+                MessageBox.Show(this, "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 设备。\n无法安装 Web 扩展。", "不支持的设备", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             if (MessageBox.Show("是否确认安装zte_39_web(v" + Tools.Version + ")?", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
             SetTip("正在安装 Web 扩展...");
@@ -1486,7 +1511,15 @@ namespace Z39Web
                 {
                     string dmsg;
                     if (!s.Detect(out dmsg)) { s.Say(dmsg); ok = false; }
-                    else if (mode == "install") { ok = s.Install(out err); }
+                    else if (mode == "install")
+                    {
+                        if (s.Dev.RootFs != "jffs2")
+                        {
+                            s.Say("当前设备 rootfs 为 " + s.Dev.RootFs + "，安装器尚未适配，已拒绝安装（仅支持 jffs2 设备）");
+                            ok = false;
+                        }
+                        else { ok = s.Install(out err); }
+                    }
                     else { ok = s.Uninstall(out err); }
                     if (!ok && err.Length > 0) { s.Say("错误: " + err); }
                 }

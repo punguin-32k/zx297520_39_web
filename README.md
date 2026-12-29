@@ -79,7 +79,7 @@
 
 | 路径 | 职责 |
 |---|---|
-| `web/console/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg`、`assets/head_cyan.png`（默认头像，第三方同人插画，仅作界面装饰，版权归原作者）；含“远控配置”页（仅 `-o szxf` 时显示） |
+| `web/console/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg`、`assets/head_cyan.png`（默认头像，第三方同人插画，仅作界面装饰，版权归原作者）；含“远控配置”页（仅 `-o szxf` 时显示）；「关于」页显示当前版本（`/auth/status` 的 `version`）与最新版本（读取仓库根目录 `version` 文件），仅展示版本号，不做升级提示，是否更新由用户自行决定 |
 | `web/hook/` | 原版 ZTE Web 外挂包：`js/z39ext/hook.js`、6 个功能模块（含 szxf 远控配置 `remote_config`）、`subpg/z39ext/*.html` 页面片段与 `install_hook.py`（不修改原版基础文件，仅向 `index.html` 注入一行脚本） |
 
 ### 安装器与文档
@@ -87,7 +87,7 @@
 | 路径 | 职责 |
 |---|---|
 | `installer/src/Z39WebInstaller.cs` | Windows 安装器（.NET Framework 3.5 WinForms，深青主题界面 + 安装过程实时日志流 + CLI 模式 + 多设备按 IMEI 选择 + 在线版本更新检查；发现新版本时拒绝安装并引导前往 GitHub Releases） |
-| `version` | 项目/安装器版本号（无扩展名，如 `1.0.1`）；`installer/build.sh` 据此生成 `src/BuildInfo.g.cs`，安装器启动时拉取仓库远端 `version` 比对是否有新版本，远端更高时禁止当前版本安装并提示前往 GitHub Releases 下载新版本 |
+| `version` | 项目/安装器版本号（无扩展名，如 `1.0.0`）；`installer/build.sh` 据此生成 `src/BuildInfo.g.cs`，安装器启动时拉取仓库远端 `version` 比对是否有新版本，远端更高时禁止当前版本安装并提示前往 GitHub Releases 下载新版本 |
 | `installer/build.sh` | 读取根目录 `version`、编译安装器并组装 `installer/dist/`（`payload/bin`、`payload/web/{hook,console}`、`adb/`） |
 | `installer/README.md` | 安装器发布结构、命令行与界面说明 |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB 内核层能力调研与网卡类型实测记录（中文） |
@@ -171,10 +171,10 @@ python web/hook/install_hook.py <原版 web 根目录>
 
 `installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，界面采用与 39 登录页一致的深青主题（左侧品牌区 + 右侧固定设备信息字段与唯一日志框），安装过程在后台线程执行、日志随每一步实时滚动输出。版本号来自根目录 `version` 文件（`build.sh` 生成 `src/BuildInfo.g.cs`；安装器启动时异步拉取仓库远端 `version` 比对，若有新版本在左侧显示「发现新版本 vX.Y.Z」并写入日志，同时当前旧版本直接拒绝安装——点击「安装 Web 扩展」弹出「需要更新」提示并可一键打开 GitHub Releases 页面，命令行 `--auto-install` 同样拒绝并以 `RESULT=FAIL` 退出；即使仓库尚未发布 Releases 也强制要求前往 `https://github.com/punguin-32k/zx297520_39_web/releases` 下载。卸载 / 恢复不受影响）。通过自带的 `adb.exe`（不入库）把 `web/hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
 
-- 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 adb 序列号作为标识）；仅 1 台设备时自动选中并记录日志「仅检测到 1 台设备，自动选择: IMEI · 序列号」，多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（选项显示 `IMEI · adb 序列号`）。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`（单台设备同样带 `-s`）；读取 `cr_version`、`nv get zcgmi`（`SZXF` 即 szxf SDK）、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK，并填充设备信息字段；
+- 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 adb 序列号作为标识）；仅 1 台设备时自动选中并记录日志「仅检测到 1 台设备，自动选择: IMEI · 序列号」，多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（选项显示 `IMEI · adb 序列号`）。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`（单台设备同样带 `-s`）；读取 `cr_version`、`nv get zcgmi`（`SZXF` 即 szxf SDK）、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK，并填充设备信息字段；若 rootfs 不是 jffs2（如 squashfs），rootfs 字段标红、提示条与日志提示安装器尚未适配，并禁用「安装 Web 扩展」按钮（不进入安装确认）；
 - 「安装 Web 扩展」：点击后弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」（版本取自根目录 `version`；若更新检查发现新版本则直接拒绝并提示前往 GitHub Releases）。确认后日志实时逐行输出安装步骤（开始安装、备份、逐文件推送、重启与接口校验、恢复只读），不会等安装结束才一次性显示；执行内容：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）、`js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → 清理旧版安装器遗留的 `/sbin/terminal_mgmt` 包装脚本（设备自带 `/bin/terminal_mgmt` 不安装、不替换）→ `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立控制台 `web/console/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动（szxf SDK，即 `zcgmi=SZXF`，自动附加 `-o szxf`，即启用运行时 Web 优化与远控配置）→ 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
 - 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除推送文件（含旧版 `/sbin/terminal_mgmt`、`/etc_ro/z39_web` 控制台与 `/tmp/terminal_mgmt.*`）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
-- 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1；多设备时仍使用第一台设备，建议用 GUI 选择）。`--auto-install` 安装前会同步检查远端 `version`，发现新版本时直接拒绝安装并记录 GitHub Releases 地址（`RESULT=FAIL`）。
+- 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1；多设备时仍使用第一台设备，建议用 GUI 选择）。`--auto-install` 安装前会同步检查远端 `version`，发现新版本时直接拒绝安装并记录 GitHub Releases 地址（`RESULT=FAIL`）；检测到 rootfs 为 squashfs 等非 jffs2 设备时同样直接拒绝安装（不改动设备）。
 
 构建：先在仓库根执行 `./build.sh` 生成 `build/z39webd`，再 `cd installer && ./build.sh`（读取根目录 `version` 生成 `src/BuildInfo.g.cs`，.NET SDK，`TargetFramework=net35`，自动从 PATH 中的 platform-tools 或 `ADB_SRC` 复制 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 到 `dist/adb/`，这些文件不提交仓库）；发布目录 `installer/dist/payload/` 布局为 `bin/z39webd`、`web/hook/{js,subpg}/z39ext/*`、`web/console/*`（详见 `installer/README.md`）。当前版本仅支持 jffs2 且可 `remount,rw` 的设备，squashfs 设备会提示不支持。
 
