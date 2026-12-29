@@ -35,7 +35,7 @@ cd installer && ./build.sh     # 编译安装器 + 组装 dist/（可用 ADB_SRC
 
 需要 .NET SDK（`dotnet build`，`TargetFramework=net35`，通过 `Microsoft.NETFramework.ReferenceAssemblies.net35` 引用程序集）。
 
-版本号统一维护在仓库根目录的 `version` 文件（无扩展名，内容如 `1.0.0`，可带 `v` 前缀）；`installer/build.sh` 读取它生成 `src/BuildInfo.g.cs` 并写入程序。安装器启动时会异步请求 `https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version`，若远端版本高于当前版本，在左侧品牌区显示「发现新版本 vX.Y.Z」并在日志中记录（网络不可用时静默忽略）。
+版本号统一维护在仓库根目录的 `version` 文件（无扩展名，内容如 `1.0.1`，可带 `v` 前缀）；`installer/build.sh` 读取它生成 `src/BuildInfo.g.cs` 并写入程序。安装器启动时会异步请求 `https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version`，若远端版本高于当前版本，在左侧品牌区显示「发现新版本 vX.Y.Z」并在日志中记录（网络不可用时静默忽略）。发现新版本后当前旧版本直接拒绝安装：点击「安装 Web 扩展」弹出「需要更新」提示（显示当前/最新版本与 Releases 地址，可选择立即打开发布页），命令行 `--auto-install` 同样拒绝执行并输出 `RESULT=FAIL`，卸载 / 恢复不受影响。下载地址为 `https://github.com/punguin-32k/zx297520_39_web/releases`（即使仓库尚未发布 Releases 也强制要求前往该页下载新版本）。
 
 > `/bin/terminal_mgmt` 是设备自带的 ZTE SDK 组件，安装器不打包、不推送也不替换它（`payload/` 中不包含 terminal_mgmt）。
 
@@ -47,13 +47,13 @@ Z39WebInstaller.exe --auto-install    # 检测 + 安装，成功退出码 0
 Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 ```
 
-日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响。命令行模式仍按 `adb devices` 中的第一台设备执行（同样全程带 `-s <序列号>`），多台设备同时连接时请使用图形界面选择，或先断开多余设备。
+日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响。命令行模式仍按 `adb devices` 中的第一台设备执行（同样全程带 `-s <序列号>`），多台设备同时连接时请使用图形界面选择，或先断开多余设备。`--auto-install` 在检测设备前会同步检查远端 `version`（超时 4 秒，网络不可用时放行），发现新版本时直接拒绝安装，日志记录 GitHub Releases 地址并以 `RESULT=FAIL` 退出。
 
 ## 使用
 
 1. 设备用 USB 连接电脑并确认 `adb devices` 可见（`adb` 驱动已装）。
 2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识）。仅 1 台设备时直接自动选中（日志记录「仅检测到 1 台设备，自动选择: IMEI · 序列号」），多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（列表项显示 `IMEI · adb 序列号`）；连接后显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。取不到 IMEI 时显示「未知 IMEI · 序列号」。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`，单台设备时同样带 `-s`。
-3. 「安装 Web 扩展」：点击后弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，确认后执行：
+3. 「安装 Web 扩展」：启动时的更新检查尚未完成前按钮暂不可用（离线最多等待约 4 秒超时后放行）；若检查发现远端版本更高，点击后不会弹出安装确认框，而是弹出「需要更新」提示并引导前往 GitHub Releases 下载新版本（即使尚未发布 Releases）。否则弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，确认后安装过程在后台线程执行、日志框随每一步实时滚动输出（开始安装、备份与目录准备、逐文件推送、重启服务、接口校验、恢复只读），不会在结束时才一次性显示。执行内容：
    - `mount -o remount,rw /` 把可写的 jffs2 rootfs 临时改为可写（仅支持 jffs2 设备；squashfs 设备会提示不支持）。
    - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rm_dev.sh.stock`，只在首次备份）。
    - 推送 `payload/bin/z39webd` → `/usr/bin/z39webd`（chmod 755）。
@@ -69,7 +69,7 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 
 界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要与版本信息）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后：仅 1 台设备时直接自动选中并填充字段；多台设备时弹出与主题一致的单选设备弹窗（标题为「当前已连接x台设备，请选择需要连接的设备」，选项显示 `IMEI · adb 序列号`，默认选中第一台，支持单击选择、双击或 Enter 连接、Esc 取消），确认后填充字段并在日志框记录 `检测成功: IMEI · 序列号`。
 
-点击「安装 Web 扩展」时弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」。安装器版本号取自仓库根目录 `version` 文件（当前 `1.0.0`，格式 `vx.x.x`；`build.sh` 生成 `src/BuildInfo.g.cs`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.0」；启动时异步拉取仓库远端 `version` 检查更新，若远端版本更高则在左侧显示「发现新版本 vX.Y.Z」并写入日志。
+点击「安装 Web 扩展」时弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，安装日志在后台线程中实时输出并自动滚动到最新一行。安装器版本号取自仓库根目录 `version` 文件（当前 `1.0.1`，格式 `vx.x.x`；`build.sh` 生成 `src/BuildInfo.g.cs`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.1」；启动时异步拉取仓库远端 `version` 检查更新，若远端版本更高则在左侧显示「发现新版本 vX.Y.Z」并写入日志，同时提示栏变为「发现新版本 vX.Y.Z，当前版本已停止安装，请前往 GitHub Releases 下载新版本」，点击「安装 Web 扩展」弹出「需要更新」对话框（可一键打开 `https://github.com/punguin-32k/zx297520_39_web/releases`）。
 
 ## 适配的 SDK 差异（web/hook）
 

@@ -17,6 +17,7 @@ namespace Z39Web
     {
         public const string Version = BuildInfo.Version;
         public const string VersionUrl = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version";
+        public const string ReleasesUrl = "https://github.com/punguin-32k/zx297520_39_web/releases";
 
         public static string NormalizeVersion(string s)
         {
@@ -54,6 +55,25 @@ namespace Z39Web
             string local = Path.Combine(Path.Combine(BaseDir, "adb"), "adb.exe");
             if (File.Exists(local)) { return local; }
             return "adb.exe";
+        }
+
+        // Fetch the remote version file; returns "" when offline or on any error.
+        public static string FetchLatestVersion()
+        {
+            try
+            {
+                try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(VersionUrl);
+                req.Timeout = 4000;
+                req.ReadWriteTimeout = 4000;
+                req.UserAgent = "Z39WebInstaller/" + Version;
+                using (WebResponse resp = req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    return NormalizeVersion(sr.ReadToEnd());
+                }
+            }
+            catch { return ""; }
         }
 
         public static int Run(string file, string args, out string output, int timeoutMs)
@@ -128,10 +148,13 @@ namespace Z39Web
         public string AdbPath;
         public DeviceInfo Dev;
         public List<string> Log = new List<string>();
+        public Action<string> OnLog;
 
         public void Say(string s)
         {
             Log.Add(s);
+            Action<string> cb = OnLog;
+            if (cb != null) { cb(s); }
         }
 
         public int Adb(string args, out string output, int timeoutMs)
@@ -305,6 +328,7 @@ namespace Z39Web
             }
             string o;
             string optArg = Dev.IsSzxf ? " -o szxf" : "";
+            Say("开始安装 zte_39_web(v" + Tools.Version + ")，请勿断开 USB 连接");
             if (optArg.Length > 0) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
             // 1. remount rw
             Shell(S, "mount -o remount,rw /", out o, 20000);
@@ -317,6 +341,7 @@ namespace Z39Web
             Say("rootfs 已尝试 remount rw");
 
             // 2. backup + dirs on device via sh script
+            Say("正在备份原版文件并准备目录...");
             string prep = "#!/bin/sh\n" +
                 "mkdir -p /mnt/userdata/z39_bak\n" +
                 "[ -f /mnt/userdata/z39_bak/index.html.stock ] || cp /etc_ro/web/index.html /mnt/userdata/z39_bak/index.html.stock\n" +
@@ -327,6 +352,7 @@ namespace Z39Web
             Say("备份与目录准备完成");
 
             // 3. push z39webd
+            Say("正在推送 z39webd...");
             if (!Push(S, Path.Combine(Path.Combine(payload, "bin"), "z39webd"), "/usr/bin/z39webd", out o)) { err = "推送 z39webd 失败: " + o; return false; }
             Shell(S, "chmod 755 /usr/bin/z39webd", out o);
             Say("z39webd 已推送 (/usr/bin/z39webd)");
@@ -340,6 +366,7 @@ namespace Z39Web
                 foreach (string f in Directory.GetFiles(Path.Combine(jsDir, "z39ext")))
                 {
                     string name = Path.GetFileName(f);
+                    Say("推送 js/z39ext/" + name + " ...");
                     if (!Push(S, f, "/etc_ro/web/js/z39ext/" + name, out o)) { err = "推送 " + name + " 失败: " + o; return false; }
                 }
             }
@@ -349,6 +376,7 @@ namespace Z39Web
                 foreach (string f in Directory.GetFiles(Path.Combine(subDir, "z39ext")))
                 {
                     string name = Path.GetFileName(f);
+                    Say("推送 subpg/z39ext/" + name + " ...");
                     if (!Push(S, f, "/etc_ro/web/subpg/z39ext/" + name, out o)) { err = "推送 " + name + " 失败: " + o; return false; }
                 }
             }
@@ -361,6 +389,7 @@ namespace Z39Web
                 foreach (string rel in feFiles)
                 {
                     string src = Path.Combine(feDir, rel.Replace('/', Path.DirectorySeparatorChar));
+                    Say("推送 web/console/" + rel + " ...");
                     if (!Push(S, src, "/etc_ro/z39_web/" + rel, out o)) { err = "推送控制台文件 " + rel + " 失败: " + o; return false; }
                 }
                 Shell(S, "chmod 644 /etc_ro/z39_web/index.html /etc_ro/z39_web/favicon.svg /etc_ro/z39_web/css/style.css /etc_ro/z39_web/js/app.js /etc_ro/z39_web/assets/head_cyan.png", out o);
@@ -464,6 +493,7 @@ namespace Z39Web
                 "(sh -c 'trap \"\" HUP; /usr/bin/z39webd -s /etc_ro/z39_web" + optArg + " >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
                 "sleep 1\n" +
                 "echo STARTED\n";
+            Say("正在重启 z39webd 并校验服务...");
             if (!RunRemoteScript(S, "z39start.sh", startSh, out o)) { err = "启动 z39webd 失败: " + o; return false; }
             Shell(S, "ps | grep z39webd | grep -v grep", out o);
             if (o.IndexOf("z39webd") < 0)
@@ -501,6 +531,7 @@ namespace Z39Web
             if (Dev == null) { err = "请先检测设备"; return false; }
             string S = Dev.Serial;
             string o;
+            Say("正在卸载并恢复原版文件...");
             Shell(S, "mount -o remount,rw /", out o, 20000);
             string sh = "#!/bin/sh\n" +
                 "pkill z39webd 2>/dev/null\n" +
@@ -926,6 +957,9 @@ namespace Z39Web
         Session session = new Session();
         bool busy = false;
         bool connected = false;
+        bool updateCheckDone = false;
+        bool updateRequired = false;
+        string latestVersion = "";
 
         static readonly Color CInk = Color.FromArgb(27, 95, 90);
         static readonly Color CValue = Color.FromArgb(44, 62, 60);
@@ -1033,6 +1067,7 @@ namespace Z39Web
             txtLog.Dock = DockStyle.Fill;
             logWrap.Controls.Add(txtLog);
             LayoutLog();
+            session.OnLog = delegate(string s) { AppendLog(s); };
             CheckUpdateAsync();
         }
 
@@ -1040,32 +1075,73 @@ namespace Z39Web
         {
             Thread t = new Thread(delegate()
             {
+                string remote = Tools.FetchLatestVersion();
+                bool newer = remote.Length > 0 && Tools.CompareVersion(remote, Tools.Version) > 0;
                 try
                 {
-                    try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
-                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(Tools.VersionUrl);
-                    req.Timeout = 4000;
-                    req.ReadWriteTimeout = 4000;
-                    req.UserAgent = "Z39WebInstaller/" + Tools.Version;
-                    using (WebResponse resp = req.GetResponse())
-                    using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    this.Invoke(new MethodInvoker(delegate
                     {
-                        string remote = Tools.NormalizeVersion(sr.ReadToEnd());
-                        if (remote.Length > 0 && Tools.CompareVersion(remote, Tools.Version) > 0)
+                        if (newer)
                         {
-                            this.Invoke(new MethodInvoker(delegate
-                            {
-                                brand.UpdateLine = "发现新版本 v" + remote;
-                                brand.RefreshText();
-                                AppendLog("发现新版本 v" + remote + "（当前 v" + Tools.Version + "）");
-                            }));
+                            updateRequired = true;
+                            latestVersion = remote;
+                            brand.UpdateLine = "发现新版本 v" + remote;
+                            brand.RefreshText();
+                            AppendLog("发现新版本 v" + remote + "（当前 v" + Tools.Version + "），当前版本已停止安装，请前往 GitHub Releases 下载新版本: " + Tools.ReleasesUrl);
                         }
-                    }
+                        updateCheckDone = true;
+                        RefreshButtons();
+                        if (!busy) { ApplyIdleTip(); }
+                    }));
                 }
                 catch { }
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        void RefreshButtons()
+        {
+            if (this.InvokeRequired)
+            {
+                this.Invoke(new MethodInvoker(RefreshButtons));
+                return;
+            }
+            btnConnect.Enabled = !busy;
+            btnInstall.Enabled = !busy && connected && updateCheckDone;
+            btnUninstall.Enabled = !busy && connected;
+        }
+
+        string IdleTip()
+        {
+            if (updateRequired)
+            {
+                return "发现新版本 v" + latestVersion + "，当前版本已停止安装，请前往 GitHub Releases 下载新版本";
+            }
+            return connected ? "已连接设备，可执行安装或卸载操作" : "点击「连接设备」后自动填充以下固定项";
+        }
+
+        void ApplyIdleTip()
+        {
+            if (this.InvokeRequired)
+            {
+                this.Invoke(new MethodInvoker(ApplyIdleTip));
+                return;
+            }
+            SetTip(IdleTip());
+            if (updateRequired) { lblTip.ForeColor = CWarn; }
+        }
+
+        void ShowUpdateRequired()
+        {
+            string msg = "当前版本 v" + Tools.Version + " 已停止安装。\n\n" +
+                "发现新版本 v" + latestVersion + "，请前往 GitHub Releases 下载新版本：\n" +
+                Tools.ReleasesUrl + "\n\n是否立即打开发布页面？";
+            DialogResult r = MessageBox.Show(this, msg, "需要更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (r == DialogResult.Yes)
+            {
+                try { Process.Start(Tools.ReleasesUrl); } catch { }
+            }
         }
 
         void LayoutLog()
@@ -1129,6 +1205,9 @@ namespace Z39Web
                 return;
             }
             txtLog.AppendText(s + "\r\n");
+            txtLog.SelectionStart = txtLog.TextLength;
+            txtLog.SelectionLength = 0;
+            txtLog.ScrollToCaret();
         }
 
         void SetTip(string s)
@@ -1139,6 +1218,7 @@ namespace Z39Web
                 return;
             }
             lblTip.Text = s;
+            lblTip.ForeColor = CMuted;
         }
 
         void SetBusy(bool b)
@@ -1149,9 +1229,7 @@ namespace Z39Web
                 return;
             }
             busy = b;
-            btnConnect.Enabled = !b;
-            btnInstall.Enabled = !b && connected;
-            btnUninstall.Enabled = !b && connected;
+            RefreshButtons();
             Cursor = b ? Cursors.WaitCursor : Cursors.Default;
         }
 
@@ -1175,7 +1253,7 @@ namespace Z39Web
 
         void RestoreIdleTip()
         {
-            SetTip(connected ? "已连接设备，可执行安装或卸载操作" : "点击「连接设备」后自动填充以下固定项");
+            ApplyIdleTip();
         }
 
         void DetectAsync(bool showLog)
@@ -1255,7 +1333,7 @@ namespace Z39Web
                             connected = true;
                             UpdateDeviceInfo(session.Dev);
                             SetConnectedUi(session.Dev);
-                            SetTip("已连接设备，可执行安装或卸载操作");
+                            ApplyIdleTip();
                         }
                         else
                         {
@@ -1287,6 +1365,7 @@ namespace Z39Web
         void OnInstallClick(object sender, EventArgs e)
         {
             if (busy) { return; }
+            if (updateRequired) { ShowUpdateRequired(); return; }
             if (MessageBox.Show("是否确认安装zte_39_web(v" + Tools.Version + ")?", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
             SetTip("正在安装 Web 扩展...");
@@ -1298,7 +1377,6 @@ namespace Z39Web
                     AppendLog("=== 安装 ===");
                     string err;
                     bool ok = session.Install(out err);
-                    foreach (string l in session.Log) { AppendLog(l); }
                     session.Log.Clear();
                     if (ok)
                     {
@@ -1347,7 +1425,6 @@ namespace Z39Web
                     AppendLog("=== 卸载 ===");
                     string err;
                     bool ok = session.Uninstall(out err);
-                    foreach (string l in session.Log) { AppendLog(l); }
                     session.Log.Clear();
                     if (ok)
                     {
@@ -1394,11 +1471,25 @@ namespace Z39Web
             }
             else
             {
-                string dmsg;
-                if (!s.Detect(out dmsg)) { s.Say(dmsg); ok = false; }
-                else if (mode == "install") { ok = s.Install(out err); }
-                else { ok = s.Uninstall(out err); }
-                if (!ok && err.Length > 0) { s.Say("错误: " + err); }
+                bool refused = false;
+                if (mode == "install")
+                {
+                    string remote = Tools.FetchLatestVersion();
+                    if (remote.Length > 0 && Tools.CompareVersion(remote, Tools.Version) > 0)
+                    {
+                        s.Say("发现新版本 v" + remote + "（当前 v" + Tools.Version + "），当前版本已停止安装，请前往 GitHub Releases 下载新版本: " + Tools.ReleasesUrl);
+                        ok = false;
+                        refused = true;
+                    }
+                }
+                if (!refused)
+                {
+                    string dmsg;
+                    if (!s.Detect(out dmsg)) { s.Say(dmsg); ok = false; }
+                    else if (mode == "install") { ok = s.Install(out err); }
+                    else { ok = s.Uninstall(out err); }
+                    if (!ok && err.Length > 0) { s.Say("错误: " + err); }
+                }
             }
             StringBuilder sb = new StringBuilder();
             foreach (string l in s.Log) { sb.AppendLine(l); }
