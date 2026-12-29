@@ -27,6 +27,9 @@ static void show_help(void) {
     logmsg("                          alias: --serve)\n");
     logmsg("  -i, --ignore-lock       Ignore the single-instance lock\n");
     logmsg("  -f, --lock-file <path>  Lock file path (default: /tmp/z39webd.lock)\n");
+    logmsg("  -o, --optimize <profile> Apply runtime web NV optimizations\n");
+    logmsg("                          (profiles: szxf: band_select_enable=0,\n");
+    logmsg("                          cstm_webui_bandselect=0, cstm_webui_imei=0)\n");
 }
 
 static void cli_error(const char *msg, const char *arg) {
@@ -93,6 +96,7 @@ void c_main(long *sp) {
     int i;
     int port = 39;
     const char *lock_file = "/tmp/z39webd.lock";
+    const char *optimize = 0;
     int ignore_lock = 0;
 
     for (i = 1; i < argc; i++) {
@@ -136,6 +140,12 @@ void c_main(long *sp) {
                 lock_file = v;
                 continue;
             }
+            if (opt_name_eq(name, eq, "optimize")) {
+                const char *v = need_value(argc, argv, &i, "--optimize", eq ? eq + 1 : 0);
+                if (!optimize_valid(v)) cli_error("invalid optimize profile", v);
+                optimize = v;
+                continue;
+            }
             cli_error("unrecognized option", a);
         } else if (a[0] == '-' && a[1]) {
             char c = a[1];
@@ -144,7 +154,7 @@ void c_main(long *sp) {
             if (c == 'h' && !*rest) { show_help(); sys_exit(0); }
             if ((c == 'V' || c == 'v') && !*rest) { show_version(); sys_exit(0); }
             if (c == 'i' && !*rest) { ignore_lock = 1; continue; }
-            if (c == 'p' || c == 's' || c == 'f') {
+            if (c == 'p' || c == 's' || c == 'f' || c == 'o') {
                 if (*rest) v = rest;
                 else {
                     if (i + 1 >= argc) cli_error("option requires an argument", a);
@@ -156,6 +166,9 @@ void c_main(long *sp) {
                 } else if (c == 's') {
                     if (slen(v) >= 192) cli_error("web root path too long", v);
                     web_set_root(v);
+                } else if (c == 'o') {
+                    if (!optimize_valid(v)) cli_error("invalid optimize profile", v);
+                    optimize = v;
                 } else {
                     if (slen(v) >= 192) cli_error("lock file path too long", v);
                     lock_file = v;
@@ -200,6 +213,8 @@ void c_main(long *sp) {
     logmsg(", web root: ");
     logmsg(web_get_root());
     logmsg("\n");
+
+    if (optimize) optimize_apply(optimize);
 
     sfd = (int)sc6(SYS_socket, AF_INET, SOCK_STREAM, 0, 0, 0, 0);
     if (sfd < 0) { logmsg("[z39webd] socket failed\n"); sys_exit(1); }

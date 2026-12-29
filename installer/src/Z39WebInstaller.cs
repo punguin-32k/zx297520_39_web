@@ -226,6 +226,8 @@ namespace Z39Web
                 return false;
             }
             string o;
+            string optArg = Dev.BandSelectionSdk ? " -o szxf" : "";
+            if (optArg.Length > 0) { Say("检测到 F231/band_selection SDK：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI 设置等重复功能）"); }
             // 1. remount rw
             Shell(S, "mount -o remount,rw /", out o, 20000);
             Shell(S, "cat /proc/mounts", out o);
@@ -323,7 +325,7 @@ namespace Z39Web
                     string rm = Encoding.GetEncoding(28591).GetString(rb);
                     string block = "\n# z39webd: 39-port API helper for the z39ext web hook\n" +
                         "if [ -x /usr/bin/z39webd ]; then\n" +
-                        "    (sh -c 'trap \"\" HUP; /usr/bin/z39webd -s /etc_ro/z39_web >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
+                        "    (sh -c 'trap \"\" HUP; /usr/bin/z39webd -s /etc_ro/z39_web" + optArg + " >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
                         "fi\n";
                     rm = rm + block;
                     File.WriteAllBytes(localRm, Encoding.GetEncoding(28591).GetBytes(rm));
@@ -332,19 +334,27 @@ namespace Z39Web
                 }
                 else
                 {
-                    // upgrade older startup line that lacked the explicit -s web root
+                    // upgrade older startup line: add -s /etc_ro/z39_web and (on F231 SDK) -o szxf
                     string localRm = Path.Combine(tmp, "rm_dev.sh");
                     bool upgraded = false;
                     if (Pull(S, "/sbin/rm_dev.sh", localRm, out o))
                     {
                         byte[] rb2 = File.ReadAllBytes(localRm);
                         string rm2 = Encoding.GetEncoding(28591).GetString(rb2);
-                        if (rm2.IndexOf("-s /etc_ro/z39_web") < 0 && rm2.IndexOf("/usr/bin/z39webd >/tmp/z39webd.log") >= 0)
+                        string rm2b = rm2;
+                        if (rm2b.IndexOf("-s /etc_ro/z39_web") < 0 && rm2b.IndexOf("/usr/bin/z39webd >/tmp/z39webd.log") >= 0)
                         {
-                            rm2 = rm2.Replace("/usr/bin/z39webd >/tmp/z39webd.log", "/usr/bin/z39webd -s /etc_ro/z39_web >/tmp/z39webd.log");
-                            File.WriteAllBytes(localRm, Encoding.GetEncoding(28591).GetBytes(rm2));
+                            rm2b = rm2b.Replace("/usr/bin/z39webd >/tmp/z39webd.log", "/usr/bin/z39webd -s /etc_ro/z39_web >/tmp/z39webd.log");
+                        }
+                        if (optArg.Length > 0 && rm2b.IndexOf("-o szxf") < 0 && rm2b.IndexOf(" -s /etc_ro/z39_web >/tmp/z39webd.log") >= 0)
+                        {
+                            rm2b = rm2b.Replace(" -s /etc_ro/z39_web >/tmp/z39webd.log", " -s /etc_ro/z39_web -o szxf >/tmp/z39webd.log");
+                        }
+                        if (rm2b != rm2)
+                        {
+                            File.WriteAllBytes(localRm, Encoding.GetEncoding(28591).GetBytes(rm2b));
                             if (!Push(S, localRm, "/sbin/rm_dev.sh", out o)) { err = "写回 /sbin/rm_dev.sh 失败: " + o; return false; }
-                            Say("/sbin/rm_dev.sh 启动参数已更新 (-s /etc_ro/z39_web)");
+                            Say("/sbin/rm_dev.sh 启动参数已更新 (z39webd -s /etc_ro/z39_web" + optArg + ")");
                             upgraded = true;
                         }
                     }
@@ -371,7 +381,7 @@ namespace Z39Web
                 "killall z39webd 2>/dev/null\n" +
                 "sleep 1\n" +
                 "rm -f /tmp/z39webd.lock\n" +
-                "(sh -c 'trap \"\" HUP; /usr/bin/z39webd >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
+                "(sh -c 'trap \"\" HUP; /usr/bin/z39webd -s /etc_ro/z39_web" + optArg + " >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
                 "sleep 1\n" +
                 "echo STARTED\n";
             if (!RunRemoteScript(S, "z39start.sh", startSh, out o)) { err = "启动 z39webd 失败: " + o; return false; }

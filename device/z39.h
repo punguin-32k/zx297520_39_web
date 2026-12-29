@@ -205,6 +205,10 @@ int lp_bg_store_body(int cfd, const char *first, int firstlen, int total);
 void lp_bg_remove(void);
 int lp_bg_serve(int fd);
 
+/* optimize.c */
+int optimize_valid(const char *profile);
+int optimize_apply(const char *profile);
+
 /* http.c */
 u16 htons16(u16 v);
 void send_json(int fd, int code, const char *body);

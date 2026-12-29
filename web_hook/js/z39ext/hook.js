@@ -440,23 +440,28 @@
      F231-style SDKs list 网络频段选择 (#band_selection) where MZ805-style ones list FOTA/USSD/DDNS. */
   function adaptSidebar(ul) {
     if (ul.getAttribute("data-z39ext-sdk") === "1") { return; }
-    var drops = ul.querySelectorAll('a[href="#usat"], a[href="#fota"], a[href="#dynamic_dns"]');
+    var drops = ul.querySelectorAll('a[href="#usat"], a[href="#fota"], a[href="#dynamic_dns"], a[href="#band_selection"]');
     for (var i = 0; i < drops.length; i++) {
       var li = drops[i].parentNode;
       if (li && li.parentNode === ul) { ul.removeChild(li); }
     }
-    if (!ul.querySelector('a[href="#band_selection"]')) {
-      var a = document.createElement("a");
-      a.setAttribute("href", "#band_selection");
-      a.setAttribute("data-trans", "network_band_selection");
-      a.textContent = i18nText("network_band_selection", "网络频段选择");
-      var nli = document.createElement("li");
-      nli.appendChild(a);
-      var more = ul.querySelector('a[href="#more"]');
-      var moreLi = (more && more.parentNode && more.parentNode.parentNode === ul) ? more.parentNode : null;
-      if (moreLi) { ul.insertBefore(nli, moreLi); } else { ul.appendChild(nli); }
-    }
     ul.setAttribute("data-z39ext-sdk", "1");
+  }
+  /* Hide stock features that duplicate the z39ext pages on band_selection SDKs:
+     the AT command box (#frmAtCmd, no NV switch), the IMEI setter (.setImei) and
+     the "频段选择" sidebar links (#band_selection, mostly not bound to the NV switch). */
+  function hideConflicts() {
+    var at = document.getElementById("frmAtCmd");
+    if (at && at.style.display !== "none") { at.style.display = "none"; }
+    var si = document.querySelectorAll(".setImei");
+    for (var i = 0; i < si.length; i++) {
+      if (si[i].style.display !== "none") { si[i].style.display = "none"; }
+    }
+    var links = document.querySelectorAll('.nav_right a[href="#band_selection"]');
+    for (var j = 0; j < links.length; j++) {
+      var li = links[j].parentNode;
+      if (li && li.tagName === "LI" && li.style.display !== "none") { li.style.display = "none"; }
+    }
   }
 
   /* Inject the five menu entries into the stock advanced-settings sidebar. */
@@ -465,6 +470,7 @@
     if (Z.hasBandSelection) {
       var zuls = document.querySelectorAll('#innerContainer[data-z39ext="1"] .nav_right ul');
       for (var zi = 0; zi < zuls.length; zi++) { adaptSidebar(zuls[zi]); }
+      hideConflicts();
     }
     var uls = document.querySelectorAll(".nav_right ul");
     for (var i = 0; i < uls.length; i++) {

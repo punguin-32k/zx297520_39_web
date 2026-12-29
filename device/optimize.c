@@ -1,0 +1,70 @@
+#include "z39.h"
+
+/* Runtime web NV optimizations.
+ *
+ * Some SDKs ship stock web features that duplicate the z39ext pages (band
+ * selection, IMEI editor, ...). For those profiles we flip the stock web
+ * feature switches in runtime NV via /bin/nv set (<key>=0); the flash copy is
+ * untouched and is restored on the next boot, so the optimization is applied
+ * again every time z39webd starts with the matching -o/--optimize profile. */
+
+struct opt_profile {
+    const char *name;
+    const char *const *keys;
+};
+
+static const char *const szxf_keys[] = {
+    "band_select_enable",
+    "cstm_webui_bandselect",
+    "cstm_webui_imei",
+    0
+};
+
+static const struct opt_profile g_opt_profiles[] = {
+    { "szxf", szxf_keys },
+    { 0, 0 }
+};
+
+static const struct opt_profile *opt_find(const char *name) {
+    int i;
+    if (!name) return 0;
+    for (i = 0; g_opt_profiles[i].name; i++) {
+        if (seq(name, g_opt_profiles[i].name) == 0) return &g_opt_profiles[i];
+    }
+    return 0;
+}
+
+int optimize_valid(const char *profile) {
+    return opt_find(profile) != 0;
+}
+
+static int nv_set_zero(const char *key) {
+    char arg[96], out[64], *p = arg;
+    char *argv[4];
+    p = append(p, key);
+    p = append(p, "=0");
+    *p = 0;
+    argv[0] = "/bin/nv";
+    argv[1] = "set";
+    argv[2] = arg;
+    argv[3] = 0;
+    if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
+    return 0;
+}
+
+int optimize_apply(const char *profile) {
+    const struct opt_profile *pr = opt_find(profile);
+    int i, fails = 0;
+    if (!pr) return -1;
+    for (i = 0; pr->keys[i]; i++) {
+        int rc = nv_set_zero(pr->keys[i]);
+        if (rc != 0) fails++;
+        logmsg("[z39webd] optimize ");
+        logmsg(pr->name);
+        logmsg(": ");
+        logmsg(pr->keys[i]);
+        logmsg("=0 ");
+        logmsg(rc == 0 ? "ok\n" : "failed\n");
+    }
+    return fails == 0 ? 0 : -1;
+}

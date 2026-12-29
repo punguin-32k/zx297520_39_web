@@ -20,7 +20,8 @@
 - **网卡配置**：USB 模式（user/debug/factory/amt）、functions 组合（网卡/DIAG/ADB/SERIAL/ACM）、
   网卡类型（RNDIS/ECM/MBIM，写 NV `select_type` + 立即重枚举）
 - **独立 Web 控制台**：`frontend/`（原生 HTML/CSS/JS，无外部依赖，方案 F 深青侧栏布局，主色 `#39C5BB` 可配置），由 `z39webd` 在 39 端口直接静态提供；首次访问需使用设备管理密码登录（登录页与原厂 Web 共用登录态，含可配置欢迎语/提示/头像与登录页背景，图片在浏览器端自动压缩后上传），包含模组设置、频段锁定、小区锁定/邻区搜索、命令调试、网卡配置、登录页管理与关于页面（各功能字段顺序与帮助文案与改造版原厂 Web 页面一致）
-- **CLI 扩展**：GNU 风格短/长选项（`--help`、`--version`、`--port`、`--s/--serve`、`--ignore-lock`、`--lock-file`）、单实例文件锁
+- **运行时 Web 优化（`-o/--optimize <profile>`）**：启动时通过 `/bin/nv set` 把指定 SDK 原版 Web 的重复功能开关置 0（`szxf`：`band_select_enable=0`、`cstm_webui_bandselect=0`、`cstm_webui_imei=0`，关闭原版频段选择与 IMEI 设置）；配合 `web_hook` 时原版 AT 命令框与残留的「频段选择」侧栏入口也会被隐藏
+- **CLI 扩展**：GNU 风格短/长选项（`--help`、`--version`、`--port`、`--s/--serve`、`--optimize`、`--ignore-lock`、`--lock-file`）、单实例文件锁
 - 所有外部命令带 5 秒超时并杀掉进程组，避免单线程服务被挂死的 `gsmtty` 阻塞
 
 ## 目录与模块
@@ -84,6 +85,7 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
 | `-s`, `--s <dir>` | Run web files separately：在监听端口上提供静态 Web 文件；省略时默认 `/etc_ro/z39_web`（独立前端目录；目录不存在时除 API 外的请求返回 `not_found`），别名 `--serve` |
 | `-i`, `--ignore-lock` | 忽略单实例进程锁（允许同时运行多个实例；别名 `--no-lock`） |
 | `-f`, `--lock-file <path>` | 单实例锁文件路径，默认 `/tmp/z39webd.lock` |
+| `-o`, `--optimize <profile>` | 运行时优化：按机型 profile 把原版 Web 的重复/冲突功能 NV 置 0（当前支持 `szxf`：`band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`）；每次启动执行一次，未知 profile 报参数错误 |
 
 - 长选项支持 `--opt value` 与 `--opt=value`，短选项支持 `-p 39` / `-p39` 等写法。
 - 默认用 `flock(LOCK_EX|LOCK_NB)` 实现单实例：重复启动退出码 `4`，锁文件无法打开退出码 `5`，参数错误退出码 `2`。
@@ -100,6 +102,7 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 ```
 
 - 监听 `0.0.0.0:39`；不带 `-s` 时静态根目录默认为 `/etc_ro/z39_web`（独立前端目录）。该目录不存在时（例如只装了 `web_hook/` 外挂）除 API 外的请求一律返回 `{"result":"failure","error":"not_found"}`，不会回落到原版 `/etc_ro/web`。
+- 在 F231（`cr_version=F231ZC_*`，原版路由表含 `#band_selection`）等机型上可加 `-o szxf`（如 `./z39webd -o szxf`）：启动时把原版 Web 的 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei` 置 0，关闭原版频段选择 / IMEI 设置；日志输出 `[z39webd] optimize szxf: <key>=0 ok`。
 - 浏览器访问 `http://<设备IP>:39/`，首次进入需登录（设备管理密码，默认 `admin`，与 goahead Web 共用 NV 登录态）；登录页提示“在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”。
 - 登录页配置（欢迎语称呼、登录提示、主题色、整面斜纹开关、头像、登录页背景）可在登录后于「登录页管理」中修改并实时预览，配置持久化在 `/etc_rw/z39web_login.conf`（/etc_rw -> /mnt/userdata/etc_rw）、`/etc_rw/z39web_avatar` 与 `/etc_rw/z39web_bg`；头像（最大边 512）与背景（最大边 1280）由浏览器端画布自动缩放并重编码为 JPEG 后上传（分别控制在 180KB / 300KB 以内，服务端上限 200KB / 320KB）。
 - 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
@@ -117,7 +120,7 @@ python web_hook/install_hook.py <原版 web 根目录>
 - 路由 hash：`#baseband_setting`、`#band_lock`、`#cell_lock`、`#cmd_debug`、`#nic_config`。频段锁定使用新 hash `#band_lock`，原版 `#network_info`（网络信息）页面及其链接保持原样可用。
 - `hook.js` 通过覆盖 `$.i18n.prop` 注入 143 条新增/改值翻译（中英文，含我们 5 个页面的文案与原 `copyright` / 卡选择文案覆盖），切换语言后依然生效；并保留原版 `com.js` JSON 解析异常时返回 `errorType:"Unknown"` 的兼容行为。
 - 未修改原版 `index.html`、`js/main.js`、`js/ext/menu*.js`、`js/com.js`、`subpg/*.html`、`i18n/*.properties` 等任何基础内容（仅 `index.html` 增加一行外挂脚本标签）。
-- **多 SDK 适配**：`hook.js` 检测原版路由表是否含 `#band_selection`（F231 SDK，如 `cr_version=F231ZC_*`）：是则 z39ext 工具页侧栏自动隐藏 FOTA/USSD/DDNS 项并插入「频段选择」（`#band_selection`）项，与 F231 原版高级设置侧栏一致；MZ805 SDK 保持 FOTA/USSD/DDNS 项。`z39webd` 读取模组 SN（`AT+BOARDNUM?`）接受 14 位字母数字（F231 的 SN 形如 `XF251402003292`），页面 SN 校验同步放宽为 `[0-9A-Za-z]{14}`。
+- **多 SDK 适配**：`hook.js` 检测原版路由表是否含 `#band_selection`（F231 SDK，如 `cr_version=F231ZC_*`）：是则 z39ext 工具页侧栏隐藏 FOTA/USSD/DDNS 项，并隐藏原版 Web 上与 z39ext 重复的功能入口——`#frmAtCmd`（AT 命令框，无 NV 开关）、`.setImei`（IMEI 设置）、各页面侧栏指向 `#band_selection` 的「频段选择」链接（原版多数页面未绑定 NV 开关）；配合 `z39webd -o szxf` 把原版频段选择 / IMEI 设置的 NV 开关置 0。MZ805 SDK 保持原版侧栏（FOTA/USSD/DDNS 项）。`z39webd` 读取模组 SN（`AT+BOARDNUM?`）接受 14 位字母数字（F231 的 SN 形如 `XF251402003292`），页面 SN 校验同步放宽为 `[0-9A-Za-z]{14}`。
 
 
 ## Windows 安装器（installer/）
@@ -125,7 +128,7 @@ python web_hook/install_hook.py <原版 web 根目录>
 `installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，通过自带的 `adb.exe`（不入库）把 `web_hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
 
 - 「检测设备」：`adb devices` → 读 `cr_version`、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK；
-- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立前端 `frontend/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动 → 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
+- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立前端 `frontend/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动（F231/band_selection SDK 自动附加 `-o szxf`）→ 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
 - 「卸载 / 恢复」：删除推送文件（含 `/etc_ro/z39_web` 控制台）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
 - 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1）。
 
