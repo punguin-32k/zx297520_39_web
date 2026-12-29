@@ -152,6 +152,68 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 - 登录页配置（欢迎语称呼、登录提示、主题色、整面斜纹开关、头像、登录页背景）可在登录后于「登录页管理」中修改并实时预览，配置持久化在 `/etc_rw/z39web_login.conf`（/etc_rw -> /mnt/userdata/etc_rw）、`/etc_rw/z39web_avatar` 与 `/etc_rw/z39web_bg`；头像（最大边 512）与背景（最大边 1280）由浏览器端画布自动缩放并重编码为 JPEG 后上传（分别控制在 180KB / 300KB 以内，服务端上限 200KB / 320KB）。
 - 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
 
+### squashfs rootfs（离线解包添加，安装器当前不支持）
+
+squashfs 设备（如部分 MZ805 / UZ901 机型，`/dev/root on / type squashfs (ro,...)`）无法 `mount -o remount,rw /`，Windows 安装器会直接拒绝安装。需要先在电脑上解包固件中的 rootfs 镜像，把 `z39webd` 与 Web 文件加入后再重新打包、刷回（建议使用 root/sudo 保持权限与属主，先备份原固件；以下路径以 rootfs 根为基准）：
+
+1. **解包 rootfs 镜像**（从固件包取出或从设备 rootfs 分区备份的 squashfs 镜像）：
+
+   ```sh
+   unsquashfs -s rootfs.squashfs          # 查看原镜像压缩算法 / 块大小等参数，重打包时保持一致
+   sudo unsquashfs -d squashfs-root rootfs.squashfs
+   ```
+
+2. **加入设备端程序**：
+
+   ```sh
+   sudo install -D -m 755 build/z39webd squashfs-root/usr/bin/z39webd
+   ```
+
+3. **开机自启**：与 jffs2 设备一致，原厂 `/etc/rc` 会执行 `sh /sbin/rm_dev.sh`，在该脚本末尾追加：
+
+   ```sh
+   # z39webd: 39-port API helper for the z39ext web hook
+   if [ -x /usr/bin/z39webd ]; then
+       (sh -c 'trap "" HUP; /usr/bin/z39webd -s /etc_ro/z39_web >/tmp/z39webd.log 2>&1 </dev/null &')
+   fi
+   ```
+
+   szxf SDK 设备（`nv get zcgmi` 返回 `SZXF`，如 F231）把启动行改为 `/usr/bin/z39webd -s /etc_ro/z39_web -o szxf >/tmp/z39webd.log 2>&1 </dev/null &`；确认 `squashfs-root/sbin/rm_dev.sh` 权限仍为 `755`。若目标固件没有 `/sbin/rm_dev.sh`，可把同一段追加到 `/etc/rc` 或对应开机脚本末尾（需自行确认该脚本被启动流程调用）。
+
+4. **添加 Web 文件（两种方式，可任选其一或同时使用）**：
+
+   - **侵入式（原版 Web 外挂 `web/hook/`，写入原版 Web 目录）**：把 z39ext 扩展挂进原版 `/etc_ro/web`，通过原版 80 端口页面使用扩展菜单：
+
+     ```sh
+     python3 web/hook/install_hook.py squashfs-root/etc_ro/web
+     ```
+
+     等价于复制 `web/hook/js/z39ext` → `squashfs-root/etc_ro/web/js/z39ext`、`web/hook/subpg/z39ext` → `squashfs-root/etc_ro/web/subpg/z39ext`，并在原版 `index.html` 的 `</body>` 前注入 `<script src="js/z39ext/hook.js"></script>`（其余原版文件不改动，脚本可重复执行，已注入则跳过；文件权限保持 `644`、目录 `755`）。
+
+   - **39 式（独立 39 控制台 `web/console/`，不改原版 Web）**：把独立控制台放到 `/etc_ro/z39_web`，浏览器访问 `http://<设备IP>:39/`（登录后使用），原版 `/etc_ro/web` 保持不变：
+
+     ```sh
+     sudo mkdir -p squashfs-root/etc_ro/z39_web
+     sudo cp -a web/console/. squashfs-root/etc_ro/z39_web/
+     ```
+
+     即 `index.html`、`favicon.svg`、`css/style.css`、`js/app.js`、`assets/head_cyan.png`（保持 `web/console/` 目录结构；`z39webd` 默认静态根即 `/etc_ro/z39_web`，上面的启动行已带 `-s /etc_ro/z39_web`）。
+
+   - 两种方式可同时放入（即与安装器在 jffs2 设备上的默认安装结果一致）；只放 39 控制台时不改动原版 Web；只放侵入式外挂时不建 `/etc_ro/z39_web` 也可用（39 根路径返回 `not_found`，`/…` API 接口正常）。
+
+5. **重新打包并刷回**：
+
+   ```sh
+   # 压缩算法与块大小按 unsquashfs -s 的结果调整（例如原镜像为 xz / 128K）
+   sudo mksquashfs squashfs-root rootfs.new.squashfs -comp xz -b 128K -noappend
+   ```
+
+   用固件刷写工具或写入对应 rootfs 分区（确保新镜像不超过分区大小）；开机后验证：
+
+   ```sh
+   adb shell 'ps | grep z39webd; ls -l /usr/bin/z39webd /etc_ro/web/js/z39ext /etc_ro/z39_web; cat /tmp/z39webd.log'
+   ```
+
 ## 原版 Web 外挂（web/hook/）
 
 `web/hook/` 用于把本项目的 ZTE Web 改造部分（模组设置、频段锁定、小区锁定、命令调试、网卡配置，以及仅 szxf 可用的远控配置）从原版 Web 中分离出来：原版 ZTE Web（`/etc_ro/web`）原有 HTML/JS/CSS/i18n 文件全部保持原样，仅新增 `js/z39ext/`、`subpg/z39ext/` 两个目录（对应仓库内 `web/hook/js/z39ext/`、`web/hook/subpg/z39ext/`），并在 `index.html` 的 `</body>` 前加入一行 `<script src="js/z39ext/hook.js"></script>`。

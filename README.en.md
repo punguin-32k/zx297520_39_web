@@ -149,6 +149,68 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 - Open `http://<device-ip>:39/`; login is required first (device admin password, default `admin`, sharing the goahead NV login state). The login page shows the hint “在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”.
 - Login-page settings (welcome names, login hint, theme color, full-panel stripes toggle, avatar, login-page background) can be edited with live preview in **登录页管理** after login and persist in `/etc_rw/z39web_login.conf` (`/etc_rw` -> `/mnt/userdata/etc_rw`), `/etc_rw/z39web_avatar` and `/etc_rw/z39web_bg`; the avatar (max side 512) and background (max side 1280) are scaled on a browser canvas and re-encoded as JPEG before upload (targets 180 KB / 300 KB, server limits 200 KB / 320 KB).
 - Logs go to stdout (redirected to `/tmp/z39webd.log` above); run `killall z39webd` before restarting; `/tmp` is wiped on reboot.
+
+### squashfs rootfs (offline unpack, not supported by the installer yet)
+
+On squashfs devices (e.g. some MZ805 / UZ901 models, `/dev/root on / type squashfs (ro,...)`) the rootfs cannot be `mount -o remount,rw /`, and the Windows installer refuses to install. Unpack the rootfs image from the firmware on a PC, add `z39webd` and the web files, then repack and flash it back (run as root / with `sudo` to preserve permissions and ownership, back up the original firmware first; paths below are relative to the rootfs root):
+
+1. **Unpack the rootfs image** (taken from the firmware package or dumped from the device rootfs partition):
+
+   ```sh
+   unsquashfs -s rootfs.squashfs          # inspect the original compression / block size; reuse them when repacking
+   sudo unsquashfs -d squashfs-root rootfs.squashfs
+   ```
+
+2. **Add the device-side daemon**:
+
+   ```sh
+   sudo install -D -m 755 build/z39webd squashfs-root/usr/bin/z39webd
+   ```
+
+3. **Start on boot**: same as on jffs2 devices, the stock `/etc/rc` runs `sh /sbin/rm_dev.sh`; append this block to that script:
+
+   ```sh
+   # z39webd: 39-port API helper for the z39ext web hook
+   if [ -x /usr/bin/z39webd ]; then
+       (sh -c 'trap "" HUP; /usr/bin/z39webd -s /etc_ro/z39_web >/tmp/z39webd.log 2>&1 </dev/null &')
+   fi
+   ```
+
+   On szxf SDK devices (`nv get zcgmi` returns `SZXF`, e.g. F231) use `/usr/bin/z39webd -s /etc_ro/z39_web -o szxf >/tmp/z39webd.log 2>&1 </dev/null &` instead; keep `squashfs-root/sbin/rm_dev.sh` mode `755`. If the firmware has no `/sbin/rm_dev.sh`, append the same block to `/etc/rc` or the corresponding init script (make sure that script is actually executed at boot).
+
+4. **Add the web files (two styles — use either one or both)**:
+
+   - **Invasive style (stock ZTE web hook `web/hook/`, modifies the stock web directory)**: mount the z39ext extension into the stock `/etc_ro/web`, then use the extension menus from the stock port-80 pages:
+
+     ```sh
+     python3 web/hook/install_hook.py squashfs-root/etc_ro/web
+     ```
+
+     This copies `web/hook/js/z39ext` to `squashfs-root/etc_ro/web/js/z39ext`, `web/hook/subpg/z39ext` to `squashfs-root/etc_ro/web/subpg/z39ext`, and injects `<script src="js/z39ext/hook.js"></script>` before `</body>` of the stock `index.html` (all other stock files stay untouched; the script is idempotent and skips if already injected; keep files `644` and directories `755`).
+
+   - **39 style (standalone port-39 console `web/console/`, stock web untouched)**: put the standalone console under `/etc_ro/z39_web` and open `http://<device-ip>:39/` (after login); the stock `/etc_ro/web` is left unchanged:
+
+     ```sh
+     sudo mkdir -p squashfs-root/etc_ro/z39_web
+     sudo cp -a web/console/. squashfs-root/etc_ro/z39_web/
+     ```
+
+     This installs `index.html`, `favicon.svg`, `css/style.css`, `js/app.js` and `assets/head_cyan.png` (keep the `web/console/` directory layout; `z39webd` defaults its static root to `/etc_ro/z39_web` and the startup line above already passes `-s /etc_ro/z39_web`).
+
+   - Both styles can be installed together (matching what the installer does by default on jffs2 devices); the 39 style alone leaves the stock web untouched, and the invasive style alone works without `/etc_ro/z39_web` (the port-39 root returns `not_found` while the API endpoints keep working).
+
+5. **Repack and flash back**:
+
+   ```sh
+   # adjust compression and block size to match `unsquashfs -s` output (e.g. xz / 128K above)
+   sudo mksquashfs squashfs-root rootfs.new.squashfs -comp xz -b 128K -noappend
+   ```
+
+   Flash it with the firmware flashing tool or write it to the rootfs partition (make sure the new image fits the partition), then verify after boot:
+
+   ```sh
+   adb shell 'ps | grep z39webd; ls -l /usr/bin/z39webd /etc_ro/web/js/z39ext /etc_ro/z39_web; cat /tmp/z39webd.log'
+   ```
 - On szxf SDK devices (`nv get zcgmi` returns `SZXF`, stock route table contains `#band_selection`, e.g. F231) add `-o szxf` (e.g. `./z39webd -o szxf`): the startup sets the stock web NV `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei` and `cstm_webui_ttl` to 0, disabling the stock band selection / IMEI editor / TTL setting, and enables the remote control feature (`GET /optimize/status` returns `profile:"szxf"`, which unlocks the endpoints and UI entries); the log prints `[z39webd] optimize szxf: <key>=0 ok`.
 - Remote daemon output capture: `/bin/terminal_mgmt` is a built-in device component; the installer neither installs nor replaces it (the legacy `/sbin/terminal_mgmt` wrapper pushed by older installers is removed on install). `daemon/tm.c` launches `/bin/terminal_mgmt` on a pty and copies its stdout/stderr into `/tmp/terminal_mgmt.log` (64 KB cap, `/tmp` is tmpfs and cleared on reboot): saving the remote config restarts/stops it immediately through the same supervisor (`enabled=1` stops the old process and starts a new one so new settings apply at once, `enabled=0` terminates it); at boot the stock `/etc/rc` starts `/bin/terminal_mgmt` directly when `terminal_mgmt_enable=1`, and about 3 seconds after startup `z39webd` adopts it via `remote_boot_adopt` — stopping the stock-started process and restarting it under the pty supervisor so output capture continues; `/tmp/terminal_mgmt.time` records the start timestamp so the state shows Starting for 3 seconds.
 
