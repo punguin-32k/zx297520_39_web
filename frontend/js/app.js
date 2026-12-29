@@ -13,7 +13,8 @@
     cell: { status: null, neighborsTimer: null, neighborsTries: 0, neighborsRunning: false, neighborsCells: [] },
     nic: { cur: null, curMode: "1", curFuncs: "", curNet: "rndis", curNetNv: "select_rndis" },
     debug: { type: "at" },
-    remoteAvailable: false
+    remoteAvailable: false,
+    remote: { timer: null }
   };
 
   var MODE_NAMES = { "0": "用户模式", "1": "调试模式", "2": "仅 AT 模式", "3": "AMT 模式" };
@@ -67,6 +68,7 @@
 
   function handleAuthLost() {
     stopNeighborPolling();
+    stopRemotePoll();
     appView.classList.add("hidden");
     loginView.classList.remove("hidden");
     $("loginError").textContent = "登录已过期，请重新登录";
@@ -401,6 +403,7 @@
   $("btnLogout").addEventListener("click", function () {
     api("/auth/logout", {}).then(function () {
       stopNeighborPolling();
+      stopRemotePoll();
       showLogin("已退出登录");
     }).catch(function () {
       showLogin("");
@@ -410,6 +413,7 @@
   /* ---------- tabs ---------- */
   function switchTab(name, force) {
     if (!force && state.tab === name) { return; }
+    if (name !== "remote") { stopRemotePoll(); }
     state.tab = name;
     var tabs = document.querySelectorAll("#tabs .tab");
     for (var i = 0; i < tabs.length; i++) {
@@ -1274,23 +1278,48 @@
     el.textContent = text || "";
     el.className = "msg" + (text ? (ok ? " ok" : " err") : "");
   }
+  function stopRemotePoll() {
+    if (state.remote.timer) { clearTimeout(state.remote.timer); state.remote.timer = null; }
+  }
+  function scheduleRemotePoll(st) {
+    stopRemotePoll();
+    if (st !== "starting" || state.tab !== "remote") { return; }
+    state.remote.timer = setTimeout(function () {
+      state.remote.timer = null;
+      if (state.tab === "remote") { refreshRemote(false); }
+    }, 1000);
+  }
   function refreshRemote(showOk) {
     return api("/remote/status").then(function (r) {
-      if (!r || r.result !== "success") { remoteMsg(remoteErrText(r), false); return; }
+      if (!r || r.result !== "success") { stopRemotePoll(); remoteMsg(remoteErrText(r), false); return; }
+      var st = r.state || "stopped";
       $("remoteEnabled").value = r.enabled ? "1" : "0";
       $("remoteName").value = r.server_name || "";
       $("remoteUri").value = r.uri_field || "";
       $("remotePort").value = r.server_port || "";
-      if (r.running) {
-        $("remoteState").textContent = "运行中（PID " + (r.pid || 0) + "）";
-        $("remotePs").textContent = r.ps || "";
+      var elState = $("remoteState"), elPs = $("remotePs"), elLog = $("remoteLog");
+      if (st === "running") {
+        elState.textContent = "运行中|PID " + (r.pid || 0);
+        elState.style.color = "#3f6b32";
+      } else if (st === "starting") {
+        elState.textContent = "启动中";
+        elState.style.color = "#b06a1b";
       } else {
-        $("remoteState").textContent = "未运行";
-        $("remotePs").textContent = "-";
+        elState.textContent = "未运行";
+        elState.style.color = "#9b3d2e";
       }
-      remoteMsg("读取成功", true);
+      if (r.ps) {
+        elPs.textContent = r.ps;
+        elPs.style.display = "block";
+      } else {
+        elPs.textContent = "";
+        elPs.style.display = "none";
+      }
+      elLog.textContent = r.log ? r.log : "暂无输出";
+      if (showOk !== false) { remoteMsg("读取成功", true); }
       if (showOk) { toast("已刷新"); }
-    }).catch(function (e) { if (!e.authLost) { remoteMsg("操作失败", false); } });
+      scheduleRemotePoll(st);
+    }).catch(function (e) { if (!e.authLost) { stopRemotePoll(); remoteMsg("操作失败", false); } });
   }
   function saveRemote() {
     var enabled = $("remoteEnabled").value === "1" ? "1" : "0";

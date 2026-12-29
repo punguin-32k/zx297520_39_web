@@ -220,6 +220,15 @@ int remote_available(void);
 int remote_probe(char *psline, int psz, int *pid);
 int remote_set_all(const char *enabled, const char *name, const char *uri, const char *port);
 
+/* tm.c */
+void tm_supervise_main(void);
+int tm_start(void);
+int tm_wait_gone(int pid, int ms);
+int tm_pid_alive(int pid);
+int tm_log_tail(char *out, int maxn);
+int tm_stop(const char *psline, int psz, int *pid_out);
+int tm_starting(void);
+
 /* http.c */
 u16 htons16(u16 v);
 void send_json(int fd, int code, const char *body);

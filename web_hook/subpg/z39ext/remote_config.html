@@ -29,11 +29,14 @@
           <div class="content">
             <div class="row form-group">
               <label class="col-xs-4 side-right" data-trans="remote_status"></label>
-              <div class="col-xs-5" id="remoteState" style="min-height:20px;padding-top:6px;"></div>
+              <div class="col-xs-5" style="padding-top:6px;">
+                <div id="remoteState" style="min-height:20px;"></div>
+                <pre id="remotePs" style="margin:4px 0 0;padding:6px 8px;background:#f4f8f8;border:1px solid #d6e4e2;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5;display:none;"></pre>
+              </div>
             </div>
             <div class="row form-group">
-              <label class="col-xs-4 side-right" data-trans="remote_ps"></label>
-              <div class="col-xs-5"><pre id="remotePs" style="margin:0;white-space:pre-wrap;word-break:break-all;min-height:20px;"></pre></div>
+              <label class="col-xs-4 side-right" data-trans="remote_log"></label>
+              <div class="col-xs-7"><pre id="remoteLog" style="margin:0;padding:8px 10px;background:#f4f8f8;border:1px solid #d6e4e2;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5;min-height:40px;"></pre></div>
             </div>
             <div class="row form-group">
               <label class="col-xs-4 side-right" for="remoteEnabled" data-trans="remote_enable"></label>

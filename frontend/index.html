@@ -267,10 +267,16 @@
       <section class="panel" id="panel-remote">
         <div class="card">
           <div class="card-head"><h2>远控配置</h2></div>
-          <div class="form-row"><label>运行状态</label><div class="val" id="remoteState">--</div></div>
           <div class="form-row top">
-            <label>ps 结果</label>
-            <div class="field-wrap wide"><pre id="remotePs" class="remote-ps"></pre></div>
+            <label>运行状态</label>
+            <div class="val" style="flex:1;min-width:0;">
+              <div id="remoteState">--</div>
+              <pre id="remotePs" class="remote-ps" style="margin:4px 0 0;display:none;"></pre>
+            </div>
+          </div>
+          <div class="form-row top">
+            <label>运行输出</label>
+            <div class="field-wrap wide"><pre id="remoteLog" class="remote-log"></pre></div>
           </div>
           <div class="form-row">
             <label for="remoteEnabled">是否启用远程控制程序</label>
@@ -289,7 +295,7 @@
             <button type="button" class="btn" id="btnRemoteRefresh">刷新</button>
             <button type="button" class="btn primary" id="btnRemoteSave">保存</button>
           </div>
-          <div class="form-note"><span class="help-icon">?</span><div>保存后写入 NV，重启设备后由系统按“是否启用”启动或停止远程控制程序（/bin/terminal_mgmt）。</div></div>
+          <div class="form-note"><span class="help-icon">?</span><div>保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），其运行输出显示在上方；重启后仍按“是否启用”自动启动。</div></div>
         </div>
       </section>
 

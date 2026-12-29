@@ -47,18 +47,40 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     });
   }
 
+  var startTimer = null;
+  function stopStartTimer() {
+    if (startTimer) { clearTimeout(startTimer); startTimer = null; }
+  }
+  function scheduleStartPoll(state) {
+    stopStartTimer();
+    if (state !== "starting") { return; }
+    if (!document.getElementById("remoteForm")) { return; }
+    startTimer = setTimeout(function () {
+      startTimer = null;
+      if (document.getElementById("remoteForm")) { refresh(false); }
+    }, 1000);
+  }
+
   function render(r) {
+    var state = r.state || "stopped";
     $("#remoteEnabled").val(r.enabled ? "1" : "0");
     $("#remoteName").val(r.server_name || "");
     $("#remoteUri").val(r.uri_field || "");
     $("#remotePort").val(r.server_port || "");
-    if (r.running) {
-      $("#remoteState").text(ti("remote_running", "运行中") + "（" + ti("remote_pid", "PID") + " " + (r.pid || 0) + "）").css("color", "#3f6b32");
-      $("#remotePs").text(r.ps || "");
+    if (state === "running") {
+      $("#remoteState").text(ti("remote_running", "运行中") + "|PID " + (r.pid || 0)).css("color", "#3f6b32");
+    } else if (state === "starting") {
+      $("#remoteState").text(ti("remote_starting", "启动中")).css("color", "#b06a1b");
     } else {
       $("#remoteState").text(ti("remote_stopped", "未运行")).css("color", "#9b3d2e");
-      $("#remotePs").text("-");
     }
+    if (r.ps) {
+      $("#remotePs").text(r.ps).show();
+    } else {
+      $("#remotePs").text("").hide();
+    }
+    $("#remoteLog").text(r.log ? r.log : ti("remote_log_empty", "暂无输出"));
+    scheduleStartPoll(state);
   }
 
   function refresh(showOk) {
@@ -68,9 +90,11 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
         render(r);
         if (showOk !== false) { showMsg(ti("remote_read_ok", "读取成功"), true); }
       } else {
+        stopStartTimer();
         showMsg(errorText(r), false);
       }
     }).fail(function () {
+      stopStartTimer();
       showMsg(ti("remote_fail", "操作失败"), false);
     });
   }
@@ -103,6 +127,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
 
   return {
     init: function () {
+      stopStartTimer();
       if (window.Z39EXT && window.Z39EXT.ensureI18n) { window.Z39EXT.ensureI18n(); }
       var container = document.getElementById("container");
       if (container) {

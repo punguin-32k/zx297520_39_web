@@ -14,7 +14,7 @@
 
 - **基带设置**：读取/写入 SN、IMEI、Wi-Fi MAC、LAN MAC（写 IMEI 走 `/dev/cpnv` + nvrofs 重挂载）
 - **TTL 设置**：读取/设置出站 TTL（1-255，常用 32/64/65/128）；写入 NV `ttl_value` 并持久化到 `/etc_rw/z39web_ttl`，立即设置 `ip_default_ttl` 与 `iptables mangle` TTL 规则（br0→ttl，wan1/eth0/wlan0-vxd→ttl+1），z39webd 启动时重新应用
-- **远控配置（仅 `-o szxf` 启用）**：仅在 `z39webd` 带 `-o szxf` 启动时提供（接口与两套 Web 页面入口按运行 profile 动态开放，其他情况接口返回 `not_supported`、页面不显示入口）；读取/设置 NV `terminal_mgmt_enable`（是否启用远程控制程序）、`TM_SERVER_NAME`（服务器域名）、`URI_FIELD`（服务器地址）、`TM_SERVER_PORT`（服务器端口）；实时执行 `ps` 检查 `/bin/terminal_mgmt` 是否在运行，运行中显示 PID 与 `ps` 结果，未运行显示“未运行”
+- **远控配置（仅 `-o szxf` 启用）**：仅在 `z39webd` 带 `-o szxf` 启动时提供（接口与两套 Web 页面入口按运行 profile 动态开放，其他情况接口返回 `not_supported`、页面不显示入口）；读取/设置 NV `terminal_mgmt_enable`（是否启用远程控制程序）、`TM_SERVER_NAME`（服务器域名）、`URI_FIELD`（服务器地址）、`TM_SERVER_PORT`（服务器端口）；保存后立即按“是否启用”启动/停止 `/bin/terminal_mgmt`（无需重启，重启后仍按 NV 自动启动）；运行状态分未运行 / 启动中（启动后 3 秒宽限期）/ 运行中|PID xxxx，运行状态区域内同时展示 `ps` 结果；通过 pty 捕获 `/bin/terminal_mgmt` 的 stdout/stderr 输出（最近 64KB，日志文件 `/tmp/terminal_mgmt.log`，接口返回末尾 4KB）并在页面“运行输出”中展示
 - **频段锁定**：读取支持/已锁/驻留频段，写入 `AT+ZLTEBAND` 并回读校验 + `CFUN=0/1` 复位
 - **小区锁定**：读取当前小区与锁定状态，`AT+ZLTELC` 锁定/解锁 + 回读校验
 - **附近小区**：单次触发 `AT+ZSCISCAN=?`、低频轮询 `AT+ZNCELLINFO?`（2 秒/最长 60 秒）、结果缓存与平滑耗时估计
@@ -44,6 +44,7 @@
 | `device/optimize.c` | `-o/--optimize <profile>` 运行时优化：按 profile 把原版 Web 重复功能 NV 置 0，并记录当前生效 profile（`optimize_active()`） |
 | `device/ttl.c` | TTL 读取/应用与启动恢复（NV `ttl_value`、`/etc_rw/z39web_ttl`、`ip_default_ttl`、iptables mangle 规则） |
 | `device/remote.c` | 远控配置：szxf 能力判断、NV 四项读写（`terminal_mgmt_enable`/`TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`）、`ps` 探测 `/bin/terminal_mgmt` 运行状态与 PID |
+| `device/tm.c` | 远控进程管理与输出捕获：`--tm-supervise` 在伪终端（pty）中启动 `/bin/terminal_mgmt` 并把 stdout/stderr 写入 `/tmp/terminal_mgmt.log`（64KB 上限）；`tm_start`/`tm_stop`/`tm_starting`/`tm_log_tail` |
 | `device/web.c` | 39 端口静态 Web 文件服务（默认根目录 `/etc_ro/z39_web`，`-s/--s` 可覆盖） |
 | `device/routes.c` | 请求解析、路由分发与各接口处理 |
 | `device/main.c` | 监听 socket、主循环与 `_start` 入口 |
@@ -108,6 +109,7 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 
 - 监听 `0.0.0.0:39`；不带 `-s` 时静态根目录默认为 `/etc_ro/z39_web`（独立前端目录）。该目录不存在时（例如只装了 `web_hook/` 外挂）除 API 外的请求一律返回 `{"result":"failure","error":"not_found"}`，不会回落到原版 `/etc_ro/web`。
 - 在 szxf SDK 设备（`nv get zcgmi` 返回 `SZXF`，原版路由表含 `#band_selection`，如 F231）上可加 `-o szxf`（如 `./z39webd -o szxf`）：启动时把原版 Web 的 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置；同时启用“远控配置”功能（`GET /optimize/status` 返回 `profile:"szxf"` 时接口与页面入口开放）；日志输出 `[z39webd] optimize szxf: <key>=0 ok`。
+- 远控输出捕获：安装器会推送包装脚本 `/sbin/terminal_mgmt`（默认 PATH 为 `/sbin:/usr/sbin:/bin:/usr/bin`，`/sbin` 优先于 `/bin`，因此原厂 `/etc/rc` 在 `terminal_mgmt_enable=1` 时执行的 `terminal_mgmt &` 会命中该脚本，不改动 `/etc/rc`）；脚本 `exec /usr/bin/z39webd --tm-supervise`，由 `device/tm.c` 分配 pty 并以 `/bin/terminal_mgmt` 真实路径启动原程序，使其 stdout 行缓冲并将输出写入 `/tmp/terminal_mgmt.log`（`/tmp` 为 tmpfs，重启清空）。保存远控配置时 `z39webd` 也通过同一 supervisor 立即重启/停止程序：`enabled=1` 时先停止旧进程再启动新进程（新服务器配置立即生效），`enabled=0` 时终止进程；`/tmp/terminal_mgmt.time` 记录启动时间戳，3 秒内状态显示“启动中”。
 - 浏览器访问 `http://<设备IP>:39/`，首次进入需登录（设备管理密码，默认 `admin`，与 goahead Web 共用 NV 登录态）；登录页提示“在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”。
 - 登录页配置（欢迎语称呼、登录提示、主题色、整面斜纹开关、头像、登录页背景）可在登录后于「登录页管理」中修改并实时预览，配置持久化在 `/etc_rw/z39web_login.conf`（/etc_rw -> /mnt/userdata/etc_rw）、`/etc_rw/z39web_avatar` 与 `/etc_rw/z39web_bg`；头像（最大边 512）与背景（最大边 1280）由浏览器端画布自动缩放并重编码为 JPEG 后上传（分别控制在 180KB / 300KB 以内，服务端上限 200KB / 320KB）。
 - 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
@@ -133,7 +135,7 @@ python web_hook/install_hook.py <原版 web 根目录>
 `installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，通过自带的 `adb.exe`（不入库）把 `web_hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
 
 - 「检测设备」：`adb devices` → 读 `cr_version`、`nv get zcgmi`（`SZXF` 即 szxf SDK）、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK；
-- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立前端 `frontend/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动（szxf SDK，即 `zcgmi=SZXF`，自动附加 `-o szxf`，即启用运行时 Web 优化与远控配置）→ 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
+- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）、`/sbin/terminal_mgmt`（755，远控输出捕获包装脚本）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立前端 `frontend/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动（szxf SDK，即 `zcgmi=SZXF`，自动附加 `-o szxf`，即启用运行时 Web 优化与远控配置）→ 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
 - 「卸载 / 恢复」：删除推送文件（含 `/etc_ro/z39_web` 控制台）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
 - 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1）。
 
@@ -160,8 +162,8 @@ python web_hook/install_hook.py <原版 web 根目录>
 | `POST /auth/login` | `password=<管理密码>` | 校验 NV `admin_Password` 并写入 goahead 登录态（`loginfo=ok`/`user_ip_addr`/`user_login_timemark`）；成功 `{"result":"success","login":true,"timeout":600}`；错误 `missing_password` / `invalid_password` |
 | `POST /auth/logout` | — | 清除登录态并返回 `{"result":"success"}` |
 | `GET /optimize/status` | — | 无需登录；返回当前 `-o/--optimize` 生效的 profile：`{"result":"success","profile":"szxf"}`（未带 `-o` 或非 szxf 时 `profile:""`）；两套前端的“远控配置”入口据此显示/隐藏 |
-| `GET /remote/status` | 需登录；仅 `-o szxf` | 返回远控配置与运行状态：`{"result":"success","enabled":false,"server_name":"ww.zidianmao.cn","uri_field":"/wifi/xin_feng_wei_ye/statusUpdate","server_port":"80","running":false,"pid":0,"ps":""}`；`enabled` 取 NV `terminal_mgmt_enable`（`"1"` 为 true），`server_name`/`uri_field`/`server_port` 取 NV `TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`；`running` 由 `ps` 探测 `/bin/terminal_mgmt`，运行中返回进程 PID 与 `ps` 首行；未启用 `-o szxf` 返回 `not_supported` |
-| `POST /remote/set` | 需登录；仅 `-o szxf`；`enabled=0/1`、`server_name`、`uri_field`、`server_port` | 依次 `nv set` 写入 `terminal_mgmt_enable`、`TM_SERVER_NAME`、`URI_FIELD`、`TM_SERVER_PORT`；`server_name`（≤128）/`uri_field`（≤160）不得含空格，`server_port` 为 1-65535 数字；成功 `{"result":"success"}`；错误 `invalid_enabled`/`invalid_server_name`/`invalid_uri`/`invalid_port`/`write_failed`/`not_supported` |
+| `GET /remote/status` | 需登录；仅 `-o szxf` | 返回远控配置与运行状态：`{"result":"success","enabled":false,"server_name":"ww.zidianmao.cn","uri_field":"/wifi/xin_feng_wei_ye/statusUpdate","server_port":"80","state":"stopped","pid":0,"ps":"","log":""}`；`enabled` 取 NV `terminal_mgmt_enable`（`"1"` 为 true），`server_name`/`uri_field`/`server_port` 取 NV `TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`；`state` 为 `stopped`（未运行）/`starting`（启动中：进程存在或启动时间戳在 3 秒内）/`running`（运行中）；`pid` 与 `ps` 由 `ps` 探测 `/bin/terminal_mgmt` 得到（运行状态区域内展示）；`log` 为 `/tmp/terminal_mgmt.log` 末尾最多 4KB 输出；未启用 `-o szxf` 返回 `not_supported` |
+| `POST /remote/set` | 需登录；仅 `-o szxf`；`enabled=0/1`、`server_name`、`uri_field`、`server_port` | 依次 `nv set` 写入 `terminal_mgmt_enable`、`TM_SERVER_NAME`、`URI_FIELD`、`TM_SERVER_PORT`，随后立即生效：`enabled=1` 时若已有进程先停止再通过 pty supervisor 启动新进程，`enabled=0` 时停止进程；`server_name`（≤128）/`uri_field`（≤160）不得含空格，`server_port` 为 1-65535 数字；成功 `{"result":"success"}`；错误 `invalid_enabled`/`invalid_server_name`/`invalid_uri`/`invalid_port`/`write_failed`/`not_supported` |
 | `GET /ttl/status` | 需登录 | 返回当前 TTL `{"result":"success","ttl":64}`（依次取 `/etc_rw/z39web_ttl`、NV `ttl_value`、`/proc/sys/net/ipv4/ip_default_ttl`） |
 | `POST /ttl/set` | 需登录；`ttl=<1-255>` | 写 NV `ttl_value` 并持久化到 `/etc_rw/z39web_ttl`，立即设置 `ip_default_ttl` 与 `iptables mangle` TTL 规则（br0→ttl，wan1/eth0/wlan0-vxd→ttl+1）；返回 `ttl`；错误 `invalid_ttl`/`write_failed` |
 | `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |

@@ -100,6 +100,12 @@ void c_main(long *sp) {
     const char *optimize = 0;
     int ignore_lock = 0;
 
+    /* internal helper mode used by the /sbin/terminal_mgmt wrapper */
+    if (argc >= 2 && seq(argv[1], "--tm-supervise") == 0) {
+        tm_supervise_main();
+        sys_exit(0);
+    }
+
     for (i = 1; i < argc; i++) {
         char *a = argv[i];
         if (seq(a, "--") == 0) {

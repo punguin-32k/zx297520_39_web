@@ -12,6 +12,7 @@ dotnet build -c Release -v m
 mkdir -p dist/payload/js/z39ext dist/payload/subpg/z39ext dist/adb
 mkdir -p dist/payload/frontend/css dist/payload/frontend/js dist/payload/frontend/assets
 cp -f ../device/z39webd dist/payload/z39webd
+cp -f terminal_mgmt dist/payload/terminal_mgmt
 cp -f ../web_hook/js/z39ext/*.js dist/payload/js/z39ext/
 cp -f ../web_hook/subpg/z39ext/*.html dist/payload/subpg/z39ext/
 cp -f ../frontend/index.html ../frontend/favicon.svg dist/payload/frontend/

@@ -280,17 +280,25 @@ void handle_client(int cfd, const char *client_ip) {
     }
 
     if (seq(method, "GET") == 0 && seq(path, "/remote/status") == 0) {
-        char json[1600], *jp = json;
+        static char rlog[4097];
+        static char rjson[32768];
+        char *jp = rjson;
         char en[8], name[160], uri[200], port[16], psline[256];
-        int pid = 0, running;
+        const char *state;
+        int pid = 0, running, starting;
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
         if (!remote_available()) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
-        en[0] = name[0] = uri[0] = port[0] = 0;
+        en[0] = name[0] = uri[0] = port[0] = psline[0] = 0;
         nv_get("terminal_mgmt_enable", en, (int)sizeof(en));
         nv_get("TM_SERVER_NAME", name, (int)sizeof(name));
         nv_get("URI_FIELD", uri, (int)sizeof(uri));
         nv_get("TM_SERVER_PORT", port, (int)sizeof(port));
         running = remote_probe(psline, (int)sizeof(psline), &pid);
+        starting = tm_starting();
+        if (running) state = starting ? "starting" : "running";
+        else state = starting ? "starting" : "stopped";
+        rlog[0] = 0;
+        tm_log_tail(rlog, (int)sizeof(rlog));
         jp = append(jp, "{\"result\":\"success\",\"enabled\":");
         jp = append(jp, seq(en, "1") == 0 ? "true" : "false");
         jp = append(jp, ",\"server_name\":\"");
@@ -299,24 +307,27 @@ void handle_client(int cfd, const char *client_ip) {
         jp = append_json_esc(jp, uri);
         jp = append(jp, "\",\"server_port\":\"");
         jp = append_json_esc(jp, port);
-        jp = append(jp, "\",\"running\":");
-        jp = append(jp, running ? "true" : "false");
-        jp = append(jp, ",\"pid\":");
+        jp = append(jp, "\",\"state\":\"");
+        jp = append(jp, state);
+        jp = append(jp, "\",\"pid\":");
         jp = append_int(jp, running ? pid : 0);
         jp = append(jp, ",\"ps\":\"");
         jp = append_json_esc(jp, running ? psline : "");
+        jp = append(jp, "\",\"log\":\"");
+        jp = append_json_esc(jp, rlog);
         jp = append(jp, "\"}");
         *jp = 0;
-        send_json(cfd, 200, json);
+        send_json(cfd, 200, rjson);
         sys_close(cfd); return;
     }
 
     if (seq(method, "POST") == 0 && seq(path, "/remote/set") == 0) {
-        char en[8], name[160], uri[200], port[16];
+        char en[8], name[160], uri[200], port[16], psline[256];
         long pv;
+        int was, tpid = 0;
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
         if (!remote_available()) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
-        en[0] = name[0] = uri[0] = port[0] = 0;
+        en[0] = name[0] = uri[0] = port[0] = psline[0] = 0;
         if (query) {
             get_param(query, "enabled", en, (int)sizeof(en));
             get_param(query, "server_name", name, (int)sizeof(name));
@@ -336,6 +347,18 @@ void handle_client(int cfd, const char *client_ip) {
         pv = parse_dec(port);
         if (pv < 1 || pv > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
         if (remote_set_all(en, name, uri, port) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
+        was = remote_probe(psline, (int)sizeof(psline), &tpid);
+        if (seq(en, "0") == 0) {
+            if (was && tm_stop(psline, (int)sizeof(psline), &tpid)) {
+                logmsg("[z39webd] remote tm stopped\n");
+            } else if (!was) {
+                sys_unlink("/tmp/terminal_mgmt.time");
+            }
+        } else {
+            if (was) tm_stop(psline, (int)sizeof(psline), &tpid);
+            if (tm_start() != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
+            logmsg("[z39webd] remote tm started\n");
+        }
         logmsg("[z39webd] remote set ok\n");
         send_json(cfd, 200, "{\"result\":\"success\"}");
         sys_close(cfd); return;

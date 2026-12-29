@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ -x /usr/bin/z39webd ]; then
+    exec /usr/bin/z39webd --tm-supervise "$@"
+fi
+exec /bin/terminal_mgmt "$@"

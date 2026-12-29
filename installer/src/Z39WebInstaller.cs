@@ -228,6 +228,11 @@ namespace Z39Web
                 err = "缺少 payload/frontend（ZX297520 控制台前端，请把发布包完整解压）";
                 return false;
             }
+            if (!File.Exists(Path.Combine(payload, "terminal_mgmt")))
+            {
+                err = "缺少 payload/terminal_mgmt（远控日志捕获包装脚本，请把发布包完整解压）";
+                return false;
+            }
             if (Dev.RootFs != "jffs2")
             {
                 err = "当前 rootfs 类型为 " + Dev.RootFs + "，本版本仅支持 jffs2 设备（remount rw 后写入）。";
@@ -260,6 +265,9 @@ namespace Z39Web
             if (!Push(S, Path.Combine(payload, "z39webd"), "/usr/bin/z39webd", out o)) { err = "推送 z39webd 失败: " + o; return false; }
             Shell(S, "chmod 755 /usr/bin/z39webd", out o);
             Say("z39webd 已推送 (/usr/bin/z39webd)");
+            if (!Push(S, Path.Combine(payload, "terminal_mgmt"), "/sbin/terminal_mgmt", out o)) { err = "推送 terminal_mgmt 包装脚本失败: " + o; return false; }
+            Shell(S, "chmod 755 /sbin/terminal_mgmt", out o);
+            Say("terminal_mgmt 包装脚本已推送 (/sbin/terminal_mgmt，捕获远控输出)");
 
             // 4. push web hook files
             string jsDir = Path.Combine(payload, "js");
@@ -433,8 +441,9 @@ namespace Z39Web
             string sh = "#!/bin/sh\n" +
                 "pkill z39webd 2>/dev/null\n" +
                 "killall z39webd 2>/dev/null\n" +
+                "killall terminal_mgmt 2>/dev/null\n" +
                 "sleep 1\n" +
-                "rm -f /usr/bin/z39webd\n" +
+                "rm -f /usr/bin/z39webd /sbin/terminal_mgmt /tmp/terminal_mgmt.log /tmp/terminal_mgmt.time\n" +
                 "rm -rf /etc_ro/web/js/z39ext /etc_ro/web/subpg/z39ext /etc_ro/z39_web\n" +
                 "if [ -f /mnt/userdata/z39_bak/index.html.stock ]; then cp /mnt/userdata/z39_bak/index.html.stock /etc_ro/web/index.html; chmod 644 /etc_ro/web/index.html; fi\n" +
                 "if [ -f /mnt/userdata/z39_bak/rm_dev.sh.stock ]; then cp /mnt/userdata/z39_bak/rm_dev.sh.stock /sbin/rm_dev.sh; chmod 755 /sbin/rm_dev.sh; fi\n" +
@@ -660,7 +669,7 @@ namespace Z39Web
         void OnInstallClick(object sender, EventArgs e)
         {
             if (busy) { return; }
-            if (MessageBox.Show("将向设备写入 z39webd 并修改 /etc_ro/web 与 /sbin/rm_dev.sh，继续？", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
+            if (MessageBox.Show("将向设备写入 z39webd、/sbin/terminal_mgmt 并修改 /etc_ro/web 与 /sbin/rm_dev.sh，继续？", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
             SetState("正在安装...");
             Thread t = new Thread(delegate()
@@ -700,7 +709,7 @@ namespace Z39Web
         void OnUninstallClick(object sender, EventArgs e)
         {
             if (busy) { return; }
-            if (MessageBox.Show("将删除已安装的扩展并恢复备份的 index.html 与 /sbin/rm_dev.sh，继续？", "卸载 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
+            if (MessageBox.Show("将删除已安装的扩展与 /sbin/terminal_mgmt 并恢复备份的 index.html 与 /sbin/rm_dev.sh，继续？", "卸载 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
             SetState("正在卸载...");
             Thread t = new Thread(delegate()
