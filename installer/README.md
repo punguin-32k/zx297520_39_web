@@ -11,7 +11,6 @@ Z39WebInstaller.exe.config
 payload/
   bin/
     z39webd                 # build/z39webd 交叉编译产物
-    terminal_mgmt           # resources/terminal_mgmt → 设备 /sbin/terminal_mgmt（755）
   web/
     hook/
       js/z39ext/*.js        # web/hook/js/z39ext/*
@@ -36,6 +35,10 @@ cd installer && ./build.sh     # 编译安装器 + 组装 dist/（可用 ADB_SRC
 
 需要 .NET SDK（`dotnet build`，`TargetFramework=net35`，通过 `Microsoft.NETFramework.ReferenceAssemblies.net35` 引用程序集）。
 
+版本号统一维护在仓库根目录的 `version` 文件（无扩展名，内容如 `1.0.0`，可带 `v` 前缀）；`installer/build.sh` 读取它生成 `src/BuildInfo.g.cs` 并写入程序。安装器启动时会异步请求 `https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version`，若远端版本高于当前版本，在左侧品牌区显示「发现新版本 vX.Y.Z」并在日志中记录（网络不可用时静默忽略）。
+
+> `/bin/terminal_mgmt` 是设备自带的 ZTE SDK 组件，安装器不打包、不推送也不替换它（`payload/` 中不包含 terminal_mgmt）。
+
 ## 命令行模式
 
 ```sh
@@ -49,29 +52,29 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 ## 使用
 
 1. 设备用 USB 连接电脑并确认 `adb devices` 可见（`adb` 驱动已装）。
-2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识），弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」，列表项显示 `IMEI · adb 序列号`；选择后连接该设备并显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。取不到 IMEI 时显示「未知 IMEI · 序列号」。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`，单台设备时同样带 `-s`。
-3. 「安装 Web 扩展」：
+2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识）。仅 1 台设备时直接自动选中（日志记录「仅检测到 1 台设备，自动选择: IMEI · 序列号」），多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（列表项显示 `IMEI · adb 序列号`）；连接后显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。取不到 IMEI 时显示「未知 IMEI · 序列号」。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`，单台设备时同样带 `-s`。
+3. 「安装 Web 扩展」：点击后弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，确认后执行：
    - `mount -o remount,rw /` 把可写的 jffs2 rootfs 临时改为可写（仅支持 jffs2 设备；squashfs 设备会提示不支持）。
    - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rm_dev.sh.stock`，只在首次备份）。
    - 推送 `payload/bin/z39webd` → `/usr/bin/z39webd`（chmod 755）。
-   - 推送 `payload/bin/terminal_mgmt`（源文件 `resources/terminal_mgmt`）→ `/sbin/terminal_mgmt`（chmod 755）：默认 PATH 中 `/sbin` 在 `/bin` 之前，原厂 `/etc/rc` 在 `terminal_mgmt_enable=1` 时执行 `terminal_mgmt &` 会命中该脚本并 `exec /usr/bin/z39webd --tm-supervise`，由 z39webd 在 pty 中启动真实的 `/bin/terminal_mgmt` 并把输出写入 `/tmp/terminal_mgmt.log`（不改 `/etc/rc`）；z39webd 不存在时脚本回退为直接 `exec /bin/terminal_mgmt`。
+   - 清理旧版安装器遗留的 `/sbin/terminal_mgmt` 包装脚本（若存在）；设备自带的 `/bin/terminal_mgmt` 为 ZTE SDK 组件，安装器不打包、不推送也不替换。
    - 推送 `payload/web/hook/js/z39ext/*`、`payload/web/hook/subpg/z39ext/*` → `/etc_ro/web/` 对应目录。
    - 推送 `payload/web/console/*`（源目录 `web/console/`）→ `/etc_ro/z39_web/`（独立 Web 控制台「ZX297520 控制台」，直接访问 `http://设备:39/`；未安装时 39 根路径返回 `not_found`）。
    - `index.html` 在 `</body>` 前注入 `<script src="js/z39ext/hook.js"></script>`（已存在则跳过）。
    - `/sbin/rm_dev.sh` 末尾追加 z39webd 开机自启段（已存在则跳过）并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）。原版 `/etc/rc` 中有 `sh /sbin/rm_dev.sh` 调用，改它不动 `/etc/rc`，即使脚本出问题也只会导致 z39webd 不自启，不会影响系统启动；若检测到旧版安装器写进 `/etc/rc` 的 z39webd 段会自动从 `rc.stock` 还原。
    - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（服务独立控制台；旧版安装器写的不带 `-s` 的启动行会自动升级）；检测到 szxf SDK（`nv get zcgmi` 返回 `SZXF`）时自动附加 `-o szxf`（启动时把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置，并启用「远控配置」功能；旧启动行会自动补上 `-o szxf`），通过 `adb forward` 请求 `/auth/status` 校验版本与控制台首页，然后恢复 `mount -o remount,ro /`。
-4. 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除 `/usr/bin/z39webd`、`/sbin/terminal_mgmt`、`/etc_ro/web/{js,subpg}/z39ext`、`/etc_ro/z39_web` 以及 `/tmp/terminal_mgmt.log`、`/tmp/terminal_mgmt.time`，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。
+4. 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除 `/usr/bin/z39webd`、旧版 `/sbin/terminal_mgmt`（若存在）、`/etc_ro/web/{js,subpg}/z39ext`、`/etc_ro/z39_web` 以及 `/tmp/terminal_mgmt.log`、`/tmp/terminal_mgmt.time`，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。
 
 ## 界面与版本
 
-界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后先弹出与主题一致的单选设备弹窗（标题为「当前已连接x台设备，请选择需要连接的设备」，选项显示 `IMEI · adb 序列号`，默认选中第一台，支持单击选择、双击或 Enter 连接、Esc 取消），确认后填充字段并在日志框记录 `检测成功: IMEI · 序列号`。即使只有 1 台设备也会弹出确认。
+界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要与版本信息）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后：仅 1 台设备时直接自动选中并填充字段；多台设备时弹出与主题一致的单选设备弹窗（标题为「当前已连接x台设备，请选择需要连接的设备」，选项显示 `IMEI · adb 序列号`，默认选中第一台，支持单击选择、双击或 Enter 连接、Esc 取消），确认后填充字段并在日志框记录 `检测成功: IMEI · 序列号`。
 
-安装器版本号统一维护在 `src/Z39WebInstaller.cs` 的 `Tools.Version`（当前 `1.0.0`，格式 `vx.x.x`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.0」。
+点击「安装 Web 扩展」时弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」。安装器版本号取自仓库根目录 `version` 文件（当前 `1.0.0`，格式 `vx.x.x`；`build.sh` 生成 `src/BuildInfo.g.cs`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.0」；启动时异步拉取仓库远端 `version` 检查更新，若远端版本更高则在左侧显示「发现新版本 vX.Y.Z」并写入日志。
 
 ## 适配的 SDK 差异（web/hook）
 
 - **MZ805 SDK**（如 qrzl 固件）：侧栏 = 省电/路由/防火墙/5 个扩展页/FOTA/USSD/DDNS/其他。
-- **szxf SDK**（`nv get zcgmi` = `SZXF`，如 F231）：侧栏 = 省电/路由/防火墙/5 个扩展页/远控配置/其他；TTL 设置改由 z39web 的「模组设置」页提供（`/ttl/status`、`/ttl/set`，持久化到 `/etc_rw/z39web_ttl`）；「远控配置」页仅在 z39webd 以 `-o szxf` 运行时出现（原版 Web 外挂在探测到 `GET :39/optimize/status` 返回 `profile=szxf` 后动态注册 `#remote_config` 路由与菜单，独立控制台显示「远控配置」标签页），页面上方“程序状态”按 `/bin/terminal_mgmt` 是否存在显示“远控程序可用，当前远控受到支持”或“远控文件不存在”（`/remote/status` 的 `available` 字段）；运行状态分“未运行 / 启动中（启动后 3 秒宽限期）/ 运行中|PID xxxx”，`ps` 结果直接显示在运行状态区域内；保存 NV `terminal_mgmt_enable`（是否启用远程控制程序）、`TM_SERVER_NAME`（服务器域名）、`URI_FIELD`（服务器地址）、`TM_SERVER_PORT`（服务器端口）后立即启动/停止 `/bin/terminal_mgmt`（`enabled=1` 先停旧进程再起新进程使新配置生效，`enabled=0` 立即停止），无需重启；通过 `/sbin/terminal_mgmt` 包装脚本 + `z39webd --tm-supervise` 在 pty 中启动程序并捕获 stdout/stderr 到 `/tmp/terminal_mgmt.log`（64KB 上限），页面“运行输出”展示末尾 4KB（`/remote/status` 的 `log` 字段），开机时原厂 `/etc/rc` 的 `terminal_mgmt &` 同样经该包装脚本被捕获；未带 `-o szxf` 时接口返回 `not_supported` 且页面不显示入口。
+- **szxf SDK**（`nv get zcgmi` = `SZXF`，如 F231）：侧栏 = 省电/路由/防火墙/5 个扩展页/远控配置/其他；TTL 设置改由 z39web 的「模组设置」页提供（`/ttl/status`、`/ttl/set`，持久化到 `/etc_rw/z39web_ttl`）；「远控配置」页仅在 z39webd 以 `-o szxf` 运行时出现（原版 Web 外挂在探测到 `GET :39/optimize/status` 返回 `profile=szxf` 后动态注册 `#remote_config` 路由与菜单，独立控制台显示「远控配置」标签页），页面上方“程序状态”按 `/bin/terminal_mgmt` 是否存在显示“远控程序可用，当前远控受到支持”或“远控文件不存在”（`/remote/status` 的 `available` 字段）；运行状态分“未运行 / 启动中（启动后 3 秒宽限期）/ 运行中|PID xxxx”，`ps` 结果直接显示在运行状态区域内；保存 NV `terminal_mgmt_enable`（是否启用远程控制程序）、`TM_SERVER_NAME`（服务器域名）、`URI_FIELD`（服务器地址）、`TM_SERVER_PORT`（服务器端口）后立即启动/停止 `/bin/terminal_mgmt`（`enabled=1` 先停旧进程再起新进程使新配置生效，`enabled=0` 立即停止），无需重启；通过 `daemon/tm.c` 的 pty supervisor（`z39webd --tm-supervise`/`tm_start`）在 pty 中启动设备自带的 `/bin/terminal_mgmt` 并捕获 stdout/stderr 到 `/tmp/terminal_mgmt.log`（64KB 上限），页面“运行输出”展示末尾 4KB（`/remote/status` 的 `log` 字段），开机时原厂 `/etc/rc` 直接启动的 `/bin/terminal_mgmt` 会在 z39webd 启动约 3 秒后被 `remote_boot_adopt` 接管（停止后以 pty supervisor 重启）以继续捕获；未带 `-o szxf` 时接口返回 `not_supported` 且页面不显示入口。
   `hook.js` 检测原版路由表是否含 `#band_selection` 后，在 z39ext 工具页自动去掉 USSD/FOTA/DDNS 项，并隐藏原版重复入口（`#frmAtCmd` AT 命令框、`.setImei` IMEI 设置、`.setTTLForm` TTL 设置、「基带调试」标题、各页面侧栏的「频段选择」链接）；安装器同时给 z39webd 加 `-o szxf` 把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0 并启用远控配置。
 - 设备 SN（`AT+BOARDNUM?`）在 F231 上为 14 位字母数字（如 `XF251402003292`），z39webd 与页面的 SN 校验已从纯数字放宽为 `[0-9A-Za-z]{14}`。
 

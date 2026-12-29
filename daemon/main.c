@@ -100,7 +100,7 @@ void c_main(long *sp) {
     const char *optimize = 0;
     int ignore_lock = 0;
 
-    /* internal helper mode used by the /sbin/terminal_mgmt wrapper */
+    /* internal helper mode: pty supervisor for /bin/terminal_mgmt */
     if (argc >= 2 && seq(argv[1], "--tm-supervise") == 0) {
         tm_supervise_main();
         sys_exit(0);
@@ -234,6 +234,7 @@ void c_main(long *sp) {
     if (sc6(SYS_bind, sfd, (long)&sa, sizeof(sa), 0, 0, 0) < 0) { logmsg("[z39webd] bind failed\n"); sys_exit(2); }
     if (sc6(SYS_listen, sfd, 16, 0, 0, 0, 0) < 0) { logmsg("[z39webd] listen failed\n"); sys_exit(3); }
     g_listen_fd = sfd;
+    remote_boot_adopt();
     for (;;) {
         struct sockaddr_in cli;
         int clen = sizeof(cli);

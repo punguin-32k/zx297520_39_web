@@ -8,12 +8,12 @@
  *
  *   This module runs it on a pseudo terminal (line buffered stdout) and copies
  *   everything the daemon writes into TM_LOG_PATH, so the web pages can show
- *   the recent output.  It is used in two ways:
- *     - /sbin/terminal_mgmt (installed wrapper) shadows /bin/terminal_mgmt in
- *       the default PATH and execs `z39webd --tm-supervise`, so the stock
- *       /etc/rc boot block is captured without modifying /etc/rc;
+ *   the recent output.  It is used in these ways:
  *     - the 39-port API (POST /remote/set) forks a supervisor when the remote
- *       control daemon is enabled at runtime.
+ *       control daemon is enabled/restarted at runtime;
+ *     - remote_boot_adopt() (daemon/remote.c) takes over the stock /etc/rc
+ *       started process shortly after boot and restarts it under a supervisor;
+ *     - `z39webd --tm-supervise` is kept as an internal/debug entry point.
  */
 
 #define SYS_setsid 66

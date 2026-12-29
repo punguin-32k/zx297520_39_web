@@ -11,6 +11,27 @@ if [ ! -f ../build/z39webd ]; then
     echo "error: ../build/z39webd not found; run ./build.sh in the repository root first" >&2
     exit 1
 fi
+if [ ! -f ../version ]; then
+    echo "error: ../version not found" >&2
+    exit 1
+fi
+
+VERSION="$(tr -d ' \r\n\t' < ../version)"
+VERSION="${VERSION#v}"
+if [ -z "$VERSION" ]; then
+    echo "error: ../version is empty" >&2
+    exit 1
+fi
+cat > src/BuildInfo.g.cs <<EOF
+namespace Z39Web
+{
+    internal static class BuildInfo
+    {
+        public const string Version = "$VERSION";
+    }
+}
+EOF
+echo "installer version: $VERSION"
 
 dotnet build -c Release -v m
 
@@ -19,7 +40,6 @@ mkdir -p dist/payload/bin dist/adb
 mkdir -p dist/payload/web/hook/js/z39ext dist/payload/web/hook/subpg/z39ext
 mkdir -p dist/payload/web/console/css dist/payload/web/console/js dist/payload/web/console/assets
 cp -f ../build/z39webd dist/payload/bin/z39webd
-cp -f resources/terminal_mgmt dist/payload/bin/terminal_mgmt
 cp -f ../web/hook/js/z39ext/*.js dist/payload/web/hook/js/z39ext/
 cp -f ../web/hook/subpg/z39ext/*.html dist/payload/web/hook/subpg/z39ext/
 cp -f ../web/console/index.html ../web/console/favicon.svg dist/payload/web/console/

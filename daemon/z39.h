@@ -217,6 +217,7 @@ int ttl_boot_apply(void);
 
 /* remote.c */
 int remote_available(void);
+void remote_boot_adopt(void);
 int remote_probe(char *psline, int psz, int *pid);
 int remote_set_all(const char *enabled, const char *name, const char *uri, const char *port);
 

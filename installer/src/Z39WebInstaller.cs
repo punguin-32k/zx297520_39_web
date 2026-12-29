@@ -15,7 +15,34 @@ namespace Z39Web
 {
     public static class Tools
     {
-        public const string Version = "1.0.0";
+        public const string Version = BuildInfo.Version;
+        public const string VersionUrl = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version";
+
+        public static string NormalizeVersion(string s)
+        {
+            if (s == null) { return ""; }
+            string v = s.Trim();
+            if (v.Length > 0 && (v[0] == 'v' || v[0] == 'V')) { v = v.Substring(1); }
+            int cut = v.IndexOfAny(new char[] { '\r', '\n', ' ', '\t' });
+            if (cut >= 0) { v = v.Substring(0, cut); }
+            return v;
+        }
+
+        public static int CompareVersion(string a, string b)
+        {
+            string[] pa = NormalizeVersion(a).Split('.');
+            string[] pb = NormalizeVersion(b).Split('.');
+            int n = pa.Length > pb.Length ? pa.Length : pb.Length;
+            for (int i = 0; i < n; i++)
+            {
+                int va = 0, vb = 0;
+                if (i < pa.Length) { int.TryParse(pa[i], out va); }
+                if (i < pb.Length) { int.TryParse(pb[i], out vb); }
+                if (va < vb) { return -1; }
+                if (va > vb) { return 1; }
+            }
+            return 0;
+        }
 
         public static string BaseDir
         {
@@ -271,11 +298,6 @@ namespace Z39Web
                 err = "缺少 payload/web/console（ZX297520 控制台前端，请把发布包完整解压）";
                 return false;
             }
-            if (!File.Exists(Path.Combine(Path.Combine(payload, "bin"), "terminal_mgmt")))
-            {
-                err = "缺少 payload/bin/terminal_mgmt（远控日志捕获包装脚本，请把发布包完整解压）";
-                return false;
-            }
             if (Dev.RootFs != "jffs2")
             {
                 err = "当前 rootfs 类型为 " + Dev.RootFs + "，本版本仅支持 jffs2 设备（remount rw 后写入）。";
@@ -308,9 +330,8 @@ namespace Z39Web
             if (!Push(S, Path.Combine(Path.Combine(payload, "bin"), "z39webd"), "/usr/bin/z39webd", out o)) { err = "推送 z39webd 失败: " + o; return false; }
             Shell(S, "chmod 755 /usr/bin/z39webd", out o);
             Say("z39webd 已推送 (/usr/bin/z39webd)");
-            if (!Push(S, Path.Combine(Path.Combine(payload, "bin"), "terminal_mgmt"), "/sbin/terminal_mgmt", out o)) { err = "推送 terminal_mgmt 包装脚本失败: " + o; return false; }
-            Shell(S, "chmod 755 /sbin/terminal_mgmt", out o);
-            Say("terminal_mgmt 包装脚本已推送 (/sbin/terminal_mgmt，捕获远控输出)");
+            Shell(S, "if [ -f /sbin/terminal_mgmt ]; then rm -f /sbin/terminal_mgmt; echo Z39_TMWRAP_CLEANED; fi", out o);
+            if (o.IndexOf("Z39_TMWRAP_CLEANED") >= 0) { Say("已移除旧版 /sbin/terminal_mgmt 包装脚本（保留设备自带 /bin/terminal_mgmt）"); }
 
             // 4. push web hook files
             string jsDir = Path.Combine(Path.Combine(Path.Combine(payload, "web"), "hook"), "js");
@@ -638,6 +659,7 @@ namespace Z39Web
         public string SmallText = "ZX297520 · -- · --";
         public string MetaLine = "ZX297520 控制台 · z39webd 1.0.0";
         public string VersionLine = "安装器";
+        public string UpdateLine = "";
 
         public BrandPanel()
         {
@@ -700,8 +722,10 @@ namespace Z39Web
                 y += Math.Max(20, (int)Math.Ceiling(subSz.Height)) + 10;
                 g.DrawString(SmallText, fSmall, dim3, tx, y);
                 float my = h - 60;
+                if (UpdateLine.Length > 0) { my -= 19; }
                 g.DrawString(MetaLine, fSmall, dim3, padX, my);
                 g.DrawString(VersionLine, fSmall, dim3, padX, my + 19);
+                if (UpdateLine.Length > 0) { g.DrawString(UpdateLine, fSmall, high, padX, my + 38); }
             }
         }
     }
@@ -1009,6 +1033,39 @@ namespace Z39Web
             txtLog.Dock = DockStyle.Fill;
             logWrap.Controls.Add(txtLog);
             LayoutLog();
+            CheckUpdateAsync();
+        }
+
+        void CheckUpdateAsync()
+        {
+            Thread t = new Thread(delegate()
+            {
+                try
+                {
+                    try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
+                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(Tools.VersionUrl);
+                    req.Timeout = 4000;
+                    req.ReadWriteTimeout = 4000;
+                    req.UserAgent = "Z39WebInstaller/" + Tools.Version;
+                    using (WebResponse resp = req.GetResponse())
+                    using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        string remote = Tools.NormalizeVersion(sr.ReadToEnd());
+                        if (remote.Length > 0 && Tools.CompareVersion(remote, Tools.Version) > 0)
+                        {
+                            this.Invoke(new MethodInvoker(delegate
+                            {
+                                brand.UpdateLine = "发现新版本 v" + remote;
+                                brand.RefreshText();
+                                AppendLog("发现新版本 v" + remote + "（当前 v" + Tools.Version + "）");
+                            }));
+                        }
+                    }
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         void LayoutLog()
@@ -1147,11 +1204,24 @@ namespace Z39Web
                         return;
                     }
                     AdbDevice chosen = null;
+                    bool needDialog = devs.Count > 1;
+                    if (!needDialog)
+                    {
+                        chosen = devs[0];
+                        if (showLog)
+                        {
+                            string autoId = chosen.Imei.Length > 0 ? chosen.Imei : "未知 IMEI";
+                            AppendLog("仅检测到 1 台设备，自动选择: " + autoId + " · " + chosen.Serial);
+                        }
+                    }
                     this.Invoke(new MethodInvoker(delegate
                     {
-                        using (DeviceSelectDialog dlg = new DeviceSelectDialog(devs))
+                        if (needDialog)
                         {
-                            if (dlg.ShowDialog(this) == DialogResult.OK) { chosen = dlg.Selected; }
+                            using (DeviceSelectDialog dlg = new DeviceSelectDialog(devs))
+                            {
+                                if (dlg.ShowDialog(this) == DialogResult.OK) { chosen = dlg.Selected; }
+                            }
                         }
                         if (chosen == null)
                         {
@@ -1217,7 +1287,7 @@ namespace Z39Web
         void OnInstallClick(object sender, EventArgs e)
         {
             if (busy) { return; }
-            if (MessageBox.Show("将向设备写入 z39webd、/sbin/terminal_mgmt 并修改 /etc_ro/web 与 /sbin/rm_dev.sh，继续？", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
+            if (MessageBox.Show("是否确认安装zte_39_web(v" + Tools.Version + ")?", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
             SetTip("正在安装 Web 扩展...");
             Thread t = new Thread(delegate()
@@ -1266,7 +1336,7 @@ namespace Z39Web
         void OnUninstallClick(object sender, EventArgs e)
         {
             if (busy) { return; }
-            if (MessageBox.Show("将删除已安装的扩展与 /sbin/terminal_mgmt 并恢复备份的 index.html 与 /sbin/rm_dev.sh，继续？", "卸载 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
+            if (MessageBox.Show("将卸载 zte_39_web(v" + Tools.Version + ") 并恢复备份的 index.html 与 /sbin/rm_dev.sh，继续？", "卸载 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
             SetTip("正在卸载并恢复原版文件...");
             Thread t = new Thread(delegate()

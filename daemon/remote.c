@@ -13,6 +13,40 @@ int remote_available(void) {
     return seq(optimize_active(), "szxf") == 0;
 }
 
+/* At boot the stock /etc/rc starts /bin/terminal_mgmt directly (console output).
+ * After z39webd is up, adopt it in a detached child: when remote control is
+ * enabled, replace the stock-started process with the pty-supervised one so
+ * the output is captured for the web UI. */
+void remote_boot_adopt(void) {
+    char en[8];
+    long pid;
+    if (!remote_available()) return;
+    en[0] = 0;
+    nv_get("terminal_mgmt_enable", en, (int)sizeof(en));
+    if (seq(en, "1") != 0) return;
+    pid = sc6(SYS_fork, 0, 0, 0, 0, 0, 0);
+    if (pid != 0) return;
+    if (g_listen_fd >= 0) sys_close(g_listen_fd);
+    if (g_lock_fd >= 0) sys_close(g_lock_fd);
+    sys_sleep_ms(3000);
+    en[0] = 0;
+    nv_get("terminal_mgmt_enable", en, (int)sizeof(en));
+    if (seq(en, "1") != 0) sys_exit(0);
+    {
+        char psline[256];
+        int tpid = 0, tries;
+        for (tries = 0; tries < 15; tries++) {
+            if (remote_probe(psline, (int)sizeof(psline), &tpid) && tpid > 0) break;
+            sys_sleep_ms(200);
+        }
+        if (tpid > 0) {
+            tm_stop(psline, (int)sizeof(psline), &tpid);
+        }
+        if (tm_start() == 0) logmsg("[z39webd] remote tm adopted at boot\n");
+    }
+    sys_exit(0);
+}
+
 static int remote_nv_set(const char *key, const char *val) {
     char arg[256], out[64], *p = arg;
     char *argv[4];

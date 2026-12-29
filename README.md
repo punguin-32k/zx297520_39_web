@@ -24,11 +24,12 @@
 │  └─ hook/                   # 原版 ZTE Web 外挂包（js/z39ext、subpg/z39ext、install_hook.py）
 ├─ installer/                 # Windows 安装器工程
 │  ├─ src/Z39WebInstaller.cs  # WinForms 界面与 CLI
-│  ├─ resources/terminal_mgmt # 远控输出捕获包装脚本（安装到设备 /sbin/terminal_mgmt）
-│  ├─ build.sh                # 组装 dist/ 发布目录（payload、adb 等）
+│  ├─ src/BuildInfo.g.cs      # 由 build.sh 根据根目录 version 生成
+│  ├─ build.sh                # 读取 version、编译并组装 dist/（payload、adb 等）
 │  └─ README.md               # 安装器详细说明
 ├─ docs/                      # 技术文档
 ├─ build.sh / Makefile        # 后端构建脚本，产物 build/z39webd
+├─ version                    # 项目/安装器版本（无扩展名，如 1.0.0）
 ├─ README.md / README.en.md
 └─ LICENSE
 ```
@@ -85,9 +86,9 @@
 
 | 路径 | 职责 |
 |---|---|
-| `installer/src/Z39WebInstaller.cs` | Windows 安装器（.NET Framework 3.5 WinForms，深青主题界面 + CLI 模式 + 多设备按 IMEI 选择） |
-| `installer/resources/terminal_mgmt` | 远控输出捕获包装脚本（安装到设备 `/sbin/terminal_mgmt`） |
-| `installer/build.sh` | 编译安装器并组装 `installer/dist/`（`payload/bin`、`payload/web/{hook,console}`、`adb/`） |
+| `installer/src/Z39WebInstaller.cs` | Windows 安装器（.NET Framework 3.5 WinForms，深青主题界面 + CLI 模式 + 多设备按 IMEI 选择 + 在线版本更新检查） |
+| `version` | 项目/安装器版本号（无扩展名，如 `1.0.0`）；`installer/build.sh` 据此生成 `src/BuildInfo.g.cs`，安装器启动时拉取仓库远端 `version` 比对是否有新版本 |
+| `installer/build.sh` | 读取根目录 `version`、编译安装器并组装 `installer/dist/`（`payload/bin`、`payload/web/{hook,console}`、`adb/`） |
 | `installer/README.md` | 安装器发布结构、命令行与界面说明 |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB 内核层能力调研与网卡类型实测记录（中文） |
 | `build.sh` / `Makefile` | 后端构建入口（产物 `build/z39webd`） |
@@ -146,7 +147,7 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 
 - 监听 `0.0.0.0:39`；不带 `-s` 时静态根目录默认为 `/etc_ro/z39_web`（独立控制台目录）。该目录不存在时（例如只装了 `web/hook/` 外挂）除 API 外的请求一律返回 `{"result":"failure","error":"not_found"}`，不会回落到原版 `/etc_ro/web`。
 - 在 szxf SDK 设备（`nv get zcgmi` 返回 `SZXF`，原版路由表含 `#band_selection`，如 F231）上可加 `-o szxf`（如 `./z39webd -o szxf`）：启动时把原版 Web 的 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置；同时启用“远控配置”功能（`GET /optimize/status` 返回 `profile:"szxf"` 时接口与页面入口开放）；日志输出 `[z39webd] optimize szxf: <key>=0 ok`。
-- 远控输出捕获：安装器会推送包装脚本 `/sbin/terminal_mgmt`（默认 PATH 为 `/sbin:/usr/sbin:/bin:/usr/bin`，`/sbin` 优先于 `/bin`，因此原厂 `/etc/rc` 在 `terminal_mgmt_enable=1` 时执行的 `terminal_mgmt &` 会命中该脚本，不改动 `/etc/rc`）；脚本 `exec /usr/bin/z39webd --tm-supervise`，由 `daemon/tm.c` 分配 pty 并以 `/bin/terminal_mgmt` 真实路径启动原程序，使其 stdout 行缓冲并将输出写入 `/tmp/terminal_mgmt.log`（`/tmp` 为 tmpfs，重启清空）。保存远控配置时 `z39webd` 也通过同一 supervisor 立即重启/停止程序：`enabled=1` 时先停止旧进程再启动新进程（新服务器配置立即生效），`enabled=0` 时终止进程；`/tmp/terminal_mgmt.time` 记录启动时间戳，3 秒内状态显示“启动中”。
+- 远控输出捕获：`/bin/terminal_mgmt` 为设备自带组件，安装器不安装也不替换它（旧版安装器曾推送的 `/sbin/terminal_mgmt` 包装脚本会在安装时清理）。`daemon/tm.c` 在 pty 中启动 `/bin/terminal_mgmt` 并捕获其 stdout/stderr 到 `/tmp/terminal_mgmt.log`（64KB 上限，`/tmp` 为 tmpfs，重启清空）：保存远控配置时通过同一 supervisor 立即重启/停止程序（`enabled=1` 先停旧进程再起新进程使新配置生效，`enabled=0` 终止进程）；开机时原厂 `/etc/rc` 在 `terminal_mgmt_enable=1` 时直接启动 `/bin/terminal_mgmt`，`z39webd` 启动约 3 秒后通过 `remote_boot_adopt` 接管——停止原厂直接启动的进程并以 pty supervisor 重新启动，以继续捕获输出；`/tmp/terminal_mgmt.time` 记录启动时间戳，3 秒内状态显示“启动中”。
 - 浏览器访问 `http://<设备IP>:39/`，首次进入需登录（设备管理密码，默认 `admin`，与 goahead Web 共用 NV 登录态）；登录页提示“在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”。
 - 登录页配置（欢迎语称呼、登录提示、主题色、整面斜纹开关、头像、登录页背景）可在登录后于「登录页管理」中修改并实时预览，配置持久化在 `/etc_rw/z39web_login.conf`（/etc_rw -> /mnt/userdata/etc_rw）、`/etc_rw/z39web_avatar` 与 `/etc_rw/z39web_bg`；头像（最大边 512）与背景（最大边 1280）由浏览器端画布自动缩放并重编码为 JPEG 后上传（分别控制在 180KB / 300KB 以内，服务端上限 200KB / 320KB）。
 - 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
@@ -168,14 +169,14 @@ python web/hook/install_hook.py <原版 web 根目录>
 
 ## Windows 安装器（installer/）
 
-`installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，界面采用与 39 登录页一致的深青主题（左侧品牌区 + 右侧固定设备信息字段与唯一日志框，版本号 `vx.x.x` 统一维护在 `Tools.Version`），通过自带的 `adb.exe`（不入库）把 `web/hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
+`installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，界面采用与 39 登录页一致的深青主题（左侧品牌区 + 右侧固定设备信息字段与唯一日志框），版本号来自根目录 `version` 文件（`build.sh` 生成 `src/BuildInfo.g.cs`；安装器启动时异步拉取仓库远端 `version` 比对，若有新版本在左侧显示「发现新版本 vX.Y.Z」并写入日志）。通过自带的 `adb.exe`（不入库）把 `web/hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
 
-- 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 adb 序列号作为标识），弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（选项显示 `IMEI · adb 序列号`）；选择后带 `-s <序列号>` 读取 `cr_version`、`nv get zcgmi`（`SZXF` 即 szxf SDK）、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK，并填充设备信息字段；
-- 「安装 Web 扩展」：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）、`/sbin/terminal_mgmt`（755，远控输出捕获包装脚本）与 `js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立控制台 `web/console/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动（szxf SDK，即 `zcgmi=SZXF`，自动附加 `-o szxf`，即启用运行时 Web 优化与远控配置）→ 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
-- 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除推送文件（含 `/sbin/terminal_mgmt`、`/etc_ro/z39_web` 控制台与 `/tmp/terminal_mgmt.*`）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
+- 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 adb 序列号作为标识）；仅 1 台设备时自动选中并记录日志「仅检测到 1 台设备，自动选择: IMEI · 序列号」，多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（选项显示 `IMEI · adb 序列号`）。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`（单台设备同样带 `-s`）；读取 `cr_version`、`nv get zcgmi`（`SZXF` 即 szxf SDK）、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK，并填充设备信息字段；
+- 「安装 Web 扩展」：点击后弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」（版本取自根目录 `version`）。确认后执行：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）、`js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → 清理旧版安装器遗留的 `/sbin/terminal_mgmt` 包装脚本（设备自带 `/bin/terminal_mgmt` 不安装、不替换）→ `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立控制台 `web/console/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动（szxf SDK，即 `zcgmi=SZXF`，自动附加 `-o szxf`，即启用运行时 Web 优化与远控配置）→ 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
+- 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除推送文件（含旧版 `/sbin/terminal_mgmt`、`/etc_ro/z39_web` 控制台与 `/tmp/terminal_mgmt.*`）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
 - 命令行模式：`Z39WebInstaller.exe --auto-detect | --auto-install | --auto-uninstall`（日志写入 exe 同目录 `installer.log`，结果 `RESULT=OK/FAIL`，退出码 0/1；多设备时仍使用第一台设备，建议用 GUI 选择）。
 
-构建：先在仓库根执行 `./build.sh` 生成 `build/z39webd`，再 `cd installer && ./build.sh`（.NET SDK，`TargetFramework=net35`，自动从 PATH 中的 platform-tools 或 `ADB_SRC` 复制 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 到 `dist/adb/`，这些文件不提交仓库）；发布目录 `installer/dist/payload/` 布局为 `bin/{z39webd,terminal_mgmt}`、`web/hook/{js,subpg}/z39ext/*`、`web/console/*`（详见 `installer/README.md`）。当前版本仅支持 jffs2 且可 `remount,rw` 的设备，squashfs 设备会提示不支持。
+构建：先在仓库根执行 `./build.sh` 生成 `build/z39webd`，再 `cd installer && ./build.sh`（读取根目录 `version` 生成 `src/BuildInfo.g.cs`，.NET SDK，`TargetFramework=net35`，自动从 PATH 中的 platform-tools 或 `ADB_SRC` 复制 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 到 `dist/adb/`，这些文件不提交仓库）；发布目录 `installer/dist/payload/` 布局为 `bin/z39webd`、`web/hook/{js,subpg}/z39ext/*`、`web/console/*`（详见 `installer/README.md`）。当前版本仅支持 jffs2 且可 `remount,rw` 的设备，squashfs 设备会提示不支持。
 
 ## 鉴权
 
