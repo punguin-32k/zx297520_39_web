@@ -1,16 +1,20 @@
 /*
  * Z39WebInstaller - Windows installer for the zx297520_39_web web extension (z39webd, web hook and standalone console)
  * Copyright (C) punguin-32k 2010~2028
+ *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as
- * published by the Free Software Foundation, either version 3 of the
- * License, or (at your option) any later version.
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU Affero General Public License for more details.
+ *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
  * Contact us at punguin2023@163.com
  */
 // ZX297520 z39ext web hook installer (Windows 7+ / .NET Framework 3.5)
@@ -41,16 +45,20 @@ namespace Z39Web
         {
             "Z39WebInstaller - Windows installer for the zx297520_39_web web extension (z39webd, web hook and standalone console)",
             "Copyright (C) punguin-32k 2010~2028",
+            "",
             "This program is free software: you can redistribute it and/or modify",
-            "it under the terms of the GNU Affero General Public License as",
-            "published by the Free Software Foundation, either version 3 of the",
-            "License, or (at your option) any later version.",
+            "it under the terms of the GNU Affero General Public License as published",
+            "by the Free Software Foundation, either version 3 of the License, or",
+            "(at your option) any later version.",
+            "",
             "This program is distributed in the hope that it will be useful,",
             "but WITHOUT ANY WARRANTY; without even the implied warranty of",
             "MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the",
             "GNU Affero General Public License for more details.",
+            "",
             "You should have received a copy of the GNU Affero General Public License",
             "along with this program.  If not, see <https://www.gnu.org/licenses/>.",
+            "",
             "Contact us at punguin2023@163.com"
         };
 
@@ -1007,7 +1015,7 @@ namespace Z39Web
             this.BackColor = Color.White;
             this.Font = new Font("Microsoft YaHei", 9f);
             int W = 620;
-            this.ClientSize = new Size(W, 474);
+            this.ClientSize = new Size(W, 526);
 
             Label title = new Label();
             title.Text = "ZX297520 Web 扩展安装器";
@@ -1035,7 +1043,7 @@ namespace Z39Web
             txt.WordWrap = true;
             txt.ScrollBars = ScrollBars.Vertical;
             txt.Text = Tools.LicenseNoticeText;
-            txt.Bounds = new Rectangle(24, 84, W - 48, 236);
+            txt.Bounds = new Rectangle(24, 84, W - 48, 286);
             txt.TabStop = false;
             this.Controls.Add(txt);
 
@@ -1043,12 +1051,12 @@ namespace Z39Web
             cap1.Text = "开源协议";
             cap1.ForeColor = Color.FromArgb(122, 157, 153);
             cap1.AutoSize = true;
-            cap1.Location = new Point(24, 336);
+            cap1.Location = new Point(24, 386);
             this.Controls.Add(cap1);
             LinkLabel lnk1 = new LinkLabel();
             lnk1.Text = "GNU Affero General Public License v3.0 (AGPL-3.0)";
             lnk1.AutoSize = true;
-            lnk1.Location = new Point(96, 336);
+            lnk1.Location = new Point(96, 386);
             lnk1.LinkColor = Color.FromArgb(35, 122, 116);
             lnk1.ActiveLinkColor = Color.FromArgb(47, 162, 153);
             lnk1.LinkBehavior = LinkBehavior.HoverUnderline;
@@ -1059,12 +1067,12 @@ namespace Z39Web
             cap2.Text = "协议文档";
             cap2.ForeColor = Color.FromArgb(122, 157, 153);
             cap2.AutoSize = true;
-            cap2.Location = new Point(24, 362);
+            cap2.Location = new Point(24, 412);
             this.Controls.Add(cap2);
             LinkLabel lnk2 = new LinkLabel();
             lnk2.Text = Tools.LicenseUrl;
             lnk2.AutoSize = true;
-            lnk2.Location = new Point(96, 362);
+            lnk2.Location = new Point(96, 412);
             lnk2.LinkColor = Color.FromArgb(35, 122, 116);
             lnk2.ActiveLinkColor = Color.FromArgb(47, 162, 153);
             lnk2.LinkBehavior = LinkBehavior.HoverUnderline;
@@ -1075,13 +1083,13 @@ namespace Z39Web
             note.Text = "发布包内随附 LICENSE 文件（AGPL-3.0 完整协议文本）；问题反馈请前往项目仓库提交 issues。";
             note.ForeColor = Color.FromArgb(122, 157, 153);
             note.AutoSize = true;
-            note.Location = new Point(24, 394);
+            note.Location = new Point(24, 444);
             this.Controls.Add(note);
 
             ModernButton ok = new ModernButton();
             ok.Text = "关闭";
             ok.Primary = true;
-            ok.Bounds = new Rectangle(W - 24 - 90, 424, 90, 36);
+            ok.Bounds = new Rectangle(W - 24 - 90, 474, 90, 36);
             ok.Click += delegate(object s, EventArgs e) { this.Close(); };
             this.Controls.Add(ok);
         }
