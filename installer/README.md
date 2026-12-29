@@ -49,14 +49,14 @@ Z39WebInstaller.exe --auto-install    # 检测 + 安装，成功退出码 0
 Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 ```
 
-日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响；所有命令行模式都会在 `installer.log` 开头写入版权与 GNU AGPL-3.0 许可证声明（同时输出到控制台），`--help` 输出用法与同一份声明并退出码 0。命令行模式仍按 `adb devices` 中的第一台设备执行（同样全程带 `-s <序列号>`），多台设备同时连接时请使用图形界面选择，或先断开多余设备。`--auto-install` 在检测设备前会同步检查远端 `version`（超时 4 秒，网络不可用时放行），发现新版本时直接拒绝安装，日志记录 GitHub Releases 地址并以 `RESULT=FAIL` 退出；检测到 rootfs 为 squashfs 等非 jffs2 / ubifs 设备时同样拒绝安装（日志「当前设备 rootfs 为 squashfs，安装器尚未适配，已拒绝安装（仅支持 jffs2 / ubifs 设备）」，不改动设备）。
+日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响；所有命令行模式都会在 `installer.log` 开头写入版权与 GNU AGPL-3.0 许可证声明（同时输出到控制台），`--help` 输出用法与同一份声明并退出码 0。命令行模式仍按 `adb devices` 中的第一台设备执行（同样全程带 `-s <序列号>`），多台设备同时连接时请使用图形界面选择，或先断开多余设备。`--auto-install` 在检测设备前会同步检查远端 `version`（超时 4 秒，网络不可用时放行），发现新版本时直接拒绝安装，日志记录 GitHub Releases 地址并以 `RESULT=FAIL` 退出；squashfs 设备自动改用 NV `path_sh`/`path_ro` 重定向方式安装（见下文使用说明）；其他未知 rootfs 类型同样拒绝安装（不改动设备）。
 
 ## 使用
 
 1. 设备用 USB 连接电脑并确认 `adb devices` 可见（`adb` 驱动已装）。
-2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识）。仅 1 台设备时直接自动选中（日志记录「仅检测到 1 台设备，自动选择: IMEI · 序列号」），多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（列表项显示 `IMEI · adb 序列号`）；连接后显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。若设备 rootfs 不是 jffs2 / ubifs（如 squashfs），rootfs 字段标红、提示条与日志提示安装器尚未适配，并禁用「安装 Web 扩展」按钮；取不到 IMEI 时显示「未知 IMEI · 序列号」。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`，单台设备时同样带 `-s`。
+2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识）。仅 1 台设备时直接自动选中（日志记录「仅检测到 1 台设备，自动选择: IMEI · 序列号」），多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（列表项显示 `IMEI · adb 序列号`）；连接后显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。支持 jffs2 / ubifs / squashfs 三种 rootfs（squashfs 使用 NV 重定向方式安装，见下文）；其他未知 rootfs 类型 rootfs 字段标红并禁用「安装 Web 扩展」按钮；取不到 IMEI 时显示「未知 IMEI · 序列号」。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`，单台设备时同样带 `-s`。
 3. 「安装 Web 扩展」：启动时的更新检查尚未完成前按钮暂不可用（离线最多等待约 4 秒超时后放行）；若检查发现远端版本更高，点击后不会弹出安装确认框，而是弹出「需要更新」提示并引导前往 GitHub Releases 下载新版本（即使尚未发布 Releases）。否则弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，确认后安装过程在后台线程执行、日志框随每一步实时滚动输出（开始安装、备份与目录准备、逐文件推送、重启服务、接口校验、恢复只读），不会在结束时才一次性显示。执行内容：
-   - `mount -o remount,rw /` 把可写的 jffs2 rootfs 临时改为可写（支持 jffs2 / ubifs 设备；squashfs 设备会提示不支持）。
+   - `mount -o remount,rw /` 把可写的 jffs2 / ubifs rootfs 临时改为可写（仅 jffs2 / ubifs 设备执行此流程；squashfs 设备使用下方 NV 重定向流程）。
    - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rm_dev.sh.stock`，只在首次备份）。
    - 推送 `payload/bin/z39webd` → `/usr/bin/z39webd`（chmod 755）。
    - 清理旧版安装器遗留的 `/sbin/terminal_mgmt` 包装脚本（若存在）；设备自带的 `/bin/terminal_mgmt` 为 ZTE SDK 组件，安装器不打包、不推送也不替换。
@@ -65,7 +65,8 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
    - `index.html` 在 `</body>` 前注入 `<script src="js/z39ext/hook.js"></script>`（已存在则跳过）。
    - `/sbin/rm_dev.sh` 末尾追加 z39webd 开机自启段（已存在则跳过）并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）。原版 `/etc/rc` 中有 `sh /sbin/rm_dev.sh` 调用，改它不动 `/etc/rc`，即使脚本出问题也只会导致 z39webd 不自启，不会影响系统启动；若检测到旧版安装器写进 `/etc/rc` 的 z39webd 段会自动从 `rc.stock` 还原。
    - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（服务独立控制台；旧版安装器写的不带 `-s` 的启动行会自动升级）；检测到 szxf SDK（`nv get zcgmi` 返回 `SZXF`）时自动附加 `-o szxf`（启动时把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置，并启用「远控配置」功能；旧启动行会自动补上 `-o szxf`），通过 `adb forward` 请求 `/auth/status` 校验版本与控制台首页，然后恢复 `mount -o remount,ro /`。
-4. 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除 `/usr/bin/z39webd`、旧版 `/sbin/terminal_mgmt`（若存在）、`/etc_ro/web/{js,subpg}/z39ext`、`/etc_ro/z39_web` 以及 `/tmp/terminal_mgmt.log`、`/tmp/terminal_mgmt.time`，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。
+   - **SquashFS 设备（rootfs 只读）**：不执行 remount / 直接写 `/etc_ro` 流程，而是执行 `nv set path_sh=/etc_rw/sbin/`、`nv set path_ro=/etc_rw/etc_ro/` 并 `nv save`，把 `/sbin`、`/etc_ro` 重定向到 `/etc_rw`（jffs2 空间）。`/etc_rw/sbin` 与 `/etc_rw/etc_ro` 中除需修改的 `global.sh`、`rm_dev.sh`、`index.html` 与 z39ext/控制台等新增文件外，全部用软链接指回原 squashfs 文件以节省空间；`z39webd` 放 `/etc_rw/sbin/z39webd`，控制台放 `/etc_rw/etc_ro/z39_web/`。启动段追加到 `/etc_rw/sbin/global.sh`（开机被 `$path_sh` 加载）和 `/etc_rw/sbin/rm_dev.sh`：先 bind 挂载 `/etc_ro/web` → `/etc_rw/orig_web`（保留原文件路径，避免软链接指回被覆盖的 `/etc_ro/web` 形成循环）与 `/etc_rw/etc_ro/web` → `/etc_ro/web`（让 Web 根硬编码为 `/etc_ro/web` 的原版 goahead 提供重定向后的目录），再启动 `/etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web`（szxf SDK 自动加 `-o szxf`）。安装后立即重定向并启动，校验 39 端口 `/auth/status`、控制台首页以及 80 端口 `/index.html` 与 `/js/z39ext/hook.js`。
+4. 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除 `/usr/bin/z39webd`、旧版 `/sbin/terminal_mgmt`（若存在）、`/etc_ro/web/{js,subpg}/z39ext`、`/etc_ro/z39_web` 以及 `/tmp/terminal_mgmt.log`、`/tmp/terminal_mgmt.time`，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。SquashFS 设备卸载：取消两处 bind 挂载、停止 z39webd、从 `/etc_rw/z39_bak` 的备份恢复原 `path_sh`/`path_ro` 并 `nv save`，删除 `/etc_rw/{sbin,etc_ro,orig_web,z39_bak}`，squashfs 原始文件保持未改动。
 
 ## 界面与版本
 
@@ -82,4 +83,4 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 
 ## 已知限制
 
-- 支持 rootfs 可 `remount,rw` 的 jffs2 设备与 UBIFS 设备（UBIFS 尚未在真机实测）；squashfs 设备（如 MZ805_V5-XUNYOU）需走镜像重打包/离线解包路径（见根目录 README「部署运行 → squashfs rootfs」），安装器当前会直接拒绝 squashfs 设备的安装（连接后禁用安装按钮，命令行 `--auto-install` 同样拒绝）。
+- 支持 rootfs 可 `remount,rw` 的 jffs2 设备、UBIFS 设备（尚未在真机实测）以及 squashfs 设备（安装器自动通过 NV `path_sh`/`path_ro` 重定向到 `/etc_rw` 安装并建立软链接镜像，不修改 squashfs 镜像；详见根目录 README「部署运行 → squashfs rootfs」）；其他未知 rootfs 类型不支持。

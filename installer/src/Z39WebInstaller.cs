@@ -67,9 +67,9 @@ namespace Z39Web
             get { return string.Join("\r\n", LicenseLines); }
         }
 
-        public static bool IsWritableRootFs(string fs)
+        public static bool IsSupportedRootFs(string fs)
         {
-            return fs == "jffs2" || fs == "ubifs";
+            return fs == "jffs2" || fs == "ubifs" || fs == "squashfs";
         }
 
         [DllImport("kernel32.dll")]
@@ -329,14 +329,30 @@ namespace Z39Web
             Dev.Sdk = Dev.IsSzxf ? "ZX297520 szxf SDK (zcgmi=SZXF)"
                 : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK");
 
-            // installed state: z39webd binary + boot hook in /sbin/rm_dev.sh
-            Shell(Dev.Serial, "grep z39webd /sbin/rm_dev.sh 2>/dev/null", out o);
-            bool bootHook = o.IndexOf("z39webd") >= 0;
-            Shell(Dev.Serial, "[ -x /usr/bin/z39webd ] && echo BIN_YES || echo BIN_NO", out o);
-            bool hasBin = o.IndexOf("BIN_YES") >= 0;
+            // installed state: z39webd binary + boot hook
+            bool bootHook = false;
+            bool hasBin = false;
+            bool hasConsole = false;
+            if (Dev.RootFs == "squashfs")
+            {
+                // squashfs: everything lives under /etc_rw (jffs2) via NV path_sh/path_ro redirection
+                Shell(Dev.Serial, "grep z39webd /etc_rw/sbin/global.sh 2>/dev/null", out o);
+                bootHook = o.IndexOf("z39webd") >= 0;
+                Shell(Dev.Serial, "[ -x /etc_rw/sbin/z39webd ] && echo BIN_YES || echo BIN_NO", out o);
+                hasBin = o.IndexOf("BIN_YES") >= 0;
+                Shell(Dev.Serial, "[ -f /etc_rw/etc_ro/z39_web/index.html ] && echo CTL_YES || echo CTL_NO", out o);
+                hasConsole = o.IndexOf("CTL_YES") >= 0;
+            }
+            else
+            {
+                Shell(Dev.Serial, "grep z39webd /sbin/rm_dev.sh 2>/dev/null", out o);
+                bootHook = o.IndexOf("z39webd") >= 0;
+                Shell(Dev.Serial, "[ -x /usr/bin/z39webd ] && echo BIN_YES || echo BIN_NO", out o);
+                hasBin = o.IndexOf("BIN_YES") >= 0;
+                Shell(Dev.Serial, "[ -f /etc_ro/z39_web/index.html ] && echo CTL_YES || echo CTL_NO", out o);
+                hasConsole = o.IndexOf("CTL_YES") >= 0;
+            }
             Dev.Installed = bootHook && hasBin;
-            Shell(Dev.Serial, "[ -f /etc_ro/z39_web/index.html ] && echo CTL_YES || echo CTL_NO", out o);
-            bool hasConsole = o.IndexOf("CTL_YES") >= 0;
             Dev.HasConsole = hasConsole;
 
             StringBuilder mb = new StringBuilder();
@@ -382,14 +398,15 @@ namespace Z39Web
                 err = "缺少 payload/web/console（ZX297520 控制台前端，请把发布包完整解压）";
                 return false;
             }
-            if (!Tools.IsWritableRootFs(Dev.RootFs))
+            if (!Tools.IsSupportedRootFs(Dev.RootFs))
             {
-                err = "当前设备 rootfs 为 " + Dev.RootFs + "，安装器尚未适配，仅支持 jffs2 / ubifs 设备，已拒绝安装。";
+                err = "当前设备 rootfs 为 " + Dev.RootFs + "，安装器尚未适配，仅支持 jffs2 / ubifs / squashfs 设备，已拒绝安装。";
                 return false;
             }
             string o;
             string optArg = Dev.IsSzxf ? " -o szxf" : "";
             Say("开始安装 zte_39_web(v" + Tools.Version + ")，请勿断开 USB 连接");
+            if (Dev.RootFs == "squashfs") { return InstallSquashFs(S, payload, optArg, out err); }
             if (optArg.Length > 0) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
             // 1. remount rw
             Shell(S, "mount -o remount,rw /", out o, 20000);
@@ -590,6 +607,7 @@ namespace Z39Web
         {
             err = "";
             if (Dev == null) { err = "请先检测设备"; return false; }
+            if (Dev.RootFs == "squashfs") { return UninstallSquashFs(out err); }
             string S = Dev.Serial;
             string o;
             Say("正在卸载并恢复原版文件...");
@@ -611,6 +629,243 @@ namespace Z39Web
             return true;
         }
 
+        bool InjectIndexHook(string S, string remotePath, out string err)
+        {
+            err = "";
+            string o;
+            Shell(S, "grep z39ext/hook.js " + remotePath, out o);
+            if (o.IndexOf("z39ext/hook.js") >= 0)
+            {
+                Say(remotePath + " 已包含 hook.js，跳过注入");
+                return true;
+            }
+            string tmp = Path.Combine(Path.GetTempPath(), "z39idx_" + DateTime.Now.Ticks.ToString());
+            Directory.CreateDirectory(tmp);
+            try
+            {
+                string localIndex = Path.Combine(tmp, "index.html");
+                if (!Pull(S, remotePath, localIndex, out o)) { err = "拉取 " + remotePath + " 失败: " + o; return false; }
+                byte[] bytes = File.ReadAllBytes(localIndex);
+                string html = Encoding.GetEncoding(28591).GetString(bytes);
+                string tag = "<script src=\"js/z39ext/hook.js\"></script>";
+                int pos = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+                if (pos >= 0) { html = html.Substring(0, pos) + tag + html.Substring(pos); }
+                else { html = html + tag; }
+                File.WriteAllBytes(localIndex, Encoding.GetEncoding(28591).GetBytes(html));
+                if (!Push(S, localIndex, remotePath, out o)) { err = "写回 " + remotePath + " 失败: " + o; return false; }
+                Shell(S, "chmod 644 " + remotePath, out o);
+                Say(remotePath + " 已注入 hook.js");
+                return true;
+            }
+            finally
+            {
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        public bool InstallSquashFs(string S, string payload, string optArg, out string err)
+        {
+            err = "";
+            string o;
+            if (optArg.Length > 0) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
+            Say("检测到 SquashFS rootfs：通过 NV path_sh/path_ro 重定向到 /etc_rw（jffs2 空间），原文件以软链接引用，仅复制需修改的文件");
+            Shell(S, "[ -d /etc_rw ] && touch /etc_rw/.z39_rw && rm -f /etc_rw/.z39_rw && echo RW_OK", out o);
+            if (o.IndexOf("RW_OK") < 0) { err = "设备 /etc_rw 不可写，无法在 squashfs 设备上安装"; return false; }
+
+            // 1. back up original NV path values (keep the first backup when upgrading)
+            string bak = "#!/bin/sh\n" +
+                "mkdir -p /etc_rw/z39_bak\n" +
+                "[ -f /etc_rw/z39_bak/path_sh.orig ] || nv get path_sh | tr -d '\\r\\n' > /etc_rw/z39_bak/path_sh.orig\n" +
+                "[ -f /etc_rw/z39_bak/path_ro.orig ] || nv get path_ro | tr -d '\\r\\n' > /etc_rw/z39_bak/path_ro.orig\n" +
+                "echo BAK_OK\n";
+            if (!RunRemoteScript(S, "z39sqbak.sh", bak, out o) || o.IndexOf("BAK_OK") < 0) { err = "备份 NV 失败: " + o; return false; }
+            Say("原 NV path_sh/path_ro 已备份 (/etc_rw/z39_bak)");
+
+            // 2. build /etc_rw/sbin and /etc_rw/etc_ro mirror (symlinks to stock files, copies only for modified files)
+            Say("正在构建 /etc_rw/sbin 与 /etc_rw/etc_ro 镜像（软链接原文件，仅复制需修改的文件）...");
+            string hook = "\n# z39webd: 39-port API helper (SquashFS NV path_sh/path_ro redirection)\n" +
+                "if [ ! -e /tmp/z39webd.boot.done ] && [ -x /etc_rw/sbin/z39webd ]; then\n" +
+                "    touch /tmp/z39webd.boot.done\n" +
+                "    mkdir -p /etc_rw/orig_web\n" +
+                "    /bin/mount -o bind /etc_ro/web /etc_rw/orig_web 2>/dev/null\n" +
+                "    /bin/mount -o bind /etc_rw/etc_ro/web /etc_ro/web 2>/dev/null\n" +
+                "    (sh -c 'trap \"\" HUP; /etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web" + optArg + " >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
+                "fi\n";
+            string setup = "#!/bin/sh\n" +
+                "umount /etc_ro/web 2>/dev/null\n" +
+                "umount /etc_rw/orig_web 2>/dev/null\n" +
+                "rm -rf /etc_rw/sbin /etc_rw/etc_ro /etc_rw/orig_web\n" +
+                "mkdir -p /etc_rw/sbin /etc_rw/etc_ro/web/js /etc_rw/etc_ro/web/subpg /etc_rw/orig_web\n" +
+                "chmod 755 /etc_rw/sbin /etc_rw/etc_ro /etc_rw/etc_ro/web /etc_rw/etc_ro/web/js /etc_rw/etc_ro/web/subpg\n" +
+                "for f in /sbin/*; do n=${f##*/}; case \"$n\" in global.sh|rm_dev.sh) ;; *) ln -s \"$f\" \"/etc_rw/sbin/$n\" ;; esac; done\n" +
+                "cp /sbin/rm_dev.sh /etc_rw/sbin/rm_dev.sh\n" +
+                "cat >> /etc_rw/sbin/rm_dev.sh <<'HOOK_EOF'\n" + hook + "HOOK_EOF\n" +
+                "cp /sbin/global.sh /etc_rw/sbin/global.sh\n" +
+                "cat >> /etc_rw/sbin/global.sh <<'HOOK_EOF'\n" + hook + "HOOK_EOF\n" +
+                "chmod 755 /etc_rw/sbin/rm_dev.sh /etc_rw/sbin/global.sh\n" +
+                "for f in /etc_ro/*; do n=${f##*/}; [ \"$n\" = \"web\" ] && continue; ln -s \"$f\" \"/etc_rw/etc_ro/$n\"; done\n" +
+                "for f in /etc_ro/web/*; do n=${f##*/}; case \"$n\" in index.html|js|subpg) ;; *) ln -s \"/etc_rw/orig_web/$n\" \"/etc_rw/etc_ro/web/$n\" ;; esac; done\n" +
+                "for f in /etc_ro/web/js/*; do n=${f##*/}; ln -s \"/etc_rw/orig_web/js/$n\" \"/etc_rw/etc_ro/web/js/$n\"; done\n" +
+                "for f in /etc_ro/web/subpg/*; do n=${f##*/}; ln -s \"/etc_rw/orig_web/subpg/$n\" \"/etc_rw/etc_ro/web/subpg/$n\"; done\n" +
+                "cp /etc_ro/web/index.html /etc_rw/etc_ro/web/index.html\n" +
+                "chmod 644 /etc_rw/etc_ro/web/index.html\n" +
+                "mkdir -p /etc_rw/etc_ro/web/js/z39ext /etc_rw/etc_ro/web/subpg/z39ext\n" +
+                "chmod 755 /etc_rw/etc_ro/web/js/z39ext /etc_rw/etc_ro/web/subpg/z39ext\n" +
+                "echo SETUP_OK\n";
+            if (!RunRemoteScript(S, "z39sqsetup.sh", setup, out o) || o.IndexOf("SETUP_OK") < 0) { err = "构建 SquashFS 重定向目录失败: " + o; return false; }
+            Say("重定向目录镜像已建立（软链接回原 /sbin 与 /etc_ro 文件）");
+
+            // 3. push z39webd
+            Say("正在推送 z39webd...");
+            if (!Push(S, Path.Combine(Path.Combine(payload, "bin"), "z39webd"), "/etc_rw/sbin/z39webd", out o)) { err = "推送 z39webd 失败: " + o; return false; }
+            Shell(S, "chmod 755 /etc_rw/sbin/z39webd", out o);
+            Say("z39webd 已推送 (/etc_rw/sbin/z39webd)");
+            Shell(S, "if [ -f /etc_rw/sbin/terminal_mgmt ]; then rm -f /etc_rw/sbin/terminal_mgmt; echo Z39_TMWRAP_CLEANED; fi", out o);
+            if (o.IndexOf("Z39_TMWRAP_CLEANED") >= 0) { Say("已移除旧版 terminal_mgmt 包装脚本（保留设备自带 /bin/terminal_mgmt）"); }
+
+            // 4. push web hook files into redirected /etc_rw/etc_ro/web
+            string jsDir = Path.Combine(Path.Combine(Path.Combine(payload, "web"), "hook"), "js");
+            if (Directory.Exists(Path.Combine(jsDir, "z39ext")))
+            {
+                foreach (string f in Directory.GetFiles(Path.Combine(jsDir, "z39ext")))
+                {
+                    string name = Path.GetFileName(f);
+                    Say("推送 js/z39ext/" + name + " ...");
+                    if (!Push(S, f, "/etc_rw/etc_ro/web/js/z39ext/" + name, out o)) { err = "推送 " + name + " 失败: " + o; return false; }
+                }
+            }
+            string subDir = Path.Combine(Path.Combine(Path.Combine(payload, "web"), "hook"), "subpg");
+            if (Directory.Exists(Path.Combine(subDir, "z39ext")))
+            {
+                foreach (string f in Directory.GetFiles(Path.Combine(subDir, "z39ext")))
+                {
+                    string name = Path.GetFileName(f);
+                    Say("推送 subpg/z39ext/" + name + " ...");
+                    if (!Push(S, f, "/etc_rw/etc_ro/web/subpg/z39ext/" + name, out o)) { err = "推送 " + name + " 失败: " + o; return false; }
+                }
+            }
+            Say("Web 外挂文件已推送 (/etc_rw/etc_ro/web)");
+
+            // 4b. push standalone console to redirected /etc_rw/etc_ro/z39_web
+            {
+                string feDir = Path.Combine(Path.Combine(payload, "web"), "console");
+                Shell(S, "mkdir -p /etc_rw/etc_ro/z39_web/css /etc_rw/etc_ro/z39_web/js /etc_rw/etc_ro/z39_web/assets; chmod 755 /etc_rw/etc_ro/z39_web /etc_rw/etc_ro/z39_web/css /etc_rw/etc_ro/z39_web/js /etc_rw/etc_ro/z39_web/assets", out o);
+                string[] feFiles = new string[] { "index.html", "favicon.svg", "css/style.css", "js/app.js", "assets/head_cyan.png" };
+                foreach (string rel in feFiles)
+                {
+                    string src = Path.Combine(feDir, rel.Replace('/', Path.DirectorySeparatorChar));
+                    Say("推送 web/console/" + rel + " ...");
+                    if (!Push(S, src, "/etc_rw/etc_ro/z39_web/" + rel, out o)) { err = "推送控制台文件 " + rel + " 失败: " + o; return false; }
+                }
+                Shell(S, "chmod 644 /etc_rw/etc_ro/z39_web/index.html /etc_rw/etc_ro/z39_web/favicon.svg /etc_rw/etc_ro/z39_web/css/style.css /etc_rw/etc_ro/z39_web/js/app.js /etc_rw/etc_ro/z39_web/assets/head_cyan.png", out o);
+                Say("ZX297520 控制台已推送 (/etc_rw/etc_ro/z39_web)");
+            }
+
+            // 5. inject index.html hook
+            if (!InjectIndexHook(S, "/etc_rw/etc_ro/web/index.html", out err)) { return false; }
+
+            // 5b. final permissions
+            Shell(S, "chmod 644 /etc_rw/etc_ro/web/js/z39ext/* /etc_rw/etc_ro/web/subpg/z39ext/*; chmod 755 /etc_rw/sbin/z39webd /etc_rw/sbin/global.sh /etc_rw/sbin/rm_dev.sh", out o);
+
+            // 6. apply NV path redirection (persisted across reboots with nv save)
+            Say("正在设置 NV 重定向路径（path_sh/path_ro）...");
+            Shell(S, "nv set path_sh=/etc_rw/sbin/; nv set path_ro=/etc_rw/etc_ro/; nv save", out o, 20000);
+            Shell(S, "nv get path_sh; nv get path_ro", out o);
+            if (o.IndexOf("/etc_rw/sbin") < 0 || o.IndexOf("/etc_rw/etc_ro") < 0)
+            {
+                err = "设置 NV path_sh/path_ro 失败: " + o;
+                return false;
+            }
+            Say("NV 已设置并保存: path_sh=/etc_rw/sbin/  path_ro=/etc_rw/etc_ro/");
+
+            // 7. bind-mount redirected web and start z39webd now
+            Say("正在重定向原版 Web 目录并启动 z39webd...");
+            string startSh = "#!/bin/sh\n" +
+                "touch /tmp/z39webd.boot.done\n" +
+                "pkill z39webd 2>/dev/null\n" +
+                "killall z39webd 2>/dev/null\n" +
+                "sleep 1\n" +
+                "umount /etc_ro/web 2>/dev/null\n" +
+                "umount /etc_rw/orig_web 2>/dev/null\n" +
+                "rm -f /tmp/z39webd.lock /tmp/z39webd.log /tmp/terminal_mgmt.log /tmp/terminal_mgmt.time\n" +
+                "mount -o bind /etc_ro/web /etc_rw/orig_web\n" +
+                "mount -o bind /etc_rw/etc_ro/web /etc_ro/web\n" +
+                "(sh -c 'trap \"\" HUP; /etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web" + optArg + " >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
+                "sync\n" +
+                "sleep 1\n" +
+                "echo STARTED\n";
+            if (!RunRemoteScript(S, "z39sqstart.sh", startSh, out o) || o.IndexOf("STARTED") < 0) { err = "启动 z39webd 失败: " + o; return false; }
+            Shell(S, "ps | grep z39webd | grep -v grep", out o);
+            if (o.IndexOf("z39webd") < 0)
+            {
+                err = "z39webd 未启动：" + o;
+                return false;
+            }
+            Say("z39webd 已启动");
+
+            // 8. verify API, console root and redirected stock web hook
+            string api = HttpViaForward(S, 39, "/auth/status", out o);
+            if (api == null || api.IndexOf("zx297520_39_webd") < 0)
+            {
+                err = "接口校验失败: " + (api == null ? o : api);
+                return false;
+            }
+            Say("接口校验通过: " + api.Trim());
+            string consoleRoot = HttpViaForward(S, 39, "/", out o);
+            if (consoleRoot == null || consoleRoot.IndexOf("ZX297520") < 0)
+            {
+                err = "控制台首页校验失败（http://设备:39/ 未返回 ZX297520 控制台）";
+                return false;
+            }
+            Say("控制台首页校验通过 (http://<设备>:39/)");
+            string hookPage = HttpViaForward(S, 80, "/index.html", out o);
+            if (hookPage == null || hookPage.IndexOf("js/z39ext/hook.js") < 0)
+            {
+                err = "原版 Web 重定向校验失败（端口 80 首页未包含 hook.js）: " + (hookPage == null ? o : "");
+                return false;
+            }
+            string hookJs = HttpViaForward(S, 80, "/js/z39ext/hook.js", out o);
+            if (hookJs == null || hookJs.IndexOf("Z39EXT") < 0)
+            {
+                err = "原版 Web 外挂校验失败（http://<设备>/js/z39ext/hook.js 不可访问）";
+                return false;
+            }
+            Say("原版 Web 外挂校验通过 (http://<设备>/index.html 与 js/z39ext/hook.js)");
+            Shell(S, "sync", out o);
+            Say("SquashFS 安装完成（重启后由 path_sh 下的启动脚本自动重新挂载并启动 z39webd）");
+            return true;
+        }
+
+        public bool UninstallSquashFs(out string err)
+        {
+            err = "";
+            string S = Dev.Serial;
+            string o;
+            Say("正在卸载 SquashFS 重定向安装并恢复原版状态...");
+            string sh = "#!/bin/sh\n" +
+                "umount /etc_ro/web 2>/dev/null\n" +
+                "umount /etc_rw/orig_web 2>/dev/null\n" +
+                "pkill z39webd 2>/dev/null\n" +
+                "killall z39webd 2>/dev/null\n" +
+                "killall terminal_mgmt 2>/dev/null\n" +
+                "sleep 1\n" +
+                "rm -f /tmp/z39webd.log /tmp/z39webd.lock /tmp/z39webd.boot.done /tmp/terminal_mgmt.log /tmp/terminal_mgmt.time\n" +
+                "psh=/sbin; pro=/etc_ro\n" +
+                "if [ -f /etc_rw/z39_bak/path_sh.orig ]; then psh=$(cat /etc_rw/z39_bak/path_sh.orig | tr -d '\\r\\n'); fi\n" +
+                "if [ -f /etc_rw/z39_bak/path_ro.orig ]; then pro=$(cat /etc_rw/z39_bak/path_ro.orig | tr -d '\\r\\n'); fi\n" +
+                "if [ -z \"$psh\" ]; then psh=/sbin; fi\n" +
+                "if [ -z \"$pro\" ]; then pro=/etc_ro; fi\n" +
+                "nv set path_sh=$psh\n" +
+                "nv set path_ro=$pro\n" +
+                "nv save\n" +
+                "rm -rf /etc_rw/sbin /etc_rw/etc_ro /etc_rw/orig_web /etc_rw/z39_bak\n" +
+                "sync\n" +
+                "echo UNINSTALLED\n";
+            if (!RunRemoteScript(S, "z39squninst.sh", sh, out o) || o.IndexOf("UNINSTALLED") < 0) { err = "卸载失败: " + o; return false; }
+            Say("已卸载 SquashFS 安装：取消挂载、恢复 NV path_sh/path_ro 并清理 /etc_rw 重定向目录（原 squashfs 文件未改动）");
+            return true;
+        }
+
         public bool RunRemoteScript(string serial, string name, string content, out string output)
         {
             string tmp = Path.Combine(Path.GetTempPath(), "z39sh_" + DateTime.Now.Ticks.ToString());
@@ -622,7 +877,8 @@ namespace Z39Web
                 string pushErr;
                 if (!Push(serial, local, "/tmp/" + name, out pushErr)) { output = pushErr; return false; }
                 Shell(serial, "sh /tmp/" + name, out output, 40000);
-                Shell(serial, "rm -f /tmp/" + name, out output, 8000);
+                string rmOut;
+                Shell(serial, "rm -f /tmp/" + name, out rmOut, 8000);
                 return true;
             }
             finally
@@ -1296,7 +1552,7 @@ namespace Z39Web
 
         bool DeviceSupported()
         {
-            return session.Dev != null && Tools.IsWritableRootFs(session.Dev.RootFs);
+            return session.Dev != null && Tools.IsSupportedRootFs(session.Dev.RootFs);
         }
 
         string RootFsName()
@@ -1312,7 +1568,7 @@ namespace Z39Web
             }
             if (connected && !DeviceSupported())
             {
-                return "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 / ubifs 设备，无法安装";
+                return "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 / ubifs / squashfs 设备，无法安装";
             }
             return connected ? "已连接设备，可执行安装或卸载操作" : "点击「连接设备」后自动填充以下固定项";
         }
@@ -1384,7 +1640,7 @@ namespace Z39Web
             lblSerial.Text = OrDash(d.Serial);
             lblCr.Text = OrDash(d.CrVersion);
             lblRoot.Text = OrDash(d.RootFs);
-            lblRoot.ForeColor = Tools.IsWritableRootFs(d.RootFs) ? CValue : CBad;
+            lblRoot.ForeColor = Tools.IsSupportedRootFs(d.RootFs) ? CValue : CBad;
             lblZcgmi.Text = OrDash(d.Zcgmi);
             lblSdk.Text = OrDash(d.Sdk);
             if (d.WebIndex.Length > 0) { lblWeb.Text = "/etc_ro/web (OK)"; lblWeb.ForeColor = CValue; }
@@ -1524,9 +1780,9 @@ namespace Z39Web
                         foreach (string l in session.Log) { AppendLog(l); }
                         session.Log.Clear();
                     }
-                    if (ok && session.Dev != null && !Tools.IsWritableRootFs(session.Dev.RootFs))
+                    if (ok && session.Dev != null && !Tools.IsSupportedRootFs(session.Dev.RootFs))
                     {
-                        AppendLog("当前设备 rootfs 为 " + session.Dev.RootFs + "，安装器尚未适配，已禁用安装（仅支持 jffs2 / ubifs 设备）");
+                        AppendLog("当前设备 rootfs 为 " + session.Dev.RootFs + "，安装器尚未适配，已禁用安装（仅支持 jffs2 / ubifs / squashfs 设备）");
                     }
                     this.Invoke(new MethodInvoker(delegate
                     {
@@ -1571,7 +1827,7 @@ namespace Z39Web
             if (!connected) { return; }
             if (!DeviceSupported())
             {
-                MessageBox.Show(this, "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 / ubifs 设备。\n无法安装 Web 扩展。", "不支持的设备", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 / ubifs / squashfs 设备。\n无法安装 Web 扩展。", "不支持的设备", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (MessageBox.Show("是否确认安装zte_39_web(v" + Tools.Version + ")?", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
@@ -1698,9 +1954,9 @@ namespace Z39Web
                     if (!s.Detect(out dmsg)) { s.Say(dmsg); ok = false; }
                     else if (mode == "install")
                     {
-                        if (!Tools.IsWritableRootFs(s.Dev.RootFs))
+                        if (!Tools.IsSupportedRootFs(s.Dev.RootFs))
                         {
-                            s.Say("当前设备 rootfs 为 " + s.Dev.RootFs + "，安装器尚未适配，已拒绝安装（仅支持 jffs2 / ubifs 设备）");
+                            s.Say("当前设备 rootfs 为 " + s.Dev.RootFs + "，安装器尚未适配，已拒绝安装（仅支持 jffs2 / ubifs / squashfs 设备）");
                             ok = false;
                         }
                         else { ok = s.Install(out err); }

@@ -152,9 +152,20 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 - 登录页配置（欢迎语称呼、登录提示、主题色、整面斜纹开关、头像、登录页背景）可在登录后于「登录页管理」中修改并实时预览，配置持久化在 `/etc_rw/z39web_login.conf`（/etc_rw -> /mnt/userdata/etc_rw）、`/etc_rw/z39web_avatar` 与 `/etc_rw/z39web_bg`；头像（最大边 512）与背景（最大边 1280）由浏览器端画布自动缩放并重编码为 JPEG 后上传（分别控制在 180KB / 300KB 以内，服务端上限 200KB / 320KB）。
 - 日志写标准输出（上面重定向到 `/tmp/z39webd.log`）；重新运行前先 `killall z39webd`；`/tmp` 在重启后清空。
 
-### squashfs rootfs（离线解包添加，安装器当前不支持）
+### squashfs rootfs（NV path_sh/path_ro 重定向安装）
 
-squashfs 设备（如部分 MZ805 / UZ901 机型，`/dev/root on / type squashfs (ro,...)`）无法 `mount -o remount,rw /`，Windows 安装器会直接拒绝安装。需要先在电脑上解包固件中的 rootfs 镜像，把 `z39webd` 与 Web 文件加入后再重新打包、刷回（建议使用 root/sudo 保持权限与属主，先备份原固件；以下路径以 rootfs 根为基准）：
+squashfs 设备（如部分 MZ805 / UZ901 机型，`/dev/root on / type squashfs (ro,...)`）的 rootfs 只读，无法 `mount -o remount,rw /`。安装器对 squashfs 设备自动改用 NV 重定向方式安装（无需重打包固件；Windows 安装器与 `--auto-install` 均支持）：
+
+- 设备 NV 提供 `path_sh`（默认 `/sbin`）与 `path_ro`（默认 `/etc_ro`）。`nv set path_sh=/etc_rw/sbin/`、`nv set path_ro=/etc_rw/etc_ro/` 后执行 `nv save` 可让固件脚本/组件从可写的 `/etc_rw`（→ `/mnt/userdata/etc_rw`，jffs2 空间）读取对应目录（不是真正的挂载，只是路径重定向，跨重启生效）。
+- 重定向后设备不再读取原目录内容，安装器因此在 `/etc_rw/sbin` 与 `/etc_rw/etc_ro` 建立镜像：原文件/目录全部 `ln -s` 软链接回原位置（`/etc_rw/sbin/xxx -> /sbin/xxx`、`/etc_rw/etc_ro/xxx -> /etc_ro/xxx`），只有需要修改的文件才复制并注入，节省 jffs2 空间：
+  - `/etc_rw/sbin/`：除 `global.sh`、`rm_dev.sh` 是“原文件 + 追加 z39webd 启动段”的副本外，其余条目均软链接到 `/sbin/*`；`z39webd` 放在 `/etc_rw/sbin/z39webd`（`/usr/bin` 在 squashfs 上不可写）。
+  - `/etc_rw/etc_ro/`：原 `/etc_ro` 顶层条目软链接到 `/etc_ro/*`（`web` 除外）；`/etc_rw/etc_ro/web/` 为真实目录，`index.html` 为复制并注入 `hook.js` 的副本，其余条目软链接到 `/etc_rw/orig_web/*`；`js/`、`subpg/` 为真实目录（原有条目逐个软链接到 `/etc_rw/orig_web/{js,subpg}/*`，并放入 `z39ext/` 外挂文件）；独立控制台放在 `/etc_rw/etc_ro/z39_web/`。
+- 开机启动：安装器把启动段追加到 `/etc_rw/sbin/global.sh`（固件脚本通过 `$path_sh` 在开机时加载）以及 `/etc_rw/sbin/rm_dev.sh`（兼容通过 `$path_sh/rm_dev.sh` 启动的固件），由 `/tmp/z39webd.boot.done` 保证只执行一次：先 `mount -o bind /etc_ro/web /etc_rw/orig_web` 保留原始 squashfs Web 文件路径（避免软链接指回被覆盖的 `/etc_ro/web` 形成循环），再 `mount -o bind /etc_rw/etc_ro/web /etc_ro/web` 让原版 goahead（Web 根硬编码 `/etc_ro/web`，不读取 `path_ro`）提供重定向后的 Web 目录，最后启动 `/etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web`（szxf SDK 自动加 `-o szxf`）。
+- 安装器安装后会立即挂载并启动 z39webd，校验 39 端口 `/auth/status`、控制台首页及 80 端口原版 Web 的 `hook.js` 注入；卸载时取消 bind 挂载、停止 z39webd、从 `/etc_rw/z39_bak` 恢复原 `path_sh`/`path_ro` 并 `nv save`，删除 `/etc_rw/{sbin,etc_ro,orig_web,z39_bak}`，squashfs 原始文件不变。
+
+#### 可选：离线解包重打包（将文件真正写入 squashfs 镜像）
+
+如需离线修改固件镜像（不依赖 NV 重定向），可在电脑上解包 rootfs 镜像，把 `z39webd` 与 Web 文件加入后重新打包、刷回（建议使用 root/sudo 保持权限与属主，先备份原固件；以下路径以 rootfs 根为基准）：
 
 1. **解包 rootfs 镜像**（从固件包取出或从设备 rootfs 分区备份的 squashfs 镜像）：
 
@@ -233,12 +244,12 @@ python web/hook/install_hook.py <原版 web 根目录>
 
 `installer/` 是一个面向 Windows 7+（.NET Framework 3.5，CLR v2）的 WinForms 小工具 `Z39WebInstaller.exe`，界面采用与 39 登录页一致的深青主题（左侧品牌区 + 右侧固定设备信息字段与唯一日志框），安装过程在后台线程执行、日志随每一步实时滚动输出；每次启动时日志框会输出版权与 GNU AGPL-3.0 许可证声明，右侧功能顶栏右上角提供「关于」按钮（弹出版本号、完整许可证声明、开源协议与协议文档地址链接，发布包随附 `LICENSE` 文件）。版本号来自根目录 `version` 文件（`build.sh` 生成 `src/BuildInfo.g.cs`；安装器启动时异步拉取仓库远端 `version` 比对，若有新版本在左侧显示「发现新版本 vX.Y.Z」并写入日志，同时当前旧版本直接拒绝安装——点击「安装 Web 扩展」弹出「需要更新」提示并可一键打开 GitHub Releases 页面，命令行 `--auto-install` 同样拒绝并以 `RESULT=FAIL` 退出；即使仓库尚未发布 Releases 也强制要求前往 `https://github.com/punguin-32k/zx297520_39_web/releases` 下载。卸载 / 恢复不受影响）。通过自带的 `adb.exe`（不入库）把 `web/hook/` 与 `z39webd` 安装到可写 jffs2 rootfs 的设备：
 
-- 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 adb 序列号作为标识）；仅 1 台设备时自动选中并记录日志「仅检测到 1 台设备，自动选择: IMEI · 序列号」，多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（选项显示 `IMEI · adb 序列号`）。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`（单台设备同样带 `-s`）；读取 `cr_version`、`nv get zcgmi`（`SZXF` 即 szxf SDK）、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK，并填充设备信息字段；若 rootfs 既不是 jffs2 也不是 ubifs（如 squashfs），rootfs 字段标红、提示条与日志提示安装器尚未适配，并禁用「安装 Web 扩展」按钮（不进入安装确认）；
+- 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 adb 序列号作为标识）；仅 1 台设备时自动选中并记录日志「仅检测到 1 台设备，自动选择: IMEI · 序列号」，多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（选项显示 `IMEI · adb 序列号`）。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`（单台设备同样带 `-s`）；读取 `cr_version`、`nv get zcgmi`（`SZXF` 即 szxf SDK）、`/proc/mounts` 判定 rootfs 类型、`/etc_ro/web` 与 `#band_selection` 菜单识别 SDK，并填充设备信息字段；支持 jffs2 / ubifs / squashfs 三种 rootfs（squashfs 使用 NV 重定向方式安装，见「部署运行 → squashfs rootfs」）；其他未知 rootfs 类型 rootfs 字段标红并禁用「安装 Web 扩展」按钮；
 - 「安装 Web 扩展」：点击后弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」（版本取自根目录 `version`；若更新检查发现新版本则直接拒绝并提示前往 GitHub Releases）。确认后日志实时逐行输出安装步骤（开始安装、备份、逐文件推送、重启与接口校验、恢复只读），不会等安装结束才一次性显示；执行内容：`mount -o remount,rw /` → 备份 `/etc_ro/web/index.html` 与 `/sbin/rm_dev.sh` 到 `/mnt/userdata/z39_bak/` → 推送 `/usr/bin/z39webd`（755）、`js/z39ext/*`、`subpg/z39ext/*` → `index.html` 注入 hook → 清理旧版安装器遗留的 `/sbin/terminal_mgmt` 包装脚本（设备自带 `/bin/terminal_mgmt` 不安装、不替换）→ `/sbin/rm_dev.sh`（原版 `/etc/rc` 会 `sh /sbin/rm_dev.sh`，改它比改 `/etc/rc` 安全，出问题最多 z39webd 不自启）追加 z39webd 自启段并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）→ 推送独立控制台 `web/console/*` 到 `/etc_ro/z39_web/`（「ZX297520 控制台」，浏览器直接访问 `http://<设备>:39/`）→ 以 `z39webd -s /etc_ro/z39_web` 启动（szxf SDK，即 `zcgmi=SZXF`，自动附加 `-o szxf`，即启用运行时 Web 优化与远控配置）→ 通过 `adb forward` 校验 39 端口 `/auth/status` 与控制台首页 → 恢复 `remount,ro`；
 - 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除推送文件（含旧版 `/sbin/terminal_mgmt`、`/etc_ro/z39_web` 控制台与 `/tmp/terminal_mgmt.*`）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
-- 命令行模式：`Z39WebInstaller.exe --help | --auto-detect | --auto-install | --auto-uninstall`（`--help` / `-h` 输出用法、版本与许可证声明；所有命令行模式都会在 `installer.log` 开头写入版权与 GNU AGPL-3.0 许可证声明并同时输出到控制台；结果 `RESULT=OK/FAIL`，退出码 0/1；多设备时仍使用第一台设备，建议用 GUI 选择）。`--auto-install` 安装前会同步检查远端 `version`，发现新版本时直接拒绝安装并记录 GitHub Releases 地址（`RESULT=FAIL`）；检测到 rootfs 为 squashfs 等非 jffs2 / ubifs 设备时同样直接拒绝安装（不改动设备）。
+- 命令行模式：`Z39WebInstaller.exe --help | --auto-detect | --auto-install | --auto-uninstall`（`--help` / `-h` 输出用法、版本与许可证声明；所有命令行模式都会在 `installer.log` 开头写入版权与 GNU AGPL-3.0 许可证声明并同时输出到控制台；结果 `RESULT=OK/FAIL`，退出码 0/1；多设备时仍使用第一台设备，建议用 GUI 选择）。`--auto-install` 安装前会同步检查远端 `version`，发现新版本时直接拒绝安装并记录 GitHub Releases 地址（`RESULT=FAIL`）；squashfs 设备自动改用 NV path_sh/path_ro 重定向方式安装；其他未知 rootfs 类型直接拒绝安装（不改动设备）。
 
-构建：先在仓库根执行 `./build.sh` 生成 `build/z39webd`，再 `cd installer && ./build.sh`（读取根目录 `version` 生成 `src/BuildInfo.g.cs`，.NET SDK，`TargetFramework=net35`，自动从 PATH 中的 platform-tools 或 `ADB_SRC` 复制 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 到 `dist/adb/`，这些文件不提交仓库）；发布目录 `installer/dist/` 包含 `LICENSE`（从仓库根目录复制）与 `payload/`（布局为 `bin/z39webd`、`web/hook/{js,subpg}/z39ext/*`、`web/console/*`，详见 `installer/README.md`）。当前版本支持 jffs2 且可 `remount,rw` 的设备以及 UBIFS 设备（UBIFS 尚未在真机实测）；squashfs 设备会提示不支持（需按「部署运行 → squashfs rootfs」离线解包处理）。
+构建：先在仓库根执行 `./build.sh` 生成 `build/z39webd`，再 `cd installer && ./build.sh`（读取根目录 `version` 生成 `src/BuildInfo.g.cs`，.NET SDK，`TargetFramework=net35`，自动从 PATH 中的 platform-tools 或 `ADB_SRC` 复制 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 到 `dist/adb/`，这些文件不提交仓库）；发布目录 `installer/dist/` 包含 `LICENSE`（从仓库根目录复制）与 `payload/`（布局为 `bin/z39webd`、`web/hook/{js,subpg}/z39ext/*`、`web/console/*`，详见 `installer/README.md`）。当前版本支持 jffs2（可 `remount,rw`）、UBIFS（尚未真机实测）与 squashfs（经 NV `path_sh`/`path_ro` 重定向安装，见「部署运行 → squashfs rootfs」）设备。
 
 ## 鉴权
 
