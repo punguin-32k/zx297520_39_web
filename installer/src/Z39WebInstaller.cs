@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -13,6 +15,8 @@ namespace Z39Web
 {
     public static class Tools
     {
+        public const string Version = "1.0.0";
+
         public static string BaseDir
         {
             get { return AppDomain.CurrentDomain.BaseDirectory; }
@@ -83,6 +87,7 @@ namespace Z39Web
         public bool BandSelectionSdk = false;
         public string WebIndex = "";
         public bool Installed = false;
+        public bool HasConsole = false;
     }
 
     public class Session
@@ -184,6 +189,7 @@ namespace Z39Web
             Dev.Installed = bootHook && hasBin;
             Shell(Dev.Serial, "[ -f /etc_ro/z39_web/index.html ] && echo CTL_YES || echo CTL_NO", out o);
             bool hasConsole = o.IndexOf("CTL_YES") >= 0;
+            Dev.HasConsole = hasConsole;
 
             StringBuilder mb = new StringBuilder();
             mb.Append("设备: ").Append(Dev.Serial).Append("\n");
@@ -514,76 +520,327 @@ namespace Z39Web
         }
     }
 
+    public class ModernButton : Control
+    {
+        public bool Primary = false;
+        bool hover = false;
+        bool down = false;
+
+        public ModernButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            TabStop = true;
+            Cursor = Cursors.Hand;
+            Font = new Font("Microsoft YaHei", 9.5f);
+            BackColor = Color.Transparent;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { down = true; Focus(); Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { down = false; Invalidate(); } base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e) { hover = false; down = false; Invalidate(); base.OnEnabledChanged(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { OnClick(EventArgs.Empty); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        static GraphicsPath RoundRect(Rectangle r, int radius)
+        {
+            GraphicsPath p = new GraphicsPath();
+            int d = radius * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d - 1, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d - 1, r.Bottom - d - 1, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d - 1, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color bg, border, fg;
+            if (Primary)
+            {
+                if (!Enabled) { bg = Color.FromArgb(191, 226, 222); border = Color.FromArgb(191, 226, 222); fg = Color.White; }
+                else
+                {
+                    bg = down ? Color.FromArgb(47, 162, 153) : (hover ? Color.FromArgb(52, 183, 174) : Color.FromArgb(57, 197, 187));
+                    border = Color.FromArgb(47, 162, 153);
+                    fg = Color.White;
+                }
+            }
+            else
+            {
+                if (!Enabled) { bg = Color.FromArgb(247, 250, 250); border = Color.FromArgb(222, 236, 234); fg = Color.FromArgb(168, 196, 192); }
+                else
+                {
+                    bg = down ? Color.FromArgb(231, 248, 247) : (hover ? Color.FromArgb(245, 251, 251) : Color.White);
+                    border = Color.FromArgb(188, 220, 216);
+                    fg = Color.FromArgb(35, 122, 116);
+                }
+            }
+            using (GraphicsPath path = RoundRect(r, 4))
+            {
+                using (SolidBrush b = new SolidBrush(bg)) { g.FillPath(b, path); }
+                using (Pen pen = new Pen(border, 1f)) { g.DrawPath(pen, path); }
+            }
+            TextRenderer.DrawText(g, Text, Font, r, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    public class BrandPanel : Panel
+    {
+        public string GreetLead = "未连接";
+        public string GreetHighlight = "";
+        public string SubText = "等待连接设备";
+        public string SmallText = "ZX297520 · -- · --";
+        public string MetaLine = "ZX297520 控制台 · z39webd 1.0.0";
+        public string VersionLine = "安装器";
+
+        public BrandPanel()
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+            BackColor = Color.FromArgb(18, 63, 60);
+        }
+
+        public void RefreshText() { Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            int w = Width, h = Height;
+            using (LinearGradientBrush bg = new LinearGradientBrush(new Rectangle(0, 0, w, h), Color.FromArgb(18, 63, 60), Color.FromArgb(44, 154, 146), 160f))
+            {
+                ColorBlend cb = new ColorBlend(3);
+                cb.Colors = new Color[] { Color.FromArgb(18, 63, 60), Color.FromArgb(29, 99, 94), Color.FromArgb(44, 154, 146) };
+                cb.Positions = new float[] { 0f, 0.42f, 1f };
+                bg.InterpolationColors = cb;
+                g.FillRectangle(bg, 0, 0, w, h);
+            }
+            using (Pen sp = new Pen(Color.FromArgb(30, 57, 197, 187), 2f))
+            {
+                for (int x = -h; x < w + h; x += 16) { g.DrawLine(sp, x, 0, x + h, h); }
+            }
+            int padX = 28;
+            using (Font fBrand = new Font("Microsoft YaHei", 18f, FontStyle.Bold))
+            using (Font fSub = new Font("Microsoft YaHei", 8.5f))
+            using (Font fGreet = new Font("Microsoft YaHei", 14f))
+            using (Font fGreetB = new Font("Microsoft YaHei", 14f, FontStyle.Bold))
+            using (Font fSub2 = new Font("Microsoft YaHei", 9f))
+            using (Font fSmall = new Font("Microsoft YaHei", 8.5f))
+            using (SolidBrush white = new SolidBrush(Color.White))
+            using (SolidBrush dim = new SolidBrush(Color.FromArgb(140, 255, 255, 255)))
+            using (SolidBrush dim2 = new SolidBrush(Color.FromArgb(188, 255, 255, 255)))
+            using (SolidBrush dim3 = new SolidBrush(Color.FromArgb(132, 255, 255, 255)))
+            using (SolidBrush pale = new SolidBrush(Color.FromArgb(233, 251, 249)))
+            using (SolidBrush high = new SolidBrush(Color.FromArgb(136, 220, 214)))
+            {
+                g.DrawString("ZX297520", fBrand, white, padX - 3, 22);
+                g.DrawString("WEB EXTENSION INSTALLER", fSub, dim, padX, 61);
+                int cy = h * 46 / 100;
+                int barTop = cy - 44;
+                using (SolidBrush barB = new SolidBrush(Color.FromArgb(191, 57, 197, 187))) { g.FillRectangle(barB, padX, barTop, 2, 96); }
+                int tx = padX + 15;
+                int tw = w - tx - 20;
+                int y = barTop - 2;
+                g.DrawString(GreetLead, fGreet, pale, tx, y);
+                if (GreetHighlight.Length > 0)
+                {
+                    SizeF sz = g.MeasureString(GreetLead, fGreet);
+                    g.DrawString(GreetHighlight, fGreetB, high, tx + sz.Width - 3, y);
+                }
+                y += 34;
+                SizeF subSz = g.MeasureString(SubText, fSub2, Math.Max(80, tw));
+                g.DrawString(SubText, fSub2, dim2, new RectangleF(tx, y, tw, Math.Max(26, subSz.Height + 8)));
+                y += Math.Max(20, (int)Math.Ceiling(subSz.Height)) + 10;
+                g.DrawString(SmallText, fSmall, dim3, tx, y);
+                float my = h - 60;
+                g.DrawString(MetaLine, fSmall, dim3, padX, my);
+                g.DrawString(VersionLine, fSmall, dim3, padX, my + 19);
+            }
+        }
+    }
+
     public class MainForm : Form
     {
-        TextBox txtInfo;
+        BrandPanel brand;
+        Panel right;
+        Label lblTip;
+        Label lblSerial, lblZcgmi, lblRoot, lblWeb, lblCr, lblSdk, lblExt, lblCtl;
+        ModernButton btnConnect, btnInstall, btnUninstall;
+        Panel logWrap;
         TextBox txtLog;
-        Button btnDetect;
-        Button btnInstall;
-        Button btnUninstall;
-        Label lblState;
         Session session = new Session();
         bool busy = false;
+        bool connected = false;
+
+        static readonly Color CInk = Color.FromArgb(27, 95, 90);
+        static readonly Color CValue = Color.FromArgb(44, 62, 60);
+        static readonly Color CMuted = Color.FromArgb(122, 157, 153);
+        static readonly Color COk = Color.FromArgb(47, 143, 107);
+        static readonly Color CWarn = Color.FromArgb(176, 106, 27);
+        static readonly Color CBad = Color.FromArgb(155, 61, 46);
 
         public MainForm()
         {
-            this.Text = "ZX297520 Web 扩展安装器 (z39ext / z39webd)";
-            this.ClientSize = new System.Drawing.Size(760, 560);
-            this.MinimumSize = new System.Drawing.Size(680, 480);
+            this.Text = "ZX297520 Web 扩展安装器 v" + Tools.Version;
+            this.ClientSize = new Size(920, 640);
+            this.MinimumSize = new Size(880, 600);
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.Font = new System.Drawing.Font("Microsoft YaHei UI", 9f);
+            this.BackColor = Color.White;
+            this.Font = new Font("Microsoft YaHei", 9f);
+            this.DoubleBuffered = true;
 
-            Label l1 = new Label();
-            l1.Text = "设备信息";
-            l1.Left = 12; l1.Top = 10; l1.Width = 200;
-            this.Controls.Add(l1);
+            right = new Panel();
+            right.Dock = DockStyle.Fill;
+            right.BackColor = Color.White;
+            right.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(57, 197, 187))) { pe.Graphics.FillRectangle(b, 0, 0, right.Width, 4); }
+            };
+            right.Resize += delegate(object s, EventArgs e) { LayoutLog(); right.Invalidate(); };
+            this.Controls.Add(right);
 
-            txtInfo = new TextBox();
-            txtInfo.Multiline = true;
-            txtInfo.ReadOnly = true;
-            txtInfo.ScrollBars = ScrollBars.Vertical;
-            txtInfo.Left = 12; txtInfo.Top = 32; txtInfo.Width = 736; txtInfo.Height = 96;
-            txtInfo.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            this.Controls.Add(txtInfo);
+            brand = new BrandPanel();
+            brand.Dock = DockStyle.Left;
+            brand.Width = 330;
+            brand.VersionLine = "安装器 v" + Tools.Version;
+            this.Controls.Add(brand);
+            this.Controls.Add(right);
+            right.BringToFront();
 
-            btnDetect = new Button();
-            btnDetect.Text = "检测设备";
-            btnDetect.Left = 12; btnDetect.Top = 138; btnDetect.Width = 110; btnDetect.Height = 30;
-            btnDetect.Click += OnDetectClick;
-            this.Controls.Add(btnDetect);
+            Label lblHead = new Label();
+            lblHead.Text = "设备信息";
+            lblHead.Font = new Font("Microsoft YaHei", 16f, FontStyle.Bold);
+            lblHead.ForeColor = CInk;
+            lblHead.AutoSize = true;
+            lblHead.Location = new Point(28, 18);
+            right.Controls.Add(lblHead);
 
-            btnInstall = new Button();
+            lblTip = new Label();
+            lblTip.Text = "点击「连接设备」后自动填充以下固定项";
+            lblTip.Font = new Font("Microsoft YaHei", 9f);
+            lblTip.ForeColor = CMuted;
+            lblTip.AutoSize = true;
+            lblTip.Location = new Point(28, 54);
+            right.Controls.Add(lblTip);
+
+            lblSerial = AddField(right, "设备序列号", 28, 84, 102);
+            lblZcgmi = AddField(right, "zcgmi", 308, 84, 382);
+            lblRoot = AddField(right, "rootfs 类型", 28, 118, 102);
+            lblWeb = AddField(right, "原版 Web", 308, 118, 382);
+            lblCr = AddField(right, "固件版本", 28, 152, 102);
+            lblSdk = AddField(right, "SDK 类型", 28, 186, 102);
+            lblExt = AddField(right, "扩展状态", 28, 220, 102);
+            lblCtl = AddField(right, "控制台状态", 308, 220, 382);
+
+            btnConnect = new ModernButton();
+            btnConnect.Text = "连接设备";
+            btnConnect.Primary = true;
+            btnConnect.Bounds = new Rectangle(28, 258, 112, 36);
+            btnConnect.Click += OnDetectClick;
+            right.Controls.Add(btnConnect);
+
+            btnInstall = new ModernButton();
             btnInstall.Text = "安装 Web 扩展";
-            btnInstall.Left = 132; btnInstall.Top = 138; btnInstall.Width = 130; btnInstall.Height = 30;
+            btnInstall.Bounds = new Rectangle(150, 258, 132, 36);
             btnInstall.Enabled = false;
             btnInstall.Click += OnInstallClick;
-            this.Controls.Add(btnInstall);
+            right.Controls.Add(btnInstall);
 
-            btnUninstall = new Button();
+            btnUninstall = new ModernButton();
             btnUninstall.Text = "卸载 / 恢复";
-            btnUninstall.Left = 272; btnUninstall.Top = 138; btnUninstall.Width = 110; btnUninstall.Height = 30;
+            btnUninstall.Bounds = new Rectangle(292, 258, 118, 36);
             btnUninstall.Enabled = false;
             btnUninstall.Click += OnUninstallClick;
-            this.Controls.Add(btnUninstall);
+            right.Controls.Add(btnUninstall);
 
-            lblState = new Label();
-            lblState.Text = "就绪";
-            lblState.Left = 400; lblState.Top = 145; lblState.Width = 400; lblState.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            this.Controls.Add(lblState);
+            Label lblLog = new Label();
+            lblLog.Text = "日志";
+            lblLog.Font = new Font("Microsoft YaHei", 9f);
+            lblLog.ForeColor = Color.FromArgb(68, 102, 102);
+            lblLog.AutoSize = true;
+            lblLog.Location = new Point(28, 310);
+            right.Controls.Add(lblLog);
 
-            Label l2 = new Label();
-            l2.Text = "日志";
-            l2.Left = 12; l2.Top = 178; l2.Width = 200;
-            this.Controls.Add(l2);
+            logWrap = new Panel();
+            logWrap.BackColor = Color.FromArgb(188, 220, 216);
+            logWrap.Padding = new Padding(1);
+            right.Controls.Add(logWrap);
 
             txtLog = new TextBox();
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
-            txtLog.ScrollBars = ScrollBars.Both;
+            txtLog.BorderStyle = BorderStyle.None;
+            txtLog.BackColor = Color.FromArgb(248, 252, 252);
+            txtLog.ForeColor = Color.FromArgb(44, 75, 72);
+            txtLog.Font = new Font("Consolas", 9.5f);
             txtLog.WordWrap = false;
-            txtLog.Left = 12; txtLog.Top = 200; txtLog.Width = 736; txtLog.Height = 330;
-            txtLog.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-            this.Controls.Add(txtLog);
+            txtLog.ScrollBars = ScrollBars.Vertical;
+            txtLog.Dock = DockStyle.Fill;
+            logWrap.Controls.Add(txtLog);
+            LayoutLog();
+        }
+
+        void LayoutLog()
+        {
+            if (right == null || logWrap == null) { return; }
+            int w = right.ClientSize.Width - 56;
+            int h = right.ClientSize.Height - 331 - 22;
+            if (w < 100 || h < 40) { return; }
+            logWrap.Bounds = new Rectangle(28, 331, w, h);
+        }
+
+        static Label AddField(Panel parent, string caption, int capX, int y, int valX)
+        {
+            Label c = new Label();
+            c.Text = caption;
+            c.Font = new Font("Microsoft YaHei", 9f);
+            c.ForeColor = CMuted;
+            c.AutoSize = false;
+            c.Bounds = new Rectangle(capX, y, 74, 22);
+            c.TextAlign = ContentAlignment.MiddleLeft;
+            parent.Controls.Add(c);
+            Label v = new Label();
+            v.Text = "--";
+            v.Font = new Font("Microsoft YaHei", 9.5f);
+            v.ForeColor = CValue;
+            v.AutoSize = true;
+            v.Location = new Point(valX, y + 2);
+            parent.Controls.Add(v);
+            return v;
+        }
+
+        static string OrDash(string s) { return string.IsNullOrEmpty(s) ? "--" : s; }
+        static string UpperOrDash(string s) { return string.IsNullOrEmpty(s) ? "--" : s.ToUpperInvariant(); }
+
+        void ClearDeviceInfo()
+        {
+            Label[] v = new Label[] { lblSerial, lblZcgmi, lblRoot, lblWeb, lblCr, lblSdk, lblExt, lblCtl };
+            for (int i = 0; i < v.Length; i++) { v[i].Text = "--"; v[i].ForeColor = CValue; }
+        }
+
+        void UpdateDeviceInfo(DeviceInfo d)
+        {
+            lblSerial.Text = OrDash(d.Serial);
+            lblCr.Text = OrDash(d.CrVersion);
+            lblRoot.Text = OrDash(d.RootFs);
+            lblZcgmi.Text = OrDash(d.Zcgmi);
+            lblSdk.Text = OrDash(d.Sdk);
+            if (d.WebIndex.Length > 0) { lblWeb.Text = "/etc_ro/web (OK)"; lblWeb.ForeColor = CValue; }
+            else { lblWeb.Text = "/etc_ro/web 未找到"; lblWeb.ForeColor = CBad; }
+            lblExt.Text = d.Installed ? "已安装" : "未安装";
+            lblExt.ForeColor = d.Installed ? COk : CWarn;
+            lblCtl.Text = d.HasConsole ? "已安装" : "未安装";
+            lblCtl.ForeColor = d.HasConsole ? COk : CWarn;
         }
 
         void AppendLog(string s)
@@ -596,14 +853,14 @@ namespace Z39Web
             txtLog.AppendText(s + "\r\n");
         }
 
-        void SetState(string s)
+        void SetTip(string s)
         {
             if (this.InvokeRequired)
             {
-                this.Invoke(new MethodInvoker(delegate { SetState(s); }));
+                this.Invoke(new MethodInvoker(delegate { SetTip(s); }));
                 return;
             }
-            lblState.Text = s;
+            lblTip.Text = s;
         }
 
         void SetBusy(bool b)
@@ -614,9 +871,9 @@ namespace Z39Web
                 return;
             }
             busy = b;
-            btnDetect.Enabled = !b;
-            btnInstall.Enabled = !b && session.Dev != null;
-            btnUninstall.Enabled = !b && session.Dev != null;
+            btnConnect.Enabled = !b;
+            btnInstall.Enabled = !b && connected;
+            btnUninstall.Enabled = !b && connected;
             Cursor = b ? Cursors.WaitCursor : Cursors.Default;
         }
 
@@ -624,28 +881,49 @@ namespace Z39Web
         {
             if (busy) { return; }
             SetBusy(true);
-            SetState("正在检测设备...");
+            SetTip("正在检测设备...");
+            brand.GreetLead = "正在连接设备...";
+            brand.GreetHighlight = "";
+            brand.SubText = "请稍候";
+            brand.SmallText = "ZX297520 · -- · --";
+            brand.RefreshText();
             Thread t = new Thread(delegate()
             {
                 try
                 {
-                    if (showLog) { AppendLog("=== 检测设备 ==="); }
+                    if (showLog) { AppendLog("=== 连接设备 ==="); }
                     string msg;
                     bool ok = session.Detect(out msg);
-                    if (ok)
+                    if (showLog)
                     {
-                        session.Say("检测成功");
+                        session.Log.Add(ok ? "检测成功" : "检测失败：" + msg);
+                        foreach (string l in session.Log) { AppendLog(l); }
+                        session.Log.Clear();
                     }
-                    else
-                    {
-                        session.Say("检测失败：" + msg);
-                    }
-                    if (showLog) { foreach (string l in session.Log) { AppendLog(l); } session.Log.Clear(); }
                     this.Invoke(new MethodInvoker(delegate
                     {
-                        txtInfo.Text = ok ? msg : msg.Replace("\n", "\r\n");
-                        txtInfo.Text = txtInfo.Text.Replace("\r\n", "\n").Replace("\n", "\r\n");
-                        SetState(ok ? ("已连接: " + session.Dev.Serial + "  [" + session.Dev.RootFs + "]") : "未连接设备");
+                        if (ok && session.Dev != null)
+                        {
+                            connected = true;
+                            UpdateDeviceInfo(session.Dev);
+                            brand.GreetLead = "已连接，";
+                            brand.GreetHighlight = session.Dev.Serial;
+                            brand.SubText = OrDash(session.Dev.CrVersion);
+                            brand.SmallText = "ZX297520 · " + UpperOrDash(session.Dev.RootFs) + " · " + UpperOrDash(session.Dev.Zcgmi);
+                            brand.RefreshText();
+                            SetTip("已连接设备，可执行安装或卸载操作");
+                        }
+                        else
+                        {
+                            connected = false;
+                            ClearDeviceInfo();
+                            brand.GreetLead = "未连接";
+                            brand.GreetHighlight = "";
+                            brand.SubText = "等待连接设备";
+                            brand.SmallText = "ZX297520 · -- · --";
+                            brand.RefreshText();
+                            SetTip("连接失败，请检查设备连接与 ADB 驱动");
+                        }
                     }));
                 }
                 catch (Exception ex)
@@ -671,7 +949,7 @@ namespace Z39Web
             if (busy) { return; }
             if (MessageBox.Show("将向设备写入 z39webd、/sbin/terminal_mgmt 并修改 /etc_ro/web 与 /sbin/rm_dev.sh，继续？", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
-            SetState("正在安装...");
+            SetTip("正在安装 Web 扩展...");
             Thread t = new Thread(delegate()
             {
                 try
@@ -685,12 +963,21 @@ namespace Z39Web
                     if (ok)
                     {
                         AppendLog("安装成功。请刷新原版 Web 页面（Ctrl+F5）查看扩展菜单。");
-                        SetState("安装完成");
+                        this.Invoke(new MethodInvoker(delegate
+                        {
+                            if (session.Dev != null)
+                            {
+                                session.Dev.Installed = true;
+                                session.Dev.HasConsole = true;
+                                UpdateDeviceInfo(session.Dev);
+                            }
+                            SetTip("安装完成，请刷新原版 Web 页面（Ctrl+F5）");
+                        }));
                     }
                     else
                     {
                         AppendLog("安装失败：" + err);
-                        SetState("安装失败");
+                        SetTip("安装失败，请查看下方日志");
                     }
                 }
                 catch (Exception ex)
@@ -711,7 +998,7 @@ namespace Z39Web
             if (busy) { return; }
             if (MessageBox.Show("将删除已安装的扩展与 /sbin/terminal_mgmt 并恢复备份的 index.html 与 /sbin/rm_dev.sh，继续？", "卸载 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
-            SetState("正在卸载...");
+            SetTip("正在卸载并恢复原版文件...");
             Thread t = new Thread(delegate()
             {
                 try
@@ -722,8 +1009,24 @@ namespace Z39Web
                     bool ok = session.Uninstall(out err);
                     foreach (string l in session.Log) { AppendLog(l); }
                     session.Log.Clear();
-                    if (ok) { SetState("已卸载"); }
-                    else { AppendLog("卸载失败：" + err); SetState("卸载失败"); }
+                    if (ok)
+                    {
+                        this.Invoke(new MethodInvoker(delegate
+                        {
+                            if (session.Dev != null)
+                            {
+                                session.Dev.Installed = false;
+                                session.Dev.HasConsole = false;
+                                UpdateDeviceInfo(session.Dev);
+                            }
+                            SetTip("已卸载并恢复原版文件");
+                        }));
+                    }
+                    else
+                    {
+                        AppendLog("卸载失败：" + err);
+                        SetTip("卸载失败，请查看下方日志");
+                    }
                 }
                 catch (Exception ex)
                 {

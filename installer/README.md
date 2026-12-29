@@ -59,6 +59,12 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
    - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（服务独立控制台；旧版安装器写的不带 `-s` 的启动行会自动升级）；检测到 szxf SDK（`nv get zcgmi` 返回 `SZXF`）时自动附加 `-o szxf`（启动时把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置，并启用「远控配置」功能；旧启动行会自动补上 `-o szxf`），通过 `adb forward` 请求 `/auth/status` 校验版本与控制台首页，然后恢复 `mount -o remount,ro /`。
 4. 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除 `/usr/bin/z39webd`、`/sbin/terminal_mgmt`、`/etc_ro/web/{js,subpg}/z39ext`、`/etc_ro/z39_web` 以及 `/tmp/terminal_mgmt.log`、`/tmp/terminal_mgmt.time`，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。
 
+## 界面与版本
+
+界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后填充字段并在日志框记录过程。
+
+安装器版本号统一维护在 `src/Z39WebInstaller.cs` 的 `Tools.Version`（当前 `1.0.0`，格式 `vx.x.x`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.0」。
+
 ## 适配的 SDK 差异（web_hook）
 
 - **MZ805 SDK**（如 qrzl 固件）：侧栏 = 省电/路由/防火墙/5 个扩展页/FOTA/USSD/DDNS/其他。
