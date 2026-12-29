@@ -360,6 +360,7 @@
     var av = $("aboutVersion"); if (av) { av.textContent = "v" + meta.version; }
     var lp = $("loginProject"); if (lp) { lp.href = meta.project; }
     var ap = $("aboutProject"); if (ap) { ap.href = meta.project; ap.textContent = "GitHub"; }
+    var ai = $("aboutIssues"); if (ai) { ai.href = meta.project.replace(/\/+$/, "") + "/issues"; }
     var sp = $("sideProject"); if (sp) { sp.href = meta.project; }
     var fp = $("footProject"); if (fp) { fp.href = meta.project; }
   }
