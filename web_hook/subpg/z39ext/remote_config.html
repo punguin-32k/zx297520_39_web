@@ -1,0 +1,76 @@
+<div id="innerContainer" data-z39ext="1">
+  <div class="row header-row">
+    <div class="col-xs-1"><a href="#main"><img alt="" src="pic/direct-back.png"></a></div>
+    <div class="col-xs-11"><div class="form-title"><h1 data-trans='advanced_settings'></h1></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xs-2">
+      <div class="nav_right">
+        <ul>
+          <li data-bind="visible: isDataCard"><a data-trans="dmz_setting" href="#demilitarized_zone"></a></li>
+          <li data-bind="visible: isDataCard"><a data-trans="pin_management" href="#pin_mode"></a></li>
+          <li data-bind="visible: !isDataCard"><a data-trans="sleep_mode" href="#wlan_sleep"></a></li>
+          <li data-bind="visible: !isDataCard"><a data-trans="router_setting" href="#route_set"></a></li>
+          <li data-bind="visible: !isDataCard"><a data-trans="firewall" href="#filter_main"></a></li>
+          <li><a data-trans="baseband_setting" href="#baseband_setting"></a></li>
+          <li><a data-trans="band_lock" href="#band_lock"></a></li><li><a data-trans="cell_lock" href="#cell_lock"></a></li><li><a data-trans="cmd_debug" href="#cmd_debug"></a></li><li><a data-trans="nic_config" href="#nic_config"></a></li>
+          <li class="active"><a data-trans="remote_config" href="#remote_config"></a></li>
+          <li data-bind="visible:hasUpdateCheck"><a data-trans="update_settings" href="#fota"></a></li>
+          <li data-bind="visible:hasUssd"><a data-trans="USSD" href="#usat"></a></li>
+          <li data-bind="visible:hasDdns"><a data-trans="DDNS" href="#dynamic_dns"></a></li>
+          <li data-bind="visible: !isDataCard"><a data-trans="others" href="#more"></a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="col-xs-10">
+      <form id="remoteForm" onsubmit="return false;">
+        <div class="form-body margin-top-20">
+          <h3 class="form-title" data-trans="remote_config"></h3>
+          <div class="content">
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="remote_status"></label>
+              <div class="col-xs-5" id="remoteState" style="min-height:20px;padding-top:6px;"></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="remote_ps"></label>
+              <div class="col-xs-5"><pre id="remotePs" style="margin:0;white-space:pre-wrap;word-break:break-all;min-height:20px;"></pre></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="remoteEnabled" data-trans="remote_enable"></label>
+              <div class="col-xs-3">
+                <select id="remoteEnabled" class="form-control">
+                  <option value="1" data-trans="remote_enabled_yes"></option>
+                  <option value="0" data-trans="remote_enabled_no"></option>
+                </select>
+              </div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="remoteName" data-trans="remote_server_name"></label>
+              <div class="col-xs-3"><input id="remoteName" type="text" maxlength="128" autocomplete="off" class="form-control"/></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="remoteUri" data-trans="remote_uri_field"></label>
+              <div class="col-xs-3"><input id="remoteUri" type="text" maxlength="160" autocomplete="off" class="form-control"/></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="remotePort" data-trans="remote_server_port"></label>
+              <div class="col-xs-3"><input id="remotePort" type="text" maxlength="5" autocomplete="off" class="form-control"/></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="baseband_status"></label>
+              <div class="col-xs-5" id="remoteMsg" style="min-height:20px;"></div>
+            </div>
+          </div>
+          <div class="form-buttons">
+            <input id="btnRemoteRefresh" data-trans="remote_read" type="button" class="btn btn-primary margin-right-20"/>
+            <input id="btnRemoteSave" data-trans="remote_save" type="button" class="btn btn-primary margin-right-20"/>
+          </div>
+          <div class="form-note">
+            <div class="notes-title">&nbsp;</div>
+            <ul class="notes-content"><li data-trans="remote_note"></li></ul>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

@@ -54,14 +54,14 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
    - 推送 `frontend/*` → `/etc_ro/z39_web/`（独立前端「ZX297520 控制台」，直接访问 `http://设备:39/`；未安装时 39 根路径返回 `not_found`）。
    - `index.html` 在 `</body>` 前注入 `<script src="js/z39ext/hook.js"></script>`（已存在则跳过）。
    - `/sbin/rm_dev.sh` 末尾追加 z39webd 开机自启段（已存在则跳过）并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）。原版 `/etc/rc` 中有 `sh /sbin/rm_dev.sh` 调用，改它不动 `/etc/rc`，即使脚本出问题也只会导致 z39webd 不自启，不会影响系统启动；若检测到旧版安装器写进 `/etc/rc` 的 z39webd 段会自动从 `rc.stock` 还原。
-   - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（服务独立控制台；旧版安装器写的不带 `-s` 的启动行会自动升级）；检测到 szxf SDK（`nv get zcgmi` 返回 `SZXF`）时自动附加 `-o szxf`（启动时把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置，旧启动行会自动补上 `-o szxf`），通过 `adb forward` 请求 `/auth/status` 校验版本与控制台首页，然后恢复 `mount -o remount,ro /`。
+   - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（服务独立控制台；旧版安装器写的不带 `-s` 的启动行会自动升级）；检测到 szxf SDK（`nv get zcgmi` 返回 `SZXF`）时自动附加 `-o szxf`（启动时把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置，并启用「远控配置」功能；旧启动行会自动补上 `-o szxf`），通过 `adb forward` 请求 `/auth/status` 校验版本与控制台首页，然后恢复 `mount -o remount,ro /`。
 4. 「卸载 / 恢复」：杀掉 z39webd，删除 `/usr/bin/z39webd`、`/etc_ro/web/{js,subpg}/z39ext` 与 `/etc_ro/z39_web`，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。
 
 ## 适配的 SDK 差异（web_hook）
 
 - **MZ805 SDK**（如 qrzl 固件）：侧栏 = 省电/路由/防火墙/5 个扩展页/FOTA/USSD/DDNS/其他。
-- **szxf SDK**（`nv get zcgmi` = `SZXF`，如 F231）：侧栏 = 省电/路由/防火墙/5 个扩展页/其他；TTL 设置改由 z39web 的「模组设置」页提供（`/ttl/status`、`/ttl/set`，持久化到 `/etc_rw/z39web_ttl`）。
-  `hook.js` 检测原版路由表是否含 `#band_selection` 后，在 z39ext 工具页自动去掉 USSD/FOTA/DDNS 项，并隐藏原版重复入口（`#frmAtCmd` AT 命令框、`.setImei` IMEI 设置、`.setTTLForm` TTL 设置、「基带调试」标题、各页面侧栏的「频段选择」链接）；安装器同时给 z39webd 加 `-o szxf` 把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0。
+- **szxf SDK**（`nv get zcgmi` = `SZXF`，如 F231）：侧栏 = 省电/路由/防火墙/5 个扩展页/远控配置/其他；TTL 设置改由 z39web 的「模组设置」页提供（`/ttl/status`、`/ttl/set`，持久化到 `/etc_rw/z39web_ttl`）；「远控配置」页仅在 z39webd 以 `-o szxf` 运行时出现（原版 Web 外挂在探测到 `GET :39/optimize/status` 返回 `profile=szxf` 后动态注册 `#remote_config` 路由与菜单，独立控制台显示「远控配置」标签页），用于查看 `/bin/terminal_mgmt` 是否运行（运行中显示 PID 与 `ps` 结果）并设置 NV `terminal_mgmt_enable`（是否启用远程控制程序）、`TM_SERVER_NAME`（服务器域名）、`URI_FIELD`（服务器地址）、`TM_SERVER_PORT`（服务器端口）；未带 `-o szxf` 时接口返回 `not_supported` 且页面不显示入口。
+  `hook.js` 检测原版路由表是否含 `#band_selection` 后，在 z39ext 工具页自动去掉 USSD/FOTA/DDNS 项，并隐藏原版重复入口（`#frmAtCmd` AT 命令框、`.setImei` IMEI 设置、`.setTTLForm` TTL 设置、「基带调试」标题、各页面侧栏的「频段选择」链接）；安装器同时给 z39webd 加 `-o szxf` 把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0 并启用远控配置。
 - 设备 SN（`AT+BOARDNUM?`）在 F231 上为 14 位字母数字（如 `XF251402003292`），z39webd 与页面的 SN 校验已从纯数字放宽为 `[0-9A-Za-z]{14}`。
 
 ## 已知限制

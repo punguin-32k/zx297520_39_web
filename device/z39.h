@@ -208,11 +208,17 @@ int lp_bg_serve(int fd);
 /* optimize.c */
 int optimize_valid(const char *profile);
 int optimize_apply(const char *profile);
+const char *optimize_active(void);
 
 /* ttl.c */
 int ttl_read(int *ttl);
 int ttl_apply(int ttl);
 int ttl_boot_apply(void);
+
+/* remote.c */
+int remote_available(void);
+int remote_probe(char *psline, int psz, int *pid);
+int remote_set_all(const char *enabled, const char *name, const char *uri, const char *port);
 
 /* http.c */
 u16 htons16(u16 v);

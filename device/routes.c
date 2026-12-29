@@ -269,6 +269,78 @@ void handle_client(int cfd, const char *client_ip) {
         sys_close(cfd); return;
     }
 
+    if (seq(method, "GET") == 0 && seq(path, "/optimize/status") == 0) {
+        char json[96], *jp = json;
+        jp = append(jp, "{\"result\":\"success\",\"profile\":\"");
+        jp = append_json_esc(jp, optimize_active());
+        jp = append(jp, "\"}");
+        *jp = 0;
+        send_json(cfd, 200, json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/remote/status") == 0) {
+        char json[1600], *jp = json;
+        char en[8], name[160], uri[200], port[16], psline[256];
+        int pid = 0, running;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        if (!remote_available()) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        en[0] = name[0] = uri[0] = port[0] = 0;
+        nv_get("terminal_mgmt_enable", en, (int)sizeof(en));
+        nv_get("TM_SERVER_NAME", name, (int)sizeof(name));
+        nv_get("URI_FIELD", uri, (int)sizeof(uri));
+        nv_get("TM_SERVER_PORT", port, (int)sizeof(port));
+        running = remote_probe(psline, (int)sizeof(psline), &pid);
+        jp = append(jp, "{\"result\":\"success\",\"enabled\":");
+        jp = append(jp, seq(en, "1") == 0 ? "true" : "false");
+        jp = append(jp, ",\"server_name\":\"");
+        jp = append_json_esc(jp, name);
+        jp = append(jp, "\",\"uri_field\":\"");
+        jp = append_json_esc(jp, uri);
+        jp = append(jp, "\",\"server_port\":\"");
+        jp = append_json_esc(jp, port);
+        jp = append(jp, "\",\"running\":");
+        jp = append(jp, running ? "true" : "false");
+        jp = append(jp, ",\"pid\":");
+        jp = append_int(jp, running ? pid : 0);
+        jp = append(jp, ",\"ps\":\"");
+        jp = append_json_esc(jp, running ? psline : "");
+        jp = append(jp, "\"}");
+        *jp = 0;
+        send_json(cfd, 200, json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/remote/set") == 0) {
+        char en[8], name[160], uri[200], port[16];
+        long pv;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        if (!remote_available()) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        en[0] = name[0] = uri[0] = port[0] = 0;
+        if (query) {
+            get_param(query, "enabled", en, (int)sizeof(en));
+            get_param(query, "server_name", name, (int)sizeof(name));
+            get_param(query, "uri_field", uri, (int)sizeof(uri));
+            get_param(query, "server_port", port, (int)sizeof(port));
+        }
+        if (body) {
+            if (!en[0]) get_param(body, "enabled", en, (int)sizeof(en));
+            if (!name[0]) get_param(body, "server_name", name, (int)sizeof(name));
+            if (!uri[0]) get_param(body, "uri_field", uri, (int)sizeof(uri));
+            if (!port[0]) get_param(body, "server_port", port, (int)sizeof(port));
+        }
+        if (seq(en, "0") != 0 && seq(en, "1") != 0) { send_err(cfd, "invalid_enabled"); sys_close(cfd); return; }
+        if (!lp_text_valid(name, 128, 0) || sfind(name, " ") >= 0) { send_err(cfd, "invalid_server_name"); sys_close(cfd); return; }
+        if (!lp_text_valid(uri, 160, 0) || sfind(uri, " ") >= 0) { send_err(cfd, "invalid_uri"); sys_close(cfd); return; }
+        if (!digits_only(port, 1, 5)) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+        pv = parse_dec(port);
+        if (pv < 1 || pv > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+        if (remote_set_all(en, name, uri, port) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
+        logmsg("[z39webd] remote set ok\n");
+        send_json(cfd, 200, "{\"result\":\"success\"}");
+        sys_close(cfd); return;
+    }
+
     if (seq(method, "GET") == 0 && seq(path, "/ttl/status") == 0) {
         int ttl = 0;
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }

@@ -26,6 +26,12 @@ static const struct opt_profile g_opt_profiles[] = {
     { 0, 0 }
 };
 
+static const char *g_active_profile = "";
+
+const char *optimize_active(void) {
+    return g_active_profile;
+}
+
 static const struct opt_profile *opt_find(const char *name) {
     int i;
     if (!name) return 0;
@@ -57,6 +63,7 @@ int optimize_apply(const char *profile) {
     const struct opt_profile *pr = opt_find(profile);
     int i, fails = 0;
     if (!pr) return -1;
+    g_active_profile = pr->name;
     for (i = 0; pr->keys[i]; i++) {
         int rc = nv_set_zero(pr->keys[i]);
         if (rc != 0) fails++;

@@ -12,7 +12,8 @@
     band: { support: "", locked: "", reside: "" },
     cell: { status: null, neighborsTimer: null, neighborsTries: 0, neighborsRunning: false, neighborsCells: [] },
     nic: { cur: null, curMode: "1", curFuncs: "", curNet: "rndis", curNetNv: "select_rndis" },
-    debug: { type: "at" }
+    debug: { type: "at" },
+    remoteAvailable: false
   };
 
   var MODE_NAMES = { "0": "用户模式", "1": "调试模式", "2": "仅 AT 模式", "3": "AMT 模式" };
@@ -420,12 +421,13 @@
     }
     var pt = $("pageTitle");
     if (pt) {
-      pt.textContent = { baseband: "模组设置", band: "频段锁定", cell: "小区锁定", debug: "命令调试", nic: "网卡配置", loginpage: "登录页管理", about: "关于" }[name] || "";
+      pt.textContent = { baseband: "模组设置", band: "频段锁定", cell: "小区锁定", debug: "命令调试", nic: "网卡配置", remote: "远控配置", loginpage: "登录页管理", about: "关于" }[name] || "";
     }
     if (name === "baseband") { refreshBaseband(); }
     if (name === "band") { refreshBand(); }
     if (name === "cell") { refreshCell(); loadNeighbors(false); }
     if (name === "nic") { refreshNic(); }
+    if (name === "remote") { refreshRemote(); }
     if (name === "loginpage") { loadLoginCfg(); }
   }
   $("tabs").addEventListener("click", function (e) {
@@ -437,6 +439,7 @@
     else if (state.tab === "band") { refreshBand(); }
     else if (state.tab === "cell") { refreshCell(); loadNeighbors(false); }
     else if (state.tab === "nic") { refreshNic(); }
+    else if (state.tab === "remote") { refreshRemote(true); }
     else if (state.tab === "debug") { toast("命令调试页无需刷新"); }
     else if (state.tab === "loginpage") { loadLoginCfg().then(function () { toast("已刷新"); }); }
     else { toast("当前页面无需刷新"); }
@@ -1256,12 +1259,74 @@
     });
   });
 
+  /* ---------- remote control (szxf / -o szxf only) ---------- */
+  function remoteErrText(r) {
+    var code = r && r.error ? String(r.error) : "";
+    if (code === "invalid_server_name") { return "请输入服务器域名"; }
+    if (code === "invalid_uri") { return "请输入服务器地址"; }
+    if (code === "invalid_port") { return "端口必须为 1-65535 的数字"; }
+    if (code === "not_supported") { return "当前未启用 -o szxf，远控配置不可用"; }
+    return "操作失败";
+  }
+  function remoteMsg(text, ok) {
+    var el = $("remoteMsg");
+    if (!el) { return; }
+    el.textContent = text || "";
+    el.className = "msg" + (text ? (ok ? " ok" : " err") : "");
+  }
+  function refreshRemote(showOk) {
+    return api("/remote/status").then(function (r) {
+      if (!r || r.result !== "success") { remoteMsg(remoteErrText(r), false); return; }
+      $("remoteEnabled").value = r.enabled ? "1" : "0";
+      $("remoteName").value = r.server_name || "";
+      $("remoteUri").value = r.uri_field || "";
+      $("remotePort").value = r.server_port || "";
+      if (r.running) {
+        $("remoteState").textContent = "运行中（PID " + (r.pid || 0) + "）";
+        $("remotePs").textContent = r.ps || "";
+      } else {
+        $("remoteState").textContent = "未运行";
+        $("remotePs").textContent = "-";
+      }
+      remoteMsg("读取成功", true);
+      if (showOk) { toast("已刷新"); }
+    }).catch(function (e) { if (!e.authLost) { remoteMsg("操作失败", false); } });
+  }
+  function saveRemote() {
+    var enabled = $("remoteEnabled").value === "1" ? "1" : "0";
+    var name = String($("remoteName").value || "").replace(/^\s+|\s+$/g, "");
+    var uri = String($("remoteUri").value || "").replace(/^\s+|\s+$/g, "");
+    var port = String($("remotePort").value || "").replace(/^\s+|\s+$/g, "");
+    if (!name) { remoteMsg("请输入服务器域名", false); return; }
+    if (!uri) { remoteMsg("请输入服务器地址", false); return; }
+    if (!/^[0-9]{1,5}$/.test(port) || parseInt(port, 10) < 1 || parseInt(port, 10) > 65535) { remoteMsg("端口必须为 1-65535 的数字", false); return; }
+    remoteMsg("正在保存...", true);
+    api("/remote/set", { enabled: enabled, server_name: name, uri_field: uri, server_port: port }).then(function (r) {
+      if (r && r.result === "success") {
+        remoteMsg("保存成功", true);
+        refreshRemote(false);
+      } else { remoteMsg(remoteErrText(r), false); }
+    }).catch(function (e) { if (!e.authLost) { remoteMsg("操作失败", false); } });
+  }
+  function probeCapability() {
+    return fetch("/optimize/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
+      var szxf = !!(r && r.profile === "szxf");
+      state.remoteAvailable = szxf;
+      var tab = $("tabRemote");
+      if (tab) { tab.style.display = szxf ? "" : "none"; }
+      if (!szxf && state.tab === "remote") { switchTab("baseband"); }
+    }).catch(function () {});
+  }
+  $("btnRemoteRefresh").addEventListener("click", function () { refreshRemote(true); });
+  $("btnRemoteSave").addEventListener("click", saveRemote);
+
   /* ---------- init ---------- */
   function init() {
     renderDebugQuick();
     updateNetLabel();
     applyLoginCfg(loginCfg);
     loadLoginCfg();
+    probeCapability();
     fetch("/auth/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
       if (r && r.result === "success") {
         setMeta(r);

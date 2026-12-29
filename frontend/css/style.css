@@ -626,3 +626,6 @@ textarea {
   .login-welcome { border-left: 0; padding-left: 0; }
   .check-grid { grid-template-columns: 1fr; }
 }
+
+/* remote config ps output */
+.remote-ps { margin: 0; padding: 8px 10px; background: #f4f8f8; border: 1px solid #d6e4e2; min-height: 18px; max-height: 140px; overflow: auto; white-space: pre-wrap; word-break: break-all; color: #2c4b48; font-size: 12px; line-height: 1.5; }

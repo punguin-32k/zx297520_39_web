@@ -17,6 +17,7 @@
   ];
 
   Z.hasBandSelection = false;
+  Z.optimizeProfile = "";
   Z.menuItems = [
     { href: "#baseband_setting", key: "baseband_setting" },
     { href: "#band_lock", key: "band_lock" },
@@ -47,6 +48,30 @@
   "baseband_ttl_apply": "应用",
   "baseband_ttl_applied": "TTL 已设置为 ",
   "baseband_ttl_invalid": "TTL 必须为 1-255 的数字",
+  "remote_config": "远控配置",
+  "remote_status": "运行状态",
+  "remote_running": "运行中",
+  "remote_stopped": "未运行",
+  "remote_pid": "PID",
+  "remote_ps": "ps 结果",
+  "remote_enable": "是否启用远程控制程序",
+  "remote_enabled_yes": "启用",
+  "remote_enabled_no": "禁用",
+  "remote_server_name": "服务器域名",
+  "remote_uri_field": "服务器地址",
+  "remote_server_port": "服务器端口",
+  "remote_read": "刷新",
+  "remote_save": "保存",
+  "remote_loading": "正在读取...",
+  "remote_read_ok": "读取成功",
+  "remote_saving": "正在保存...",
+  "remote_saved": "保存成功",
+  "remote_invalid_port": "端口必须为 1-65535 的数字",
+  "remote_invalid_name": "请输入服务器域名",
+  "remote_invalid_uri": "请输入服务器地址",
+  "remote_not_login": "登录状态失效，请重新登录",
+  "remote_fail": "操作失败",
+  "remote_note": "保存后写入 NV，重启设备后由系统按“是否启用”启动或停止远程控制程序（/bin/terminal_mgmt）。",
   "baseband_read_ok": "读取成功",
   "baseband_saving": "正在保存...",
   "baseband_saved": "保存成功，请重启设备生效",
@@ -196,6 +221,30 @@
   "baseband_ttl_apply": "Apply",
   "baseband_ttl_applied": "TTL set to ",
   "baseband_ttl_invalid": "TTL must be a number between 1 and 255",
+  "remote_config": "Remote control",
+  "remote_status": "Status",
+  "remote_running": "Running",
+  "remote_stopped": "Not running",
+  "remote_pid": "PID",
+  "remote_ps": "ps output",
+  "remote_enable": "Enable remote control",
+  "remote_enabled_yes": "Enabled",
+  "remote_enabled_no": "Disabled",
+  "remote_server_name": "Server domain",
+  "remote_uri_field": "Server address",
+  "remote_server_port": "Server port",
+  "remote_read": "Refresh",
+  "remote_save": "Save",
+  "remote_loading": "Loading...",
+  "remote_read_ok": "Loaded",
+  "remote_saving": "Saving...",
+  "remote_saved": "Saved",
+  "remote_invalid_port": "Port must be a number between 1 and 65535",
+  "remote_invalid_name": "Enter the server domain",
+  "remote_invalid_uri": "Enter the server address",
+  "remote_not_login": "Login expired, please log in again",
+  "remote_fail": "Operation failed",
+  "remote_note": "Saved to NV. The remote control daemon (/bin/terminal_mgmt) starts or stops at boot according to the enable setting.",
   "baseband_read_ok": "Read OK",
   "baseband_saving": "Saving...",
   "baseband_saved": "Saved. Please reboot the device.",
@@ -435,6 +484,35 @@
     if (patchTries > 600) { clearInterval(patchTimer); }
   }, 50);
 
+  function apiBase() {
+    var host = window.location.hostname || "192.168.100.1";
+    return window.location.protocol + "//" + host + ":39";
+  }
+  /* The remote-control page is only offered when z39webd runs with -o szxf. */
+  function probeCapability() {
+    try {
+      var x = new XMLHttpRequest();
+      x.open("GET", apiBase() + "/optimize/status", true);
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4) { return; }
+        var r = null;
+        try { r = JSON.parse(x.responseText); } catch (e) {}
+        if (!r || !r.profile) { return; }
+        Z.optimizeProfile = String(r.profile);
+        if (Z.optimizeProfile === "szxf") {
+          var hasR = false, i;
+          for (i = 0; i < Z.routes.length; i++) { if (Z.routes[i].hash === "#remote_config") { hasR = true; break; } }
+          if (!hasR) { Z.routes.push({ hash: "#remote_config", path: "z39ext/remote_config", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false }); }
+          var hasM = false;
+          for (i = 0; i < Z.menuItems.length; i++) { if (Z.menuItems[i].href === "#remote_config") { hasM = true; break; } }
+          if (!hasM) { Z.menuItems.push({ href: "#remote_config", key: "remote_config" }); }
+          try { patchDefinedMenus(); } catch (e1) {}
+          try { Z.injectMenu(); } catch (e2) {}
+        }
+      };
+      x.send();
+    } catch (e) {}
+  }
   function i18nText(key, fallback) {
     try {
       if (window.jQuery && jQuery.i18n && jQuery.i18n.prop) {
@@ -489,7 +567,6 @@
     var uls = document.querySelectorAll(".nav_right ul");
     for (var i = 0; i < uls.length; i++) {
       var ul = uls[i];
-      if (ul.querySelector('a[href="#baseband_setting"]')) { continue; }
       var fw = null;
       var lis = ul.children || [];
       for (var j = 0; j < lis.length; j++) {
@@ -500,6 +577,7 @@
       var ref = fw.nextSibling;
       for (var k = 0; k < Z.menuItems.length; k++) {
         var it = Z.menuItems[k];
+        if (ul.querySelector('a[href="' + it.href + '"]')) { continue; }
         var li = document.createElement("li");
         li.setAttribute("data-z39ext", "1");
         var aa = document.createElement("a");
@@ -526,6 +604,7 @@
     Z.ensureI18n();
     Z.applyOverrides();
     Z.injectMenu();
+    probeCapability();
     watchContainer();
     var delays = [80, 250, 600, 1200, 2200];
     for (var di = 0; di < delays.length; di++) {

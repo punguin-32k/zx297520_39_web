@@ -16,13 +16,14 @@ NIC mode / port function / NIC type switching.
 
 - **Baseband**: read/write SN, IMEI, Wi-Fi MAC, LAN MAC (IMEI uses `/dev/cpnv` + nvrofs remount)
 - **TTL**: read/set the outgoing TTL (1-255, typically 32/64/65/128); writes NV `ttl_value` and persists to `/etc_rw/z39web_ttl`, applies `ip_default_ttl` and the `iptables mangle` TTL rules immediately (br0→ttl, wan1/eth0/wlan0-vxd→ttl+1), and re-applies them on z39webd startup
+- **Remote control config (`-o szxf` only)**: only available when `z39webd` runs with `-o szxf` (the endpoints and both web UIs enable it dynamically from the running profile; otherwise the endpoints return `not_supported` and the pages hide the entry); reads/writes NV `terminal_mgmt_enable` (enable the remote-control daemon), `TM_SERVER_NAME` (server domain), `URI_FIELD` (server URI) and `TM_SERVER_PORT` (server port); runs `ps` to check whether `/bin/terminal_mgmt` is running and shows its PID and `ps` line when running, or “not running” otherwise
 - **Band lock**: read supported/locked/resident bands, write `AT+ZLTEBAND` with readback verification and `CFUN=0/1` reset
 - **Cell lock**: read current cell and lock state, lock/unlock with `AT+ZLTELC` and readback verification
 - **Neighbor cells**: one-shot `AT+ZSCISCAN=?` trigger, low-rate `AT+ZNCELLINFO?` polling (2 s, max 60 s), cached JSON and smoothed duration estimate
 - **Command debug**: `/debug/at` (`/bin/gsmtty`) and `/debug/shell` (`/bin/sh -c`, with timeout and output cap)
 - **NIC config**: USB mode (user/debug/factory/amt), function combination (network/DIAG/ADB/SERIAL/ACM) and
   NIC type (RNDIS/ECM/MBIM, writes NV `select_type` + re-enumerates immediately)
-- **Standalone web console**: `frontend/` (vanilla HTML/CSS/JS, no external dependencies, layout F dark-teal sidebar with configurable `#39C5BB` theme color), served directly by `z39webd` on its listening port; login with the device admin password is required first (login page shares the NV login state with the stock web UI and supports configurable greeting/hint/avatar and login-page background, with images auto-compressed in the browser before upload), with pages for module settings (模组设置), band lock, cell lock/neighbors, command debug, NIC config, login-page management and about (field order and help texts follow the modified stock web pages)
+- **Standalone web console**: `frontend/` (vanilla HTML/CSS/JS, no external dependencies, layout F dark-teal sidebar with configurable `#39C5BB` theme color), served directly by `z39webd` on its listening port; login with the device admin password is required first (login page shares the NV login state with the stock web UI and supports configurable greeting/hint/avatar and login-page background, with images auto-compressed in the browser before upload), with pages for module settings (模组设置), band lock, cell lock/neighbors, command debug, NIC config, remote control config (shown only with `-o szxf`), login-page management and about (field order and help texts follow the modified stock web pages)
 - **Runtime web optimization (`-o/--optimize <profile>`)**: at startup sets the selected SDK's stock web feature switches to 0 via `/bin/nv set` (`szxf`: `band_select_enable=0`, `cstm_webui_bandselect=0`, `cstm_webui_imei=0`, `cstm_webui_ttl=0`, disabling the stock band selection, IMEI editor and TTL setting); with `web_hook` installed the stock AT command box and the remaining 「频段选择」 sidebar links are hidden as well
 - **CLI extensions**: GNU-style short/long options (`--help`, `--version`, `--port`, `--s/--serve`, `--optimize`, `--ignore-lock`, `--lock-file`) and a single-instance file lock
 - Every external command has a 5 s timeout and kills its process group, so a hung `gsmtty` never blocks the single-threaded server
@@ -42,14 +43,17 @@ NIC mode / port function / NIC type switching.
 | `device/nic.c` | USB mode / functions / NIC type switching and NV persistence |
 | `device/http.c` | Minimal HTTP responses, binary responses and CORS headers |
 | `device/loginpage.c` | Login-page/theme config storage (`/etc_rw/z39web_login.conf`), avatar and login-page background save/read (`/etc_rw/z39web_avatar`, `/etc_rw/z39web_bg`) |
+| `device/optimize.c` | `-o/--optimize <profile>` runtime optimization: sets the stock web duplicate-feature NVs to 0 per profile and records the active profile (`optimize_active()`) |
+| `device/ttl.c` | TTL read/apply and boot restore (NV `ttl_value`, `/etc_rw/z39web_ttl`, `ip_default_ttl`, iptables mangle rules) |
+| `device/remote.c` | Remote control config: szxf capability check, four NV keys (`terminal_mgmt_enable`/`TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`), `ps` probe for `/bin/terminal_mgmt` with PID |
 | `device/web.c` | Static web file server on the listening port (default root `/etc_ro/z39_web`, overridable via `-s/--s`) |
 | `device/routes.c` | Request parsing, routing and endpoint handlers |
 | `device/main.c` | Listening socket, main loop and `_start` entry |
 | `device/syscall.S` | `syscall6` (ARM AAPCS 7-argument syscall bridge) |
 | `device/link.ld` | Linker script (base address `0x10000`) |
 | `Makefile` / `build.sh` | Build scripts |
-| `frontend/` | Original standalone web console: `index.html`, `css/style.css`, `js/app.js`, `favicon.svg`, `assets/head_cyan.png` (default avatar, third-party fan illustration for decoration only; copyright belongs to its author) |
-| `web_hook/` | External hook for the stock ZTE web UI: `js/z39ext/hook.js`, 5 feature modules, `subpg/z39ext/*.html` page fragments and `install_hook.py` (leaves stock files untouched; only injects one script tag into `index.html`) |
+| `frontend/` | Original standalone web console: `index.html`, `css/style.css`, `js/app.js`, `favicon.svg`, `assets/head_cyan.png` (default avatar, third-party fan illustration for decoration only; copyright belongs to its author); includes the remote control page (shown only with `-o szxf`) |
+| `web_hook/` | External hook for the stock ZTE web UI: `js/z39ext/hook.js`, 6 feature modules (including the szxf remote control page `remote_config`), `subpg/z39ext/*.html` page fragments and `install_hook.py` (leaves stock files untouched; only injects one script tag into `index.html`) |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB kernel capability research and NIC type test notes (Chinese) |
 
 ## Build
@@ -66,7 +70,7 @@ Manual build:
 
 ```sh
 mkdir -p build
-for f in util proc auth baseband band cell debug nic http routes main web loginpage; do
+for f in util proc auth baseband band cell debug nic http routes main web loginpage optimize ttl remote; do
   arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
     -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -Idevice -Wall \
     -c device/$f.c -o build/$f.o
@@ -88,7 +92,7 @@ arm-none-eabi-gcc -O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib \
 | `-s`, `--s <dir>` | Run web files separately: serve static web files from `<dir>` on the listening port (default `/etc_ro/z39_web`, the standalone frontend directory; when it does not exist non-API requests return `not_found`; alias `--serve`) |
 | `-i`, `--ignore-lock` | Ignore the single-instance lock (allow multiple instances; alias `--no-lock`) |
 | `-f`, `--lock-file <path>` | Lock file path, default `/tmp/z39webd.lock` |
-| `-o`, `--optimize <profile>` | Runtime web NV optimizations: sets the stock web feature switches of the given model profile to 0 (currently `szxf`: `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei`, `cstm_webui_ttl`); applied once at every startup, unknown profiles are rejected as a bad argument |
+| `-o`, `--optimize <profile>` | Runtime web NV optimizations: sets the stock web feature switches of the given model profile to 0 (currently `szxf`: `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei`, `cstm_webui_ttl`); `-o szxf` also enables the remote control feature (`/remote/*` endpoints and both web UI entries); applied once at every startup, unknown profiles are rejected as a bad argument |
 
 - Long options accept `--opt value` and `--opt=value`; short options accept `-p 39` and `-p39`.
 - Single-instance locking uses `flock(LOCK_EX|LOCK_NB)`: a second instance exits with code `4`, an unusable lock file exits `5`, bad arguments exit `2`.
@@ -108,20 +112,20 @@ adb shell 'chmod +x /tmp/z39webd; cd /tmp; sh -c "trap \"\" HUP; ./z39webd -s /t
 - Open `http://<device-ip>:39/`; login is required first (device admin password, default `admin`, sharing the goahead NV login state). The login page shows the hint “在原有web登陆后直接访问39web可以无需登录 / 此处登陆也会登陆原web”.
 - Login-page settings (welcome names, login hint, theme color, full-panel stripes toggle, avatar, login-page background) can be edited with live preview in **登录页管理** after login and persist in `/etc_rw/z39web_login.conf` (`/etc_rw` -> `/mnt/userdata/etc_rw`), `/etc_rw/z39web_avatar` and `/etc_rw/z39web_bg`; the avatar (max side 512) and background (max side 1280) are scaled on a browser canvas and re-encoded as JPEG before upload (targets 180 KB / 300 KB, server limits 200 KB / 320 KB).
 - Logs go to stdout (redirected to `/tmp/z39webd.log` above); run `killall z39webd` before restarting; `/tmp` is wiped on reboot.
-- On szxf SDK devices (`nv get zcgmi` returns `SZXF`, stock route table contains `#band_selection`, e.g. F231) add `-o szxf` (e.g. `./z39webd -o szxf`): the startup sets the stock web NV `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei` and `cstm_webui_ttl` to 0, disabling the stock band selection / IMEI editor / TTL setting; the log prints `[z39webd] optimize szxf: <key>=0 ok`.
+- On szxf SDK devices (`nv get zcgmi` returns `SZXF`, stock route table contains `#band_selection`, e.g. F231) add `-o szxf` (e.g. `./z39webd -o szxf`): the startup sets the stock web NV `band_select_enable`, `cstm_webui_bandselect`, `cstm_webui_imei` and `cstm_webui_ttl` to 0, disabling the stock band selection / IMEI editor / TTL setting, and enables the remote control feature (`GET /optimize/status` returns `profile:"szxf"`, which unlocks the endpoints and UI entries); the log prints `[z39webd] optimize szxf: <key>=0 ok`.
 
 ## Stock ZTE Web external hook (web_hook/)
 
-`web_hook/` separates our ZTE Web changes (module settings, band lock, cell lock, command debug, NIC config) from the stock web: all stock files (`/etc_ro/web` HTML/JS/CSS/i18n) stay untouched; the hook only adds `js/z39ext/` and `subpg/z39ext/` and injects one line `<script src="js/z39ext/hook.js"></script>` before `</body>` in `index.html`.
+`web_hook/` separates our ZTE Web changes (module settings, band lock, cell lock, command debug, NIC config, plus the szxf-only remote control config) from the stock web: all stock files (`/etc_ro/web` HTML/JS/CSS/i18n) stay untouched; the hook only adds `js/z39ext/` and `subpg/z39ext/` and injects one line `<script src="js/z39ext/hook.js"></script>` before `</body>` in `index.html`.
 
 ```sh
 python web_hook/install_hook.py <stock-web-root>
 ```
 
-- At runtime `hook.js` appends 5 routes to the RequireJS route table (`ext/menu` / `ext/menu_pppoe`) and injects the five entries (模组设置 / 频段锁定 / 小区锁定 / 命令调试 / 网卡配置) into stock pages whose advanced-settings sidebar contains a `#filter_main` link.
-- The five pages are served from `subpg/z39ext/*.html` + `js/z39ext/*.js` (anonymous AMD modules); their API calls go to `:39` on the same host (`z39webd`, sharing the NV login state with goahead; CORS headers included).
-- Route hashes: `#baseband_setting`, `#band_lock`, `#cell_lock`, `#cmd_debug`, `#nic_config`. Band lock uses the new `#band_lock` hash so the stock `#network_info` page and its links remain fully functional.
-- `hook.js` overrides `$.i18n.prop` to supply 143 added/changed translations (Chinese and English, including our five pages plus the `copyright` / SIM-selection label overrides) across language switches, and keeps the JSON parse fallback (`errorType:"Unknown"`) used by `com.js`.
+- At runtime `hook.js` appends 5 base routes to the RequireJS route table (`ext/menu` / `ext/menu_pppoe`) and injects the five base entries (模组设置 / 频段锁定 / 小区锁定 / 命令调试 / 网卡配置) into stock pages whose advanced-settings sidebar contains a `#filter_main` link; it also probes `GET :39/optimize/status` asynchronously and only when it returns `profile:"szxf"` adds a 6th route `#remote_config` and the 「远控配置」 menu entry.
+- The 6 pages (5 base pages + the szxf remote control page) are served from `subpg/z39ext/*.html` + `js/z39ext/*.js` (anonymous AMD modules); their API calls go to `:39` on the same host (`z39webd`, sharing the login state with goahead; CORS headers included).
+- Route hashes: `#baseband_setting`, `#band_lock`, `#cell_lock`, `#cmd_debug`, `#nic_config`, `#remote_config` (registered only with `-o szxf`). Band lock uses the new `#band_lock` hash so the stock `#network_info` page and its links remain fully functional.
+- `hook.js` overrides `$.i18n.prop` to supply added/changed translations (Chinese and English, including the 6 pages plus the `copyright` / SIM-selection label overrides) across language switches, and keeps the JSON parse fallback (`errorType:"Unknown"`) used by `com.js`.
 - Stock `index.html` gets only the single hook script tag; `js/main.js`, `js/ext/menu*.js`, `js/com.js`, `subpg/*.html` and `i18n/*.properties` are not modified.
 - **Multi-SDK support**: szxf SDK devices are identified by `nv get zcgmi` returning `SZXF` (not tied to a single model); `z39webd -o szxf` sets the stock band selection / IMEI / TTL NV switches to 0. `hook.js` checks whether the stock route table contains `#band_selection` (szxf/F231 SDK); if so, the z39ext tool pages hide the FOTA/USSD/DDNS sidebar entries, and the hook hides stock features that duplicate the z39ext pages: `#frmAtCmd` (AT command box, no NV switch), `.setImei` (IMEI setter), `.setTTLForm` (TTL setting), the 「基带调试」 heading and the sidebar links to `#band_selection` (most stock pages do not bind the NV switch). The MZ805 SDK keeps FOTA/USSD/DDNS. `z39webd` accepts a 14-character alphanumeric SN (`AT+BOARDNUM?`, e.g. `XF251402003292` on F231), and the page SN validation is relaxed to `[0-9A-Za-z]{14}`.
 
@@ -157,6 +161,9 @@ All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
 | `GET /auth/status` | — | No login required; `{"result":"success","login":true/false,"version":"1.0.0","project":"...","banner":"zx297520_39_webd By punguin-32k"}` |
 | `POST /auth/login` | `password=<admin password>` | Verifies NV `admin_Password` and writes the goahead login state (`loginfo=ok`, `user_ip_addr`, `user_login_timemark`); returns `{"result":"success","login":true,"timeout":600}`; errors `missing_password` / `invalid_password` |
 | `POST /auth/logout` | — | Clears the login state and returns `{"result":"success"}` |
+| `GET /optimize/status` | — | No login required; returns the active `-o/--optimize` profile: `{"result":"success","profile":"szxf"}` (`profile:""` when `-o` is absent or not szxf); both web UIs show/hide the remote control entry based on this |
+| `GET /remote/status` | Login required; `-o szxf` only | Returns remote control config and run state: `{"result":"success","enabled":false,"server_name":"ww.zidianmao.cn","uri_field":"/wifi/xin_feng_wei_ye/statusUpdate","server_port":"80","running":false,"pid":0,"ps":""}`; `enabled` from NV `terminal_mgmt_enable` (`"1"` = true), `server_name`/`uri_field`/`server_port` from NV `TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`; `running` probes `/bin/terminal_mgmt` via `ps`, returning its PID and first `ps` line when running; `not_supported` without `-o szxf` |
+| `POST /remote/set` | Login required; `-o szxf` only; `enabled=0/1`, `server_name`, `uri_field`, `server_port` | Writes `terminal_mgmt_enable`, `TM_SERVER_NAME`, `URI_FIELD`, `TM_SERVER_PORT` via `nv set` in order; `server_name` (≤128) / `uri_field` (≤160) must not contain spaces and `server_port` must be 1-65535; returns `{"result":"success"}`; errors `invalid_enabled`/`invalid_server_name`/`invalid_uri`/`invalid_port`/`write_failed`/`not_supported` |
 | `GET /ttl/status` | Login required | Current TTL `{"result":"success","ttl":64}` (from `/etc_rw/z39web_ttl`, then NV `ttl_value`, then `/proc/sys/net/ipv4/ip_default_ttl`) |
 | `POST /ttl/set` | Login required; `ttl=<1-255>` | Writes NV `ttl_value`, persists to `/etc_rw/z39web_ttl`, applies `ip_default_ttl` and the `iptables mangle` TTL rules (br0→ttl, wan1/eth0/wlan0-vxd→ttl+1) immediately; returns `ttl`; errors `invalid_ttl` / `write_failed` |
 | `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |

@@ -53,6 +53,7 @@
       <button type="button" class="tab" data-tab="cell">小区锁定</button>
       <button type="button" class="tab" data-tab="debug">命令调试</button>
       <button type="button" class="tab" data-tab="nic">网卡配置</button>
+      <button type="button" class="tab" data-tab="remote" id="tabRemote" style="display:none;">远控配置</button>
       <button type="button" class="tab" data-tab="loginpage">登录页管理</button>
       <button type="button" class="tab" data-tab="about">关于</button>
     </nav>
@@ -259,6 +260,36 @@
             <button type="button" class="btn primary" id="nicApply">提交</button>
           </div>
           <div class="form-note"><span class="help-icon">?</span><div>模式或功能修改后立即重新枚举 USB。网卡类型：RNDIS 通用；ECM 仅供 Linux/macOS（Windows 无驱动）；MBIM 当前固件在 Windows 下不可用（设备报代码 43）；不提供 NDIS（内核未注册 f_ndis）。RNDIS/MBIM 写入 NV select_type，重启保持；ECM 仅当前生效，重启回到 RNDIS。</div></div>
+        </div>
+      </section>
+
+      <!-- 远控配置（仅 -o szxf 时显示） -->
+      <section class="panel" id="panel-remote">
+        <div class="card">
+          <div class="card-head"><h2>远控配置</h2></div>
+          <div class="form-row"><label>运行状态</label><div class="val" id="remoteState">--</div></div>
+          <div class="form-row top">
+            <label>ps 结果</label>
+            <div class="field-wrap wide"><pre id="remotePs" class="remote-ps"></pre></div>
+          </div>
+          <div class="form-row">
+            <label for="remoteEnabled">是否启用远程控制程序</label>
+            <div class="inline">
+              <select id="remoteEnabled">
+                <option value="1">启用</option>
+                <option value="0">禁用</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row"><label for="remoteName">服务器域名</label><div class="field-wrap"><input type="text" id="remoteName" maxlength="128" autocomplete="off"></div></div>
+          <div class="form-row"><label for="remoteUri">服务器地址</label><div class="field-wrap"><input type="text" id="remoteUri" maxlength="160" autocomplete="off"></div></div>
+          <div class="form-row"><label for="remotePort">服务器端口</label><div class="field-wrap"><input type="text" id="remotePort" maxlength="5" autocomplete="off"></div></div>
+          <div class="form-row"><label>状态</label><div class="field-wrap"><div id="remoteMsg" class="msg"></div></div></div>
+          <div class="form-actions right">
+            <button type="button" class="btn" id="btnRemoteRefresh">刷新</button>
+            <button type="button" class="btn primary" id="btnRemoteSave">保存</button>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div>保存后写入 NV，重启设备后由系统按“是否启用”启动或停止远程控制程序（/bin/terminal_mgmt）。</div></div>
         </div>
       </section>
 
