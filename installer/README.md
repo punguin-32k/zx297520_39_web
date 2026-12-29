@@ -49,14 +49,14 @@ Z39WebInstaller.exe --auto-install    # 检测 + 安装，成功退出码 0
 Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 ```
 
-日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响；所有命令行模式都会在 `installer.log` 开头写入版权与 GNU AGPL-3.0 许可证声明（同时输出到控制台），`--help` 输出用法与同一份声明并退出码 0。命令行模式仍按 `adb devices` 中的第一台设备执行（同样全程带 `-s <序列号>`），多台设备同时连接时请使用图形界面选择，或先断开多余设备。`--auto-install` 在检测设备前会同步检查远端 `version`（超时 4 秒，网络不可用时放行），发现新版本时直接拒绝安装，日志记录 GitHub Releases 地址并以 `RESULT=FAIL` 退出；检测到 rootfs 为 squashfs 等非 jffs2 设备时同样拒绝安装（日志「当前设备 rootfs 为 squashfs，安装器尚未适配，已拒绝安装（仅支持 jffs2 设备）」，不改动设备）。
+日志写入 exe 同目录的 `installer.log`（末行 `RESULT=OK`/`RESULT=FAIL`），GUI 模式不受影响；所有命令行模式都会在 `installer.log` 开头写入版权与 GNU AGPL-3.0 许可证声明（同时输出到控制台），`--help` 输出用法与同一份声明并退出码 0。命令行模式仍按 `adb devices` 中的第一台设备执行（同样全程带 `-s <序列号>`），多台设备同时连接时请使用图形界面选择，或先断开多余设备。`--auto-install` 在检测设备前会同步检查远端 `version`（超时 4 秒，网络不可用时放行），发现新版本时直接拒绝安装，日志记录 GitHub Releases 地址并以 `RESULT=FAIL` 退出；检测到 rootfs 为 squashfs 等非 jffs2 / ubifs 设备时同样拒绝安装（日志「当前设备 rootfs 为 squashfs，安装器尚未适配，已拒绝安装（仅支持 jffs2 / ubifs 设备）」，不改动设备）。
 
 ## 使用
 
 1. 设备用 USB 连接电脑并确认 `adb devices` 可见（`adb` 驱动已装）。
-2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识）。仅 1 台设备时直接自动选中（日志记录「仅检测到 1 台设备，自动选择: IMEI · 序列号」），多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（列表项显示 `IMEI · adb 序列号`）；连接后显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。若设备 rootfs 不是 jffs2（如 squashfs），rootfs 字段标红、提示条与日志提示安装器尚未适配，并禁用「安装 Web 扩展」按钮；取不到 IMEI 时显示「未知 IMEI · 序列号」。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`，单台设备时同样带 `-s`。
+2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识）。仅 1 台设备时直接自动选中（日志记录「仅检测到 1 台设备，自动选择: IMEI · 序列号」），多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（列表项显示 `IMEI · adb 序列号`）；连接后显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。若设备 rootfs 不是 jffs2 / ubifs（如 squashfs），rootfs 字段标红、提示条与日志提示安装器尚未适配，并禁用「安装 Web 扩展」按钮；取不到 IMEI 时显示「未知 IMEI · 序列号」。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`，单台设备时同样带 `-s`。
 3. 「安装 Web 扩展」：启动时的更新检查尚未完成前按钮暂不可用（离线最多等待约 4 秒超时后放行）；若检查发现远端版本更高，点击后不会弹出安装确认框，而是弹出「需要更新」提示并引导前往 GitHub Releases 下载新版本（即使尚未发布 Releases）。否则弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，确认后安装过程在后台线程执行、日志框随每一步实时滚动输出（开始安装、备份与目录准备、逐文件推送、重启服务、接口校验、恢复只读），不会在结束时才一次性显示。执行内容：
-   - `mount -o remount,rw /` 把可写的 jffs2 rootfs 临时改为可写（仅支持 jffs2 设备；squashfs 设备会提示不支持）。
+   - `mount -o remount,rw /` 把可写的 jffs2 rootfs 临时改为可写（支持 jffs2 / ubifs 设备；squashfs 设备会提示不支持）。
    - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rm_dev.sh.stock`，只在首次备份）。
    - 推送 `payload/bin/z39webd` → `/usr/bin/z39webd`（chmod 755）。
    - 清理旧版安装器遗留的 `/sbin/terminal_mgmt` 包装脚本（若存在）；设备自带的 `/bin/terminal_mgmt` 为 ZTE SDK 组件，安装器不打包、不推送也不替换。
@@ -82,4 +82,4 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 
 ## 已知限制
 
-- 仅支持 rootfs 可 `remount,rw` 的 jffs2 设备；squashfs 设备（如 MZ805_V5-XUNYOU）需走镜像重打包/其它路径，安装器当前会直接拒绝 squashfs 设备的安装（连接后禁用安装按钮，命令行 `--auto-install` 同样拒绝）。
+- 支持 rootfs 可 `remount,rw` 的 jffs2 设备与 UBIFS 设备（UBIFS 尚未在真机实测）；squashfs 设备（如 MZ805_V5-XUNYOU）需走镜像重打包/离线解包路径（见根目录 README「部署运行 → squashfs rootfs」），安装器当前会直接拒绝 squashfs 设备的安装（连接后禁用安装按钮，命令行 `--auto-install` 同样拒绝）。

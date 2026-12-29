@@ -67,6 +67,11 @@ namespace Z39Web
             get { return string.Join("\r\n", LicenseLines); }
         }
 
+        public static bool IsWritableRootFs(string fs)
+        {
+            return fs == "jffs2" || fs == "ubifs";
+        }
+
         [DllImport("kernel32.dll")]
         static extern bool AttachConsole(int dwProcessId);
 
@@ -296,18 +301,17 @@ namespace Z39Web
             Shell(Dev.Serial, "cat /proc/mounts", out o);
             string mounts = o;
 
-            // rootfs type
+            // rootfs type: pick the real root mount (field 2 == "/"), skip the kernel "rootfs" pseudo mount
             Dev.RootFs = "unknown";
             string[] ml = mounts.Replace("\r", "").Split('\n');
             foreach (string ln in ml)
             {
-                if (ln.StartsWith("/dev/root / ") || ln.StartsWith("/dev/root /"))
-                {
-                    Dev.RootMount = ln.Trim();
-                    if (ln.IndexOf("jffs2") >= 0) { Dev.RootFs = "jffs2"; }
-                    else if (ln.IndexOf("squashfs") >= 0) { Dev.RootFs = "squashfs"; }
-                    break;
-                }
+                string[] f = ln.Trim().Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (f.Length < 3 || f[1] != "/") { continue; }
+                if (f[2] == "rootfs" || f[2] == "overlay") { continue; }
+                Dev.RootMount = ln.Trim();
+                Dev.RootFs = f[2];
+                break;
             }
             // cr_version
             Shell(Dev.Serial, "nv get cr_version", out o);
@@ -378,9 +382,9 @@ namespace Z39Web
                 err = "缺少 payload/web/console（ZX297520 控制台前端，请把发布包完整解压）";
                 return false;
             }
-            if (Dev.RootFs != "jffs2")
+            if (!Tools.IsWritableRootFs(Dev.RootFs))
             {
-                err = "当前设备 rootfs 为 " + Dev.RootFs + "，安装器尚未适配，仅支持 jffs2 设备，已拒绝安装。";
+                err = "当前设备 rootfs 为 " + Dev.RootFs + "，安装器尚未适配，仅支持 jffs2 / ubifs 设备，已拒绝安装。";
                 return false;
             }
             string o;
@@ -1292,7 +1296,7 @@ namespace Z39Web
 
         bool DeviceSupported()
         {
-            return session.Dev != null && session.Dev.RootFs == "jffs2";
+            return session.Dev != null && Tools.IsWritableRootFs(session.Dev.RootFs);
         }
 
         string RootFsName()
@@ -1308,7 +1312,7 @@ namespace Z39Web
             }
             if (connected && !DeviceSupported())
             {
-                return "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 设备，无法安装";
+                return "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 / ubifs 设备，无法安装";
             }
             return connected ? "已连接设备，可执行安装或卸载操作" : "点击「连接设备」后自动填充以下固定项";
         }
@@ -1380,7 +1384,7 @@ namespace Z39Web
             lblSerial.Text = OrDash(d.Serial);
             lblCr.Text = OrDash(d.CrVersion);
             lblRoot.Text = OrDash(d.RootFs);
-            lblRoot.ForeColor = (d.RootFs == "jffs2") ? CValue : CBad;
+            lblRoot.ForeColor = Tools.IsWritableRootFs(d.RootFs) ? CValue : CBad;
             lblZcgmi.Text = OrDash(d.Zcgmi);
             lblSdk.Text = OrDash(d.Sdk);
             if (d.WebIndex.Length > 0) { lblWeb.Text = "/etc_ro/web (OK)"; lblWeb.ForeColor = CValue; }
@@ -1520,9 +1524,9 @@ namespace Z39Web
                         foreach (string l in session.Log) { AppendLog(l); }
                         session.Log.Clear();
                     }
-                    if (ok && session.Dev != null && session.Dev.RootFs != "jffs2")
+                    if (ok && session.Dev != null && !Tools.IsWritableRootFs(session.Dev.RootFs))
                     {
-                        AppendLog("当前设备 rootfs 为 " + session.Dev.RootFs + "，安装器尚未适配，已禁用安装（仅支持 jffs2 设备）");
+                        AppendLog("当前设备 rootfs 为 " + session.Dev.RootFs + "，安装器尚未适配，已禁用安装（仅支持 jffs2 / ubifs 设备）");
                     }
                     this.Invoke(new MethodInvoker(delegate
                     {
@@ -1567,7 +1571,7 @@ namespace Z39Web
             if (!connected) { return; }
             if (!DeviceSupported())
             {
-                MessageBox.Show(this, "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 设备。\n无法安装 Web 扩展。", "不支持的设备", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 / ubifs 设备。\n无法安装 Web 扩展。", "不支持的设备", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (MessageBox.Show("是否确认安装zte_39_web(v" + Tools.Version + ")?", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
@@ -1694,9 +1698,9 @@ namespace Z39Web
                     if (!s.Detect(out dmsg)) { s.Say(dmsg); ok = false; }
                     else if (mode == "install")
                     {
-                        if (s.Dev.RootFs != "jffs2")
+                        if (!Tools.IsWritableRootFs(s.Dev.RootFs))
                         {
-                            s.Say("当前设备 rootfs 为 " + s.Dev.RootFs + "，安装器尚未适配，已拒绝安装（仅支持 jffs2 设备）");
+                            s.Say("当前设备 rootfs 为 " + s.Dev.RootFs + "，安装器尚未适配，已拒绝安装（仅支持 jffs2 / ubifs 设备）");
                             ok = false;
                         }
                         else { ok = s.Install(out err); }
