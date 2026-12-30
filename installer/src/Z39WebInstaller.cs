@@ -1876,8 +1876,8 @@ namespace Z39Web
             this.BackColor = Color.White;
             this.Font = new Font("Microsoft YaHei", 9f);
             this.KeyPreview = true;
-            int W = 760;
-            this.ClientSize = new Size(W, 566);
+            int W = 800;
+            this.ClientSize = new Size(W, 628);
 
             Label title = new Label();
             title.Text = "公告";
@@ -1895,16 +1895,41 @@ namespace Z39Web
             sub.Location = new Point(28, 56);
             this.Controls.Add(sub);
 
+            Panel tip = new Panel();
+            tip.BackColor = Color.FromArgb(253, 239, 237);
+            tip.Bounds = new Rectangle(28, 82, W - 56, 66);
+            tip.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen pen = new Pen(Color.FromArgb(238, 180, 172)))
+                {
+                    pe.Graphics.DrawRectangle(pen, 0, 0, tip.Width - 1, tip.Height - 1);
+                }
+            };
+            Panel tipBar = new Panel();
+            tipBar.BackColor = Color.FromArgb(192, 0, 0);
+            tipBar.Bounds = new Rectangle(0, 0, 4, tip.Height);
+            tip.Controls.Add(tipBar);
+            Label tipText = new Label();
+            tipText.AutoSize = false;
+            tipText.UseMnemonic = false;
+            tipText.Bounds = new Rectangle(16, 8, tip.Width - 26, tip.Height - 14);
+            tipText.TextAlign = ContentAlignment.MiddleLeft;
+            tipText.Font = new Font("Microsoft YaHei", 10.5f, FontStyle.Bold);
+            tipText.ForeColor = Color.FromArgb(176, 24, 24);
+            tipText.Text = "重要提示：本软件不会修改或自动开启设备的远控、升级、二次认证等功能。\r\n安装后若显示“已启用”，是固件本身默认开启或商家/第三方预装，并非本软件所致。";
+            tip.Controls.Add(tipText);
+            this.Controls.Add(tip);
+
             RichTextBox txt = new RichTextBox();
             txt.ReadOnly = true;
             txt.DetectUrls = false;
             txt.BorderStyle = BorderStyle.FixedSingle;
             txt.BackColor = Color.FromArgb(248, 252, 252);
             txt.ForeColor = Color.FromArgb(44, 75, 72);
-            txt.Font = new Font("Microsoft YaHei", 9.2f);
+            txt.Font = new Font("Microsoft YaHei", 9.8f);
             txt.WordWrap = true;
             txt.ScrollBars = RichTextBoxScrollBars.Vertical;
-            txt.Bounds = new Rectangle(28, 84, W - 56, 356);
+            txt.Bounds = new Rectangle(28, 160, W - 56, 362);
             txt.TabStop = false;
             ApplyMarkdown(txt, Tools.AnnouncementText);
             this.Controls.Add(txt);
@@ -1912,7 +1937,7 @@ namespace Z39Web
             LinkLabel lnk = new LinkLabel();
             lnk.Text = "GNU Affero General Public License v3.0 (AGPL-3.0) · 查看完整协议";
             lnk.AutoSize = true;
-            lnk.Location = new Point(28, 452);
+            lnk.Location = new Point(28, 532);
             lnk.LinkColor = Color.FromArgb(35, 122, 116);
             lnk.ActiveLinkColor = Color.FromArgb(47, 162, 153);
             lnk.LinkBehavior = LinkBehavior.HoverUnderline;
@@ -1925,7 +1950,7 @@ namespace Z39Web
             chkAccept.ForeColor = Color.FromArgb(27, 95, 90);
             chkAccept.BackColor = Color.White;
             chkAccept.AutoSize = true;
-            chkAccept.Location = new Point(28, 496);
+            chkAccept.Location = new Point(28, 578);
             chkAccept.CheckedChanged += delegate { if (btnOk != null) { btnOk.Enabled = chkAccept.Checked; } };
             this.Controls.Add(chkAccept);
 
@@ -1933,7 +1958,7 @@ namespace Z39Web
             btnOk.Text = "确认";
             btnOk.Primary = true;
             btnOk.Enabled = false;
-            btnOk.Bounds = new Rectangle(W - 28 - 110, 486, 110, 38);
+            btnOk.Bounds = new Rectangle(W - 28 - 110, 568, 110, 38);
             btnOk.Click += delegate(object s, EventArgs e)
             {
                 if (!chkAccept.Checked) { return; }
@@ -1951,6 +1976,8 @@ namespace Z39Web
 
         void ApplyMarkdown(RichTextBox box, string src)
         {
+            /* RichTextBox normalizes CRLF to LF in Text; use LF indices too. */
+            src = src.Replace("\r\n", "\n").Replace('\r', '\n');
             StringBuilder plain = new StringBuilder();
             List<MarkSeg> chars = new List<MarkSeg>();
             bool bold = false, underline = false, red = false;
