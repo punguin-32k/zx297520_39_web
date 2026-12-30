@@ -61,7 +61,7 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 
 1. 设备用 USB 连接电脑并确认 `adb devices` 可见（`adb` 驱动已装）。
 2. 运行 `Z39WebInstaller.exe` → 「连接设备」：枚举 `adb devices` 中处于 `device` 状态的设备，逐台执行 `nv get imei` 获取设备标识符（不直接采用 `adb devices` 的序列号作为标识）。仅 1 台设备时直接自动选中（日志记录「仅检测到 1 台设备，自动选择: IMEI · 序列号」），多台时弹出单选框对话框「当前已连接x台设备，请选择需要连接的设备」（列表项显示 `IMEI · adb 序列号`）；连接后显示序列号、`cr_version`、`zcgmi`、rootfs 类型、SDK 识别结果（`zcgmi=SZXF` 识别为 szxf SDK，不绑定具体机型）以及「扩展 / 控制台」安装状态。支持 jffs2 / ubifs / squashfs 三种 rootfs（squashfs 使用 NV 重定向方式安装，见下文）；其他未知 rootfs 类型 rootfs 字段标红并禁用「安装 Web 扩展」按钮；取不到 IMEI 时显示「未知 IMEI · 序列号」。后续所有 adb 命令（shell/push/pull/forward）均带 `-s <所选序列号>`，单台设备时同样带 `-s`。
-3. 「安装 Web 扩展」：启动时的更新检查尚未完成前按钮暂不可用（离线最多等待约 4 秒超时后放行）；若检查发现远端版本更高，点击后不会弹出安装确认框，而是弹出「需要更新」提示并引导前往 GitHub Releases 下载新版本（即使尚未发布 Releases）。否则弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，确认后安装过程在后台线程执行、日志框随每一步实时滚动输出（开始安装、备份与目录准备、逐文件推送、重启服务、接口校验、恢复只读），不会在结束时才一次性显示。执行内容：
+3. 「安装 Web 扩展」：启动时的更新检查尚未完成前按钮暂不可用（离线最多等待约 4 秒超时后放行）；若检查发现远端版本更高，点击后不会弹出安装确认框，而是弹出「需要更新」提示并引导前往 GitHub Releases 下载新版本（即使尚未发布 Releases）。否则弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，确认后安装过程在后台线程执行、日志框随每一步实时滚动输出（开始安装、备份与目录准备、逐文件推送、重启服务、接口校验、恢复只读），不会在结束时才一次性显示。安装结束后无论成功或失败都会弹出结果提示：成功时弹出「安装成功」对话框并询问是否立即打开 39 控制台页面（默认浏览器打开 `http://<设备IP>:39/`，设备 IP 优先取无线 ADB 序列号中的主机，其次探测本机网关 39 端口），失败时弹出「安装失败」对话框显示失败原因并提示查看安装日志。执行内容：
    - `mount -o remount,rw /` 把可写的 jffs2 / ubifs rootfs 临时改为可写（仅 jffs2 / ubifs 设备执行此流程；squashfs 设备使用下方 NV 重定向流程）。
    - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rm_dev.sh.stock`，只在首次备份）。
    - 推送 `payload/bin/z39webd` → `/usr/bin/z39webd`（chmod 755）。

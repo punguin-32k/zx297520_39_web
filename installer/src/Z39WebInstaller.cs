@@ -2398,6 +2398,49 @@ namespace Z39Web
             }
         }
 
+        string ConsoleUrl()
+        {
+            string host = "";
+            if (session != null && session.Dev != null && !string.IsNullOrEmpty(session.Dev.Serial))
+            {
+                string ser = session.Dev.Serial;
+                int c = ser.IndexOf(':');
+                if (c > 0) { host = ser.Substring(0, c); }
+            }
+            if (host.Length == 0)
+            {
+                List<string> gws = Tools.GetGatewayIPs();
+                for (int i = 0; i < gws.Count; i++)
+                {
+                    if (Tools.TcpPortOpen(gws[i], 39, 500)) { host = gws[i]; break; }
+                }
+                if (host.Length == 0 && gws.Count > 0) { host = gws[0]; }
+            }
+            if (host.Length == 0) { host = "192.168.100.1"; }
+            return "http://" + host + ":39/";
+        }
+
+        void ShowInstallSuccess()
+        {
+            string url = ConsoleUrl();
+            string msg = "zte_39_web(v" + Tools.Version + ") 安装成功！\n\n" +
+                "请刷新原版 Web 页面（Ctrl+F5）查看扩展菜单。\n\n" +
+                "是否立即打开 39 控制台页面？\n" + url;
+            DialogResult r = MessageBox.Show(this, msg, "安装成功", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (r == DialogResult.Yes)
+            {
+                try { Process.Start(url); } catch { }
+            }
+        }
+
+        void ShowInstallFailed(string reason)
+        {
+            string detail = reason == null ? "" : reason.Trim();
+            if (detail.Length == 0) { detail = "未知错误"; }
+            MessageBox.Show(this, "zte_39_web(v" + Tools.Version + ") 安装失败。\n\n" + detail +
+                "\n\n请查看安装日志了解详细信息。", "安装失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
         void LayoutLog()
         {
             if (right == null || logWrap == null) { return; }
@@ -2699,8 +2742,10 @@ namespace Z39Web
                 {
                     session.Log.Clear();
                     AppendLog("=== 安装 ===");
-                    string err;
-                    bool ok = session.Install(out err);
+                    string err = "";
+                    bool ok = false;
+                    try { ok = session.Install(out err); }
+                    catch (Exception ex) { ok = false; err = "[异常] " + ex.Message; }
                     session.Log.Clear();
                     if (ok)
                     {
@@ -2714,17 +2759,35 @@ namespace Z39Web
                                 UpdateDeviceInfo(session.Dev);
                             }
                             SetTip("安装完成，请刷新原版 Web 页面（Ctrl+F5）");
+                            SetBusy(false);
+                            ShowInstallSuccess();
                         }));
                     }
                     else
                     {
+                        if (err == null) { err = ""; }
                         AppendLog("安装失败：" + err);
-                        SetTip("安装失败，请查看下方日志");
+                        this.Invoke(new MethodInvoker(delegate
+                        {
+                            SetTip("安装失败，请查看下方日志");
+                            SetBusy(false);
+                            ShowInstallFailed(err);
+                        }));
                     }
                 }
                 catch (Exception ex)
                 {
                     AppendLog("[异常] " + ex.Message);
+                    try
+                    {
+                        this.Invoke(new MethodInvoker(delegate
+                        {
+                            SetTip("安装失败，请查看下方日志");
+                            SetBusy(false);
+                            ShowInstallFailed("[异常] " + ex.Message);
+                        }));
+                    }
+                    catch { }
                 }
                 finally
                 {
