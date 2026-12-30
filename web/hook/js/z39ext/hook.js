@@ -35,6 +35,17 @@
     { hash: "#nic_config", path: "z39ext/nic_config", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false }
   ];
 
+  /* REMO / UFI web UI (R1869X etc.) uses config/ufi/menu with a different
+   * parent tree and tmpl/ pages; register the same pages under device_setting. */
+  Z.remoRoutes = [
+    { hash: "#baseband_setting", path: "z39ext/baseband_setting", level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false },
+    { hash: "#band_lock", path: "z39ext/bandlock", level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false },
+    { hash: "#cell_lock", path: "z39ext/cell_lock", level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false },
+    { hash: "#cmd_debug", path: "z39ext/cmd_debug", level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false },
+    { hash: "#nic_config", path: "z39ext/nic_config", level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false }
+  ];
+  Z.remo = false;
+
   Z.hasBandSelection = false;
   Z.optimizeProfile = "";
   Z.menuItems = [
@@ -465,11 +476,20 @@
       if (arr[i] && arr[i].hash === "#band_selection") { Z.hasBandSelection = true; return; }
     }
   }
+  function isRemoMenu(arr) {
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].hash === "#device_setting") { return true; }
+    }
+    return false;
+  }
   function addRoutes(arr) {
     if (!arr || typeof arr.length !== "number") { return; }
     noteMenuSdk(arr);
-    for (var i = 0; i < Z.routes.length; i++) {
-      var r = Z.routes[i], exists = false;
+    var remo = isRemoMenu(arr);
+    if (remo) { Z.remo = true; }
+    var src = remo ? Z.remoRoutes : Z.routes;
+    for (var i = 0; i < src.length; i++) {
+      var r = src[i], exists = false;
       for (var j = 0; j < arr.length; j++) {
         if (arr[j] && arr[j].hash === r.hash) { exists = true; break; }
       }
@@ -509,6 +529,7 @@
   var patchTries = 0;
   var patchTimer = setInterval(function () {
     patchDefinedMenus();
+    if (Z.remo) { try { Z.injectMenu(); } catch (eR) {} }
     patchTries++;
     if (patchTries > 600) { clearInterval(patchTimer); }
   }, 50);
@@ -532,6 +553,9 @@
           var hasR = false, i;
           for (i = 0; i < Z.routes.length; i++) { if (Z.routes[i].hash === "#remote_config") { hasR = true; break; } }
           if (!hasR) { Z.routes.push({ hash: "#remote_config", path: "z39ext/remote_config", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false }); }
+          var hasRR = false;
+          for (i = 0; i < Z.remoRoutes.length; i++) { if (Z.remoRoutes[i].hash === "#remote_config") { hasRR = true; break; } }
+          if (!hasRR) { Z.remoRoutes.push({ hash: "#remote_config", path: "z39ext/remote_config", level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false }); }
           var hasM = false;
           for (i = 0; i < Z.menuItems.length; i++) { if (Z.menuItems[i].href === "#remote_config") { hasM = true; break; } }
           if (!hasM) { Z.menuItems.push({ href: "#remote_config", key: "remote_config" }); }
@@ -585,11 +609,45 @@
     }
   }
 
+  /* REMO / UFI UI: sidebars are hardcoded in tmpl/*.html (.nav_right ul).
+     Append our items to the "高级设置" group sidebar (#device_setting pages)
+     and complete our own remo templates' sidebar (ul[data-z39ext-remo="1"]). */
+  function remoLinkExists(ul, href) {
+    return !!(ul.querySelector && ul.querySelector('a[href="' + href + '"]'));
+  }
+  function injectRemoMenu() {
+    if (!document.querySelectorAll) { return; }
+    var uls = document.querySelectorAll(".nav_right ul");
+    for (var i = 0; i < uls.length; i++) {
+      var ul = uls[i];
+      var own = ul.getAttribute("data-z39ext-remo") === "1";
+      var stock = false;
+      if (!own && ul.querySelector) {
+        stock = !!(ul.querySelector('a[href="#sleep_mode"]') && ul.querySelector('a[href="#others"]'));
+      }
+      if (!own && !stock) { continue; }
+      for (var k = 0; k < Z.menuItems.length; k++) {
+        var it = Z.menuItems[k];
+        if (it.href === "#remote_config" && Z.optimizeProfile !== "szxf") { continue; }
+        if (remoLinkExists(ul, it.href)) { continue; }
+        var li = document.createElement("li");
+        li.setAttribute("data-z39ext", "1");
+        var aa = document.createElement("a");
+        aa.setAttribute("href", it.href);
+        aa.setAttribute("data-trans", it.key);
+        aa.textContent = Z.text(it.key);
+        li.appendChild(aa);
+        ul.appendChild(li);
+      }
+    }
+  }
+
   /* Inject the z39ext menu entries into the stock advanced-settings sidebar,
      keeping the order: firewall -> baseband -> band_lock -> cell_lock ->
      cmd_debug -> nic_config -> remote_config -> stock items (fota/usat/ddns/more). */
   Z.injectMenu = function () {
     if (!document.querySelectorAll) { return; }
+    if (Z.remo) { injectRemoMenu(); }
     if (Z.hasBandSelection) {
       var zuls = document.querySelectorAll('#innerContainer[data-z39ext="1"] .nav_right ul');
       for (var zi = 0; zi < zuls.length; zi++) { adaptSidebar(zuls[zi]); }
@@ -677,7 +735,7 @@
       var prevOnLoad = requirejs.onResourceLoad;
       requirejs.onResourceLoad = function (context, map, depArray) {
         try {
-          if (map && (map.name === "ext/menu" || map.name === "ext/menu_pppoe")) {
+          if (map && (map.name === "ext/menu" || map.name === "ext/menu_pppoe" || map.name === "config/ufi/menu" || map.name === "config/menu_pppoe" || map.name === "config/menu_4ggateway")) {
             var arr = (context && context.defined) ? context.defined[map.name] : null;
             if (!arr) { arr = require(map.name); }
             addRoutes(arr);

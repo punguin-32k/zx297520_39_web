@@ -146,6 +146,7 @@ int run_capture_timed(char *const argv[], char *out, int outsz, int timeout_sec,
                       int *truncated, int *timedout, int close_fd);
 int run_capture(char *const argv[], char *out, int outsz);
 int run_simple(char *const argv[]);
+const char *gsmtty_bin(void);
 
 /* auth.c */
 int nv_get(const char *key, char *out, int outsz);

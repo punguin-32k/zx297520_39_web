@@ -38,23 +38,46 @@ int normalize_mac(const char *in, char *out, int outsz) {
     return 0;
 }
 
+static int mac_is_usable(const char *mac) {
+    int i;
+    if (!mac || !mac[0] || slen(mac) != 12) return 0;
+    for (i = 0; i < 12; i++) if (mac[i] != 'F') return 1;
+    return 0;
+}
+
 int read_mac(int idx, char *out, int outsz) {
     char *argv[3];
     char buf[1024], *p;
     const char *key = idx ? "+MAC2:" : "+MAC:";
     int i, klen = idx ? 6 : 5;
-    argv[0] = "/bin/gsmtty";
+    argv[0] = (char *)gsmtty_bin();
     argv[1] = idx ? "AT+MAC2?" : "AT+MAC?";
     argv[2] = 0;
-    if (run_capture(argv, buf, (int)sizeof(buf)) < 0) return -1;
-    i = sfind(buf, key);
-    if (i < 0) return -1;
-    p = buf + i + klen;
-    while (*p == ' ' || *p == '\t') p++;
-    i = 0;
-    while (is_hex(*p) && i < 12 && i < outsz - 1) { out[i++] = up_hex(*p++); }
-    out[i] = 0;
-    return i == 12 ? 0 : -1;
+    out[0] = 0;
+    if (run_capture(argv, buf, (int)sizeof(buf)) >= 0) {
+        i = sfind(buf, key);
+        if (i >= 0) {
+            p = buf + i + klen;
+            while (*p == ' ' || *p == '\t') p++;
+            i = 0;
+            while (is_hex(*p) && i < 12 && i < outsz - 1) { out[i++] = up_hex(*p++); }
+            out[i] = 0;
+            if (mac_is_usable(out)) return 0;
+        }
+    }
+    /* some firmwares (REMO / R1869X) report FFFFFFFFFFFF over AT; use NV */
+    {
+        char nvb[64];
+        const char *nvkey = idx ? "lan_mac" : "wifi_mac";
+        if (nv_get(nvkey, nvb, (int)sizeof(nvb)) == 0) {
+            char tmp[32];
+            if (normalize_mac(nvb, tmp, (int)sizeof(tmp)) == 0 && mac_is_usable(tmp)) {
+                if (slen(tmp) < outsz) { memcpy(out, tmp, (unsigned)(slen(tmp) + 1)); return 0; }
+            }
+        }
+    }
+    out[0] = 0;
+    return -1;
 }
 
 int write_mac(int idx, const char *mac) {
@@ -64,7 +87,7 @@ int write_mac(int idx, const char *mac) {
     p = append(p, idx ? "AT+MAC2=" : "AT+MAC=");
     p = append(p, mac);
     *p = 0;
-    argv[0] = "/bin/gsmtty"; argv[1] = cmd; argv[2] = 0;
+    argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
     if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
     res = out;
     if (sfind(res, "ERROR") >= 0) return -1;
@@ -75,7 +98,7 @@ int read_sn(char *out, int outsz) {
     char *argv[3];
     char buf[1024], *p;
     int i;
-    argv[0] = "/bin/gsmtty"; argv[1] = "AT+BOARDNUM?"; argv[2] = 0;
+    argv[0] = (char *)gsmtty_bin(); argv[1] = "AT+BOARDNUM?"; argv[2] = 0;
     if (run_capture(argv, buf, (int)sizeof(buf)) < 0) return -1;
     i = sfind(buf, "+BOARDNUM:");
     if (i < 0) return -1;
@@ -91,7 +114,7 @@ int read_imei(char *out, int outsz) {
     char *argv[3];
     char buf[1024];
     /* prefer CP CGSN */
-    argv[0] = "/bin/gsmtty"; argv[1] = "AT+CGSN"; argv[2] = 0;
+    argv[0] = (char *)gsmtty_bin(); argv[1] = "AT+CGSN"; argv[2] = 0;
     if (run_capture(argv, buf, (int)sizeof(buf)) >= 0) {
         char *line = buf;
         while (*line) {
@@ -126,7 +149,7 @@ int write_sn(const char *sn) {
     p = append(p, sn);
     p = append(p, "\"");
     *p = 0;
-    argv[0] = "/bin/gsmtty"; argv[1] = cmd; argv[2] = 0;
+    argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
     if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
     res = out;
     if (sfind(res, "ERROR") >= 0) return -1;

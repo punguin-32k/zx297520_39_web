@@ -73,12 +73,18 @@ dotnet build -c Release -v m
 
 rm -rf dist/payload
 mkdir -p dist/payload/bin dist/adb
-mkdir -p dist/payload/web/hook/js/z39ext dist/payload/web/hook/subpg/z39ext
+mkdir -p dist/payload/web/hook/js/z39ext dist/payload/web/hook/subpg/z39ext dist/payload/web/hook/tmpl/z39ext
 mkdir -p dist/payload/web/console/css dist/payload/web/console/js dist/payload/web/console/assets
 cp -f ../LICENSE dist/LICENSE
 cp -f ../build/z39webd dist/payload/bin/z39webd
+if [ -f ../build/gsmtty ]; then
+    cp -f ../build/gsmtty dist/payload/bin/gsmtty
+else
+    echo "warning: ../build/gsmtty not found; remo / squashfs devices without /bin/gsmtty will not get AT support" >&2
+fi
 cp -f ../web/hook/js/z39ext/*.js dist/payload/web/hook/js/z39ext/
 cp -f ../web/hook/subpg/z39ext/*.html dist/payload/web/hook/subpg/z39ext/
+cp -f ../web/hook/tmpl/z39ext/*.html dist/payload/web/hook/tmpl/z39ext/
 cp -f ../web/console/index.html ../web/console/favicon.svg dist/payload/web/console/
 cp -f ../web/console/css/style.css dist/payload/web/console/css/
 cp -f ../web/console/js/app.js dist/payload/web/console/js/

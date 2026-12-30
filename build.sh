@@ -38,3 +38,40 @@ for f in $SRCS; do
 done
 "$CC" $CFLAGS $LDFLAGS -o "$OUT" $OBJS "$SRC/syscall.S"
 ls -l "$OUT"
+
+# gsmtty: dynamic uClibc helper linked against the device's libatutils.so.
+# Link-time stubs only provide SONAME/DT_NEEDED entries; the real symbols are
+# resolved on the device from /lib. Needed by firmwares that lack /bin/gsmtty
+# (REMO / R1869X) and installed by the installer as /etc_rw/sbin/gsmtty.
+STRIP="${STRIP:-$(echo "$CC" | sed 's/gcc$/strip/')}"
+GB="build/gsmtty_stub"
+mkdir -p "$GB"
+cat > "$GB/stub_at.c" <<'EOF'
+int get_modem_info(char *a, const char *b, void *c) { (void)a; (void)b; (void)c; return 0; }
+EOF
+cat > "$GB/stub_libc.c" <<'EOF'
+typedef unsigned int size_t;
+int puts(const char *s) { (void)s; return 0; }
+void *malloc(size_t n) { (void)n; return 0; }
+int strncmp(const char *a, const char *b, size_t n) { (void)a; (void)b; (void)n; return 0; }
+int sprintf(char *d, const char *f, ...) { (void)d; (void)f; return 0; }
+void __uClibc_main(void) { }
+EOF
+cat > "$GB/stub_empty.c" <<'EOF'
+int z39_link_stub(void) { return 0; }
+EOF
+for pair in "libatutils.so:stub_at.c" "libc.so.0:stub_libc.c" "libsoftap.so:stub_empty.c" "libsoft_timer.so:stub_empty.c" "libnvram.so:stub_empty.c"; do
+    soname="${pair%%:*}"
+    src="${pair##*:}"
+    "$CC" -shared -nostdlib -marm -march=armv7-a -mfloat-abi=soft -Wl,-soname,"$soname" -o "$GB/$soname" "$GB/$src"
+done
+"$CC" -O2 -marm -march=armv7-a -mfloat-abi=soft -fno-pic -fno-builtin -c helper/gsmtty.c -o build/gsmtty.o
+"$CC" -marm -march=armv7-a -mfloat-abi=soft -c helper/crt0.S -o build/crt0.o
+MSYS_NO_PATHCONV=1 "$CC" -nostdlib -nostartfiles -marm -march=armv7-a -mfloat-abi=soft \
+    -Wl,--dynamic-linker=/lib/ld-uClibc.so.0 -Wl,-e,_start -Wl,--no-as-needed \
+    -o build/gsmtty build/crt0.o build/gsmtty.o \
+    "$GB/libatutils.so" "$GB/libsoftap.so" "$GB/libsoft_timer.so" "$GB/libnvram.so" "$GB/libc.so.0"
+if [ -n "$STRIP" ] && command -v "$STRIP" >/dev/null 2>&1; then
+    "$STRIP" --strip-all build/gsmtty || true
+fi
+ls -l build/gsmtty

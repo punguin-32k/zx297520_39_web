@@ -1,0 +1,66 @@
+<!--
+  zx297520_39_web z39ext web hook - web extension for the stock ZTE web UI
+  Copyright (C) punguin-32k 2010~2028
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published
+  by the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
+
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+  Contact us at punguin2023@163.com
+-->
+<div id="innerContainer" data-z39ext="1">
+  <div class="row header-row">
+    <div class="col-xs-1"><a href="#home"><img alt="" src="pic/arrow-back.png"></a></div>
+    <div class="col-xs-11"><div class="form-title"><h1 data-trans='advanced_settings'></h1></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xs-2">
+      <div class="nav_right">
+        <ul data-z39ext-remo="1">
+          <li><a data-trans="baseband_setting" href="#baseband_setting"></a></li>
+          <li class="active"><a data-trans="band_lock" href="#band_lock"></a></li>
+          <li><a data-trans="cell_lock" href="#cell_lock"></a></li>
+          <li><a data-trans="cmd_debug" href="#cmd_debug"></a></li>
+          <li><a data-trans="nic_config" href="#nic_config"></a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="col-xs-10">
+      <form id="bandLockForm" onsubmit="return false;">
+        <div class="form-body margin-top-20">
+          <h3 class="form-title" data-trans="band_lock"></h3>
+          <div class="content">
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="band_current_reside"></label>
+              <div class="col-xs-8"><label id="bandReside" class="label-content">--</label></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="band_current_lock"></label>
+              <div class="col-xs-8"><label id="bandLocked" class="label-content">--</label></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="band_select"></label>
+              <div class="col-xs-8" id="bandSelection" style="line-height:30px;"></div>
+            </div>
+          </div>
+          <div class="form-buttons">
+            <input id="btnBandLockSave" data-trans="band_lock_button" type="button" class="btn btn-primary margin-right-20"/>
+          </div>
+          <div class="form-note">
+            <div class="notes-title">&nbsp;</div>
+            <ul class="notes-content"><li data-trans="band_lock_note"></li></ul>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

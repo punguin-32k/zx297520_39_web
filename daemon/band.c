@@ -25,7 +25,7 @@ int read_at_value(const char *cmd, const char *prefix, char *out, int outsz) {
     static char buf[2048];
     char *p;
     int i, n = 0, plen = (int)slen(prefix);
-    argv[0] = "/bin/gsmtty";
+    argv[0] = (char *)gsmtty_bin();
     argv[1] = (char *)cmd;
     argv[2] = 0;
     if (run_capture(argv, buf, (int)sizeof(buf)) < 0) return -1;
@@ -125,7 +125,7 @@ int read_band_all(char *support, int ssz, char *locked, int lsz, char *reside, i
 static int send_at_cmd(const char *cmd) {
     char out[1024];
     char *a[3];
-    a[0] = "/bin/gsmtty"; a[1] = (char *)cmd; a[2] = 0;
+    a[0] = (char *)gsmtty_bin(); a[1] = (char *)cmd; a[2] = 0;
     if (run_capture(a, out, (int)sizeof(out)) < 0) return -1;
     if (sfind(out, "ERROR") >= 0) return -1;
     if (sfind(out, "OK") < 0) return -1;
@@ -176,7 +176,7 @@ int write_band_lock(const int *w, int nw) {
     p = append(p, "AT+ZLTEBAND=");
     p = append(p, words);
     *p = 0;
-    argv[0] = "/bin/gsmtty"; argv[1] = cmd; argv[2] = 0;
+    argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
     if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
     if (sfind(out, "ERROR") >= 0) return -1;
     if (sfind(out, "OK") < 0) return -1;

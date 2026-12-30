@@ -19,8 +19,9 @@
 # Contact us at punguin2023@163.com
 """Apply the z39ext external hook to a stock ZTE web directory.
 
-Copies the hook payload (js/z39ext/*, subpg/z39ext/*) into the target web
-root and appends a single <script src="js/z39ext/hook.js"></script> tag to
+Copies the hook payload (js/z39ext/*, subpg/z39ext/* and, for REMO/UFI
+web roots with a tmpl/ directory, tmpl/z39ext/*) into the target web root
+and appends a single <script src="js/z39ext/hook.js"></script> tag to
 index.html. All stock files are left untouched.
 
 Usage:
@@ -47,11 +48,16 @@ def install(web_root):
     index = os.path.join(web_root, "index.html")
     if not os.path.isfile(index):
         raise SystemExit("index.html not found in: " + web_root)
-    if not os.path.isdir(os.path.join(web_root, "js", "3rd")):
-        raise SystemExit("not a ZTE web root (js/3rd missing): " + web_root)
+    is_std = os.path.isdir(os.path.join(web_root, "js", "3rd"))
+    is_remo = (os.path.isfile(os.path.join(web_root, "js", "config", "ufi", "menu.js"))
+               or os.path.isdir(os.path.join(web_root, "tmpl")))
+    if not is_std and not is_remo:
+        raise SystemExit("not a ZTE web root (js/3rd or REMO tmpl/ missing): " + web_root)
 
     copy_tree(os.path.join(HERE, "js", "z39ext"), os.path.join(web_root, "js", "z39ext"))
     copy_tree(os.path.join(HERE, "subpg", "z39ext"), os.path.join(web_root, "subpg", "z39ext"))
+    if is_remo:
+        copy_tree(os.path.join(HERE, "tmpl", "z39ext"), os.path.join(web_root, "tmpl", "z39ext"))
 
     with open(index, "r", encoding="utf-8", errors="surrogateescape") as f:
         html = f.read()

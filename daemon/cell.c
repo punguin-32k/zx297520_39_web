@@ -261,7 +261,7 @@ static void nb_worker(void) {
     char out[512];
     char *argv[3];
     long start = sys_time();
-    argv[0] = "/bin/gsmtty"; argv[1] = "AT+ZSCISCAN=?"; argv[2] = 0;
+    argv[0] = (char *)gsmtty_bin(); argv[1] = "AT+ZSCISCAN=?"; argv[2] = 0;
     run_capture(argv, out, (int)sizeof(out));
     while (sys_time() - start <= 60) {
         if (read_file_all(NB_CACHE_PATH, out, (int)sizeof(out)) > 0) sys_exit(0);
@@ -304,7 +304,7 @@ int write_cell_control(const char *lc, const char *arfcn, const char *pci) {
         p = cmd;
         p = append(p, "AT+ZLTELC=0");
         *p = 0;
-        argv[0] = "/bin/gsmtty"; argv[1] = cmd; argv[2] = 0;
+        argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
         if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
         if (sfind(out, "ERROR") >= 0) return -1;
         return reset_modem();
@@ -318,7 +318,7 @@ int write_cell_control(const char *lc, const char *arfcn, const char *pci) {
     *p++ = ',';
     if (pci && *pci) p = append(p, pci);
     *p = 0;
-    argv[0] = "/bin/gsmtty"; argv[1] = cmd; argv[2] = 0;
+    argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
     if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
     if (sfind(out, "ERROR") >= 0) return -1;
     if (sfind(out, "OK") < 0) return -1;

@@ -25,6 +25,23 @@ static char *g_envp[] = { "PATH=/bin:/sbin:/usr/bin:/usr/sbin", 0 };
 int run_capture_timed(char *const argv[], char *out, int outsz, int timeout_sec,
                              int *truncated, int *timedout, int close_fd);
 
+/* Locate the AT helper. Most ZX297520 firmwares ship /bin/gsmtty; some
+ * (e.g. REMO / R1869X squashfs) do not, so the installer drops our own
+ * compatible helper into /etc_rw/sbin (path_sh redirect). */
+const char *gsmtty_bin(void) {
+    static const char *cands[] = {
+        "/bin/gsmtty", "/etc_rw/sbin/gsmtty", "/sbin/gsmtty",
+        "/etc_ro/sbin/gsmtty", "/usr/bin/gsmtty", "/usr/sbin/gsmtty", 0
+    };
+    static int found = -1;
+    int i;
+    if (found >= 0) return cands[found];
+    for (i = 0; cands[i]; i++) {
+        int fd = sys_open(cands[i], 0);
+        if (fd >= 0) { sys_close(fd); found = i; return cands[i]; }
+    }
+    return cands[0];
+}
 
 /* bounded child capture: a hung gsmtty must never block the single-threaded server */
 int run_capture(char *const argv[], char *out, int outsz) {

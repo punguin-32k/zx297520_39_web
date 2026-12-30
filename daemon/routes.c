@@ -625,7 +625,7 @@ void handle_client(int cfd, const char *client_ip) {
             for (q = dp; *q; q++) {
                 if (*q == '\r' || *q == '\n') { send_err(cfd, "invalid_at_cmd"); sys_close(cfd); return; }
             }
-            argv[0] = "/bin/gsmtty"; argv[1] = dp; argv[2] = 0;
+            argv[0] = (char *)gsmtty_bin(); argv[1] = dp; argv[2] = 0;
             rc = run_capture_timed(argv, g_dbg_out, (int)sizeof(g_dbg_out), DBG_AT_TIMEOUT, &trunc, &tmo, cfd);
         } else {
             if ((int)slen(dp) > 1024) { send_err(cfd, "cmd_too_long"); sys_close(cfd); return; }
