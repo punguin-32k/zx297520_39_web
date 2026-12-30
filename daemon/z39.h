@@ -262,6 +262,7 @@ int remote_remo_gen(void);
 const char *remote_remo_gen_name(void);
 int remote_remo_enabled(void);
 int remote_remo_dm_running(int *pid, char *psline, int psz);
+int remote_remo_proc_log(char *out, int maxn);
 int remote_remo_set(const char *enabled, const char *name, const char *uri, const char *port);
 
 /* tm.c */

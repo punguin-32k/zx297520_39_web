@@ -1367,13 +1367,13 @@
       }
       if (st === "running") {
         elState.textContent = "运行中|PID " + (r.pid || 0);
-        elState.style.color = "#3f6b32";
+        elState.style.color = "#9b3d2e";
       } else if (st === "starting") {
         elState.textContent = "启动中";
         elState.style.color = "#b06a1b";
       } else {
         elState.textContent = "未运行";
-        elState.style.color = "#9b3d2e";
+        elState.style.color = "#3f6b32";
       }
       if (r.ps) {
         elPs.textContent = r.ps;
@@ -1384,12 +1384,12 @@
       }
       elLog.textContent = r.log ? r.log : "暂无输出";
       var elLogRow = $("remoteLogRow");
-      if (elLogRow) { elLogRow.style.display = remo ? "none" : ""; }
+      if (elLogRow) { elLogRow.style.display = ""; }
       var elNote = $("remoteNote");
       if (elNote) {
         elNote.textContent = remo
-          ? "保存后写入 NV 并持久化，重启后生效；早期（REMO-A，zte_ufi）与中期（REMO-B，zte_mifi + remo_fota_se）同步设置 remo_dm_switch / remo_dm_main_enable / host / path / port；晚期（REMO-C，zte_mifi + guanghetong_ftse）忽略 remo_dm_switch，禁用时写入 remo_dm_disable=1 阻断上报，并在三项均非空时写入由 host/path/port 计算的 zte_wifi_pwd 校验值（否则固件会回退内置服务器）。"
-          : "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。";
+          ? "保存后写入 NV 并持久化，重启后生效；早期（REMO-A，zte_ufi）与中期（REMO-B，zte_mifi + remo_fota_se）同步设置 remo_dm_switch / remo_dm_main_enable / host / path / port；晚期（REMO-C，zte_mifi + guanghetong_ftse）忽略 remo_dm_switch，禁用时写入 remo_dm_disable=1 阻断上报（无外部启动项时同时跳过内置 DM 线程），并在三项均非空时写入由 host/path/port 计算的 zte_wifi_pwd 校验值（否则固件会回退内置服务器）。运行状态下方的运行日志为 /proc 快照（进程 cmdline/status/wchan/线程与 /proc/sysvipc/msg 队列信息）。注意：设备连接外部服务器存在安全与隐私风险——服务方可能下发自定义限速指令、远程 shell，甚至获取位置信息（把随身 WiFi 变成定位器），请仅连接可信服务器并谨慎启用。"
+          : "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。注意：设备连接外部服务器存在安全与隐私风险——服务方可能下发自定义限速指令、远程 shell，甚至获取位置信息（把随身 WiFi 变成定位器），请仅连接可信服务器并谨慎启用。";
       }
       if (showOk !== false) { remoteMsg("读取成功", true); }
       if (showOk) { toast("已刷新"); }

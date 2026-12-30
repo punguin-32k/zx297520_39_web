@@ -86,6 +86,7 @@ struct remo_fw {
     int switch_ref;
     int has_engine;
     int legacy_log;
+    int rc_ext;         /* /etc/rc references external remo_dm_main */
 };
 static struct remo_fw g_fw;
 
@@ -180,6 +181,7 @@ static void remote_fw_load(void) {
         else if (remote_file_exists("/bin/remo_fota_se")) g_fw.switch_ref = 1;
     }
     if (!g_fw.late && remote_file_contains("/etc/rc", "guanghetong_ftse")) g_fw.late = 1;
+    if (remote_file_contains("/etc/rc", "remo_dm_main")) g_fw.rc_ext = 1;
 }
 
 static int remote_gen_detect(void) {
@@ -428,11 +430,19 @@ int remote_remo_set(const char *enabled, const char *name, const char *uri, cons
     } else {
         /* late: built-in DM ignores remo_dm_switch; remo_dm_disable=1 blocks
          * reporting, zte_wifi_pwd must match MD5(host/path/port) or the
-         * firmware falls back to its built-in server; external remo_dm_main
-         * is only launched by /etc/rc when main_enable == "1". */
-        int ext_on = on && remote_ext_dm_exists();
+         * firmware falls back to its built-in server. When /etc/rc has no
+         * external remo_dm_main block, main_enable == "1" simply skips the
+         * built-in DM thread (no message queue is created at next boot), so
+         * use it to stop the thread; when /etc/rc launches an external app,
+         * main_enable == "1" without that app would reset NV and reboot, so
+         * keep it 0 and rely on remo_dm_disable=1. */
+        if (g_fw.has_engine && !g_fw.rc_ext) {
+            if (remote_nv_set("remo_dm_main_enable", on ? "0" : "1") != 0) fails++;
+        } else {
+            int ext_on = on && g_fw.rc_ext && remote_ext_dm_exists();
+            if (remote_nv_set("remo_dm_main_enable", ext_on ? "1" : "0") != 0) fails++;
+        }
         if (remote_nv_set("remo_dm_switch", onoff) != 0) fails++;
-        if (remote_nv_set("remo_dm_main_enable", ext_on ? "1" : "0") != 0) fails++;
         if (remote_nv_set("remo_dm_disable", on ? "0" : "1") != 0) fails++;
     }
     if (remote_nv_set("remo_dm_request_host", name) != 0) fails++;
@@ -479,10 +489,11 @@ int remote_remo_enabled(void) {
         return 1;
     }
     remote_fw_load();
-    /* late: main_enable == "1" selects the external remo_dm_main app (the
-     * built-in engine skips itself), otherwise the built-in engine gate is
-     * remo_dm_disable != "1" (remo_dm_switch is ignored by the engine). */
-    if (seq(m, "1") == 0) return remote_ext_dm_exists();
+    /* late: main_enable == "1" skips the built-in engine; it enables the
+     * external remo_dm_main only when /etc/rc actually launches it. Otherwise
+     * the built-in engine gate is remo_dm_disable != "1" (remo_dm_switch is
+     * ignored by the engine). */
+    if (seq(m, "1") == 0) return g_fw.rc_ext && remote_ext_dm_exists();
     if (g_fw.has_engine) return seq(dis, "1") != 0;
     /* late variant without built-in DM (external remo_dm_main only) */
     if (seq(dis, "1") == 0) return 0;
@@ -570,10 +581,10 @@ static void remote_fill_proc(const char *line, int p, int *pid, char *psline, in
 
 /* REMO running-state probe:
  *  - external remo_dm_main process alive -> running (all generations);
- *  - otherwise the effective enable state must be true and the host binary
- *    must contain a built-in DM engine; then the generation-specific message
- *    queue (5468 early / 5469 middle+late) must exist and the host process
- *    (zte_ufi / zte_mifi / zte_cpe / zte_dm) must be alive. */
+ *  - otherwise the generation-specific DM message queue (5468 early /
+ *    5469 middle+late) must exist in /proc/sysvipc/msg; the host process is
+ *    only used to fill pid/ps (a live zte_ufi/zte_mifi process alone does not
+ *    mean DM is running). The host binary must contain a built-in DM engine. */
 int remote_remo_dm_running(int *pid, char *psline, int psz) {
     char line[256];
     int p = 0, gen, key;
@@ -583,13 +594,66 @@ int remote_remo_dm_running(int *pid, char *psline, int psz) {
         remote_fill_proc(line, p, pid, psline, psz);
         return 1;
     }
-    if (!remote_remo_enabled()) return 0;
     remote_fw_load();
     if (!g_fw.has_engine) return 0;
     gen = remote_remo_gen();
     key = (gen == REMOTE_REMO_GEN_A) ? REMO_DM_MSG_KEY_OLD : REMO_DM_MSG_KEY_NEW;
     if (!remote_msg_queue_active(key)) return 0;
-    if (!remote_probe_any(REMO_HOST_PROCS, line, (int)sizeof(line), &p)) return 0;
-    remote_fill_proc(line, p, pid, psline, psz);
+    if (remote_probe_any(REMO_HOST_PROCS, line, (int)sizeof(line), &p)) {
+        remote_fill_proc(line, p, pid, psline, psz);
+    }
     return 1;
+}
+
+/* Build the runtime log shown under the remote status from /proc: the DM
+ * process snapshot (cmdline, status, wchan, task thread comm list) plus the
+ * relevant /proc/sysvipc/msg queue line (key 5468 early / 5469 middle+late). */
+int remote_remo_proc_log(char *out, int maxn) {
+    char cmd[900], *cp = cmd, psline[256];
+    int pid = 0, gen, key;
+    char *argv[4];
+    if (maxn <= 1) return -1;
+    out[0] = 0;
+    remote_fw_load();
+    gen = remote_remo_gen();
+    key = (gen == REMOTE_REMO_GEN_A) ? REMO_DM_MSG_KEY_OLD : REMO_DM_MSG_KEY_NEW;
+    if (!remote_probe_any(REMO_EXT_PROCS, psline, (int)sizeof(psline), &pid)) {
+        remote_probe_any(REMO_HOST_PROCS, psline, (int)sizeof(psline), &pid);
+    }
+    cp = append(cp, "echo '");
+    cp = append(cp, "[remo] gen=");
+    cp = append(cp, remote_remo_gen_name());
+    cp = append(cp, " queue_key=");
+    cp = append_int(cp, key);
+    cp = append(cp, " queue=");
+    cp = append(cp, remote_msg_queue_active(key) ? "present" : "absent");
+    cp = append(cp, " pid=");
+    cp = append_int(cp, pid);
+    cp = append(cp, "'\n");
+    if (pid > 0) {
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline =='\n");
+        cp = append(cp, "tr '\\0' ' ' < /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status =='\n");
+        cp = append(cp, "grep -E '^(Name|State|Tgid|Pid|PPid|Threads|VmRSS|VmSize):' /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status 2>/dev/null\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan =='\n");
+        cp = append(cp, "cat /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== threads (task/*/comm) =='\n");
+        cp = append(cp, "for t in /proc/"); cp = append_int(cp, pid); cp = append(cp, "/task/*; do printf '%s ' ${t##*/}; cat $t/comm 2>/dev/null; done\n");
+    } else {
+        cp = append(cp, "echo '== process =='\necho '(not running)'\n");
+    }
+    cp = append(cp, "echo '== /proc/sysvipc/msg (key ");
+    cp = append_int(cp, key);
+    cp = append(cp, ") =='\n");
+    cp = append(cp, "head -1 /proc/sysvipc/msg 2>/dev/null\n");
+    cp = append(cp, "grep '^ *");
+    cp = append_int(cp, key);
+    cp = append(cp, " ' /proc/sysvipc/msg 2>/dev/null\n");
+    *cp = 0;
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = cmd;
+    argv[3] = 0;
+    run_capture(argv, out, maxn);
+    return 0;
 }

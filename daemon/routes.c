@@ -325,6 +325,7 @@ void handle_client(int cfd, const char *client_ip) {
             running = avail ? remote_remo_dm_running(&pid, psline, (int)sizeof(psline)) : 0;
             state = running ? "running" : "stopped";
             enabled_bool = remote_remo_enabled();
+            remote_remo_proc_log(rlog, (int)sizeof(rlog));
         } else {
             nv_get("terminal_mgmt_enable", en, (int)sizeof(en));
             nv_get("TM_SERVER_NAME", name, (int)sizeof(name));
