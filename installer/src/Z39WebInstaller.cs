@@ -347,6 +347,7 @@ namespace Z39Web
         public string CrVersion = "";
         public string Zcgmi = "";
         public bool IsSzxf = false;
+        public bool IsQrzl = false;
         public bool IsRemo = false;
         public string RootFs = "";
         public string RootMount = "";
@@ -419,6 +420,7 @@ namespace Z39Web
         {
             if (Dev == null) { return; }
             if (Dev.IsSzxf) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
+            else if (Dev.IsQrzl) { Say("检测到 qrzl SDK (MZ805)：启动参数不附加 -o（使用基础 MZ805 功能）"); }
             else if (Dev.IsRemo) { Say("检测到 REMO/UFI SDK：启动参数附加 -o remo（启用 REMO DM 远控配置）"); }
         }
 
@@ -795,16 +797,25 @@ namespace Z39Web
             Shell(Dev.Serial, "grep band_selection /etc_ro/web/js/ext/menu.js", out o);
             Dev.BandSelectionSdk = o.IndexOf("band_selection") >= 0;
             Dev.IsSzxf = Dev.Zcgmi.ToUpperInvariant() == "SZXF";
+            Shell(Dev.Serial, "nv show 2>/dev/null | grep -q '^qrzl' && echo QRZL_YES || echo QRZL_NO", out o);
+            bool qrzlNv = o.IndexOf("QRZL_YES") >= 0;
+            if (!qrzlNv)
+            {
+                Shell(Dev.Serial, "nv get qrzl_version", out o);
+                qrzlNv = FirstLine(o).Length > 0;
+            }
+            Dev.IsQrzl = !Dev.IsSzxf && qrzlNv;
             Shell(Dev.Serial, "nv get remo_board_sn", out o);
             string remoSn = FirstLine(o);
             Shell(Dev.Serial, "[ -d /etc_ro/web/tmpl ] && echo REMO_WEB_YES || echo REMO_WEB_NO", out o);
             bool remoWeb = o.IndexOf("REMO_WEB_YES") >= 0;
             Shell(Dev.Serial, "for p in /sbin/zte_ufi /bin/zte_ufi /sbin/zte_mifi /bin/zte_mifi /sbin/zte_cpe /bin/zte_cpe /sbin/zte_dm /bin/zte_dm; do [ -e \"$p\" ] && { echo REMO_HOST_YES; break; }; done", out o);
             bool remoHost = o.IndexOf("REMO_HOST_YES") >= 0;
-            Dev.IsRemo = !Dev.IsSzxf && (remoSn.Length > 0 || remoWeb || remoHost);
+            Dev.IsRemo = !Dev.IsSzxf && !Dev.IsQrzl && (remoSn.Length > 0 || remoWeb || remoHost);
             Dev.Sdk = Dev.IsSzxf ? "ZX297520 szxf SDK (zcgmi=SZXF)"
+                : (Dev.IsQrzl ? "ZX297520 qrzl SDK"
                 : (Dev.IsRemo ? "ZX297520 REMO/UFI SDK"
-                : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK"));
+                : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK")));
 
             // installed state: z39webd binary + boot hook
             bool bootHook = false;
