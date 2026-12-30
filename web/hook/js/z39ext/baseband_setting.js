@@ -50,22 +50,16 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     return rawMac(v).replace(/(.{2})(?=.)/g, "$1:");
   }
 
-  function showMsg(text, ok) {
-    var el = $("#basebandMsg");
-    el.text(text || "");
-    el.css("color", ok ? "#3f6b32" : "#9b3d2e");
-  }
-
-  function errorText(r) {
+  function errorKey(r) {
     var code = r && r.error ? String(r.error) : "";
-    if (code === "not_login") { return ti("baseband_not_login", "登录状态失效，请重新登录"); }
-    if (code === "invalid_ttl") { return ti("baseband_ttl_invalid", "TTL 必须为 1-255 的数字"); }
-    if (code === "invalid_sn") { return ti("baseband_sn_invalid", "SN必须为14-32位字母或数字"); }
-    if (code === "invalid_imei") { return ti("baseband_imei_invalid", "IMEI必须为15位数字"); }
+    if (code === "not_login") { return "baseband_not_login"; }
+    if (code === "invalid_ttl") { return "baseband_ttl_invalid"; }
+    if (code === "invalid_sn") { return "baseband_sn_invalid"; }
+    if (code === "invalid_imei") { return "baseband_imei_invalid"; }
     if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") {
-      return ti("baseband_mac_invalid", "MAC地址必须为12位十六进制");
+      return "baseband_mac_invalid";
     }
-    return ti("baseband_fail", "操作失败");
+    return "baseband_fail";
   }
 
   function api(path, data) {
@@ -79,28 +73,32 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     });
   }
 
-  function refresh(showOk) {
-    if (showOk !== false) { showMsg(ti("baseband_loading", "正在读取..."), true); }
+  function applyStatus(r) {
+    var wifiMac = rawMac(r.wifi_mac || "");
+    var lanMac = rawMac(r.lan_mac || "");
+    $("#basebandSn").val(r.sn || "");
+    $("#basebandImei").val(r.imei || "");
+    $("#basebandWifiMac").val(formatMac(wifiMac));
+    $("#basebandLanMac").val(formatMac(lanMac));
+    window.__basebandOrig = {
+      sn: r.sn || "",
+      imei: r.imei || "",
+      wifi_mac: wifiMac,
+      lan_mac: lanMac
+    };
+  }
+
+  function refresh(interactive) {
+    if (interactive) { showLoading("baseband_loading"); }
     api("/baseband/status").done(function (r) {
       if (r && r.result === "success") {
-        var wifiMac = rawMac(r.wifi_mac || "");
-        var lanMac = rawMac(r.lan_mac || "");
-        $("#basebandSn").val(r.sn || "");
-        $("#basebandImei").val(r.imei || "");
-        $("#basebandWifiMac").val(formatMac(wifiMac));
-        $("#basebandLanMac").val(formatMac(lanMac));
-        window.__basebandOrig = {
-          sn: r.sn || "",
-          imei: r.imei || "",
-          wifi_mac: wifiMac,
-          lan_mac: lanMac
-        };
-        if (showOk !== false) { showMsg(ti("baseband_read_ok", "读取成功"), true); }
+        applyStatus(r);
+        if (interactive) { successOverlay("baseband_read_ok"); }
       } else {
-        showMsg(errorText(r), false);
+        errorOverlay(errorKey(r));
       }
     }).fail(function () {
-      showMsg(ti("baseband_fail", "操作失败"), false);
+      errorOverlay("baseband_fail");
     });
   }
 
@@ -112,30 +110,30 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     var orig = window.__basebandOrig || { sn: "", imei: "", wifi_mac: "", lan_mac: "" };
     var steps = [];
     if (sn !== orig.sn) {
-      if (!/^[0-9A-Za-z]{14,32}$/.test(sn)) { showMsg(ti("baseband_sn_invalid", "SN必须为14-32位字母或数字"), false); return; }
+      if (!/^[0-9A-Za-z]{14,32}$/.test(sn)) { showAlert("baseband_sn_invalid"); return; }
       steps.push({ kind: "sn", path: "/baseband/set_sn", payload: { sn: sn }, value: sn });
     }
     if (imei !== orig.imei) {
-      if (!/^[0-9]{15}$/.test(imei)) { showMsg(ti("baseband_imei_invalid", "IMEI必须为15位数字"), false); return; }
+      if (!/^[0-9]{15}$/.test(imei)) { showAlert("baseband_imei_invalid"); return; }
       steps.push({ kind: "imei", path: "/baseband/set_imei", payload: { imei: imei }, value: imei });
     }
     if (wifiMac !== orig.wifi_mac) {
-      if (!/^[0-9A-F]{12}$/.test(wifiMac)) { showMsg(ti("baseband_mac_invalid", "MAC地址必须为12位十六进制"), false); return; }
+      if (!/^[0-9A-F]{12}$/.test(wifiMac)) { showAlert("baseband_mac_invalid"); return; }
       steps.push({ kind: "wifi_mac", path: "/baseband/set_wifi_mac", payload: { wifi_mac: wifiMac }, value: wifiMac });
     }
     if (lanMac !== orig.lan_mac) {
-      if (!/^[0-9A-F]{12}$/.test(lanMac)) { showMsg(ti("baseband_mac_invalid", "MAC地址必须为12位十六进制"), false); return; }
+      if (!/^[0-9A-F]{12}$/.test(lanMac)) { showAlert("baseband_mac_invalid"); return; }
       steps.push({ kind: "lan_mac", path: "/baseband/set_lan_mac", payload: { lan_mac: lanMac }, value: lanMac });
     }
     if (!steps.length) {
-      showMsg(ti("baseband_unchanged", "内容未修改"), true);
+      showAlert("baseband_unchanged");
       return;
     }
-    showMsg(ti("baseband_saving", "正在保存..."), true);
+    showLoading("baseband_saving");
     (function next(i) {
       if (i >= steps.length) {
-        showMsg(ti("baseband_saved", "保存成功，请重启设备生效"), true);
         refresh(false);
+        successOverlay("baseband_saved");
         return;
       }
       var step = steps[i];
@@ -145,22 +143,22 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
           window.__basebandOrig = orig;
           next(i + 1);
         } else {
-          showMsg(errorText(r), false);
+          errorOverlay(errorKey(r));
         }
       }).fail(function () {
-        showMsg(ti("baseband_fail", "操作失败"), false);
+        errorOverlay("baseband_fail");
       });
     })(0);
   }
 
   function reboot() {
-    showMsg(ti("baseband_rebooting", "正在重启设备..."), true);
+    showLoading("baseband_rebooting");
     $.post("/reqproc/proc_post", { goformId: "REBOOT_DEVICE" }, function (r) {
       if (!r || r.result !== "success") {
-        showMsg(ti("baseband_fail", "操作失败"), false);
+        errorOverlay("baseband_fail");
       }
     }, "json").fail(function () {
-      showMsg(ti("baseband_fail", "操作失败"), false);
+      errorOverlay("baseband_fail");
     });
   }
 
@@ -195,7 +193,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       if (r && r.result === "success") {
         msg.text(ti("baseband_ttl_applied", "TTL 已设置为 ") + r.ttl).css("color", "#3f6b32");
       } else {
-        msg.text(errorText(r)).css("color", "#9b3d2e");
+        msg.text(ti(errorKey(r), "操作失败")).css("color", "#9b3d2e");
       }
     }).fail(function () {
       msg.text(ti("baseband_fail", "操作失败")).css("color", "#9b3d2e");
@@ -224,7 +222,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       $("#btnBasebandSave").off("click.baseband").on("click.baseband", save);
       $("#btnBasebandReboot").off("click.baseband").on("click.baseband", reboot);
       $("#btnTtlApply").off("click.baseband").on("click.baseband", applyTtl);
-      refresh(true);
+      refresh(false);
       loadTtl();
     }
   };
