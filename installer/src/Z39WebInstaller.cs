@@ -355,7 +355,11 @@ namespace Z39Web
         public string WebIndex = "";
         public bool Installed = false;
         public bool HasConsole = false;
+        public bool CpuOk = false;
+        public string CpuSummary = "";
     }
+
+    public delegate string WirelessChoiceDelegate(List<string> candidates);
 
     public class AdbDevice
     {
@@ -468,7 +472,13 @@ namespace Z39Web
         }
 
         // Scan the default gateway of each local NIC on TCP 5555 and adb connect to it.
+        // When several endpoints are open and chooser != null, the caller picks one.
         public List<string> ScanWirelessGateways(Action<string> log)
+        {
+            return ScanWirelessGateways(log, null);
+        }
+
+        public List<string> ScanWirelessGateways(Action<string> log, WirelessChoiceDelegate chooser)
         {
             List<string> connected = new List<string>();
             Action<string> say = delegate(string s)
@@ -482,6 +492,7 @@ namespace Z39Web
                 return connected;
             }
             say("无线 ADB 扫描: 检测到网关 " + string.Join(", ", gws.ToArray()));
+            List<string> candidates = new List<string>();
             foreach (string gw in gws)
             {
                 string addr = gw + ":5555";
@@ -490,6 +501,38 @@ namespace Z39Web
                     say("无线 ADB 扫描: " + addr + " 端口 5555 未开放");
                     continue;
                 }
+                say("无线 ADB 扫描: " + addr + " 端口 5555 开放");
+                if (!candidates.Contains(addr)) { candidates.Add(addr); }
+            }
+            if (candidates.Count == 0)
+            {
+                say("无线 ADB 扫描完成: 未发现可连接的无线 ADB 设备");
+                return connected;
+            }
+            List<string> targets = new List<string>();
+            if (candidates.Count == 1)
+            {
+                targets.Add(candidates[0]);
+            }
+            else if (chooser != null)
+            {
+                say("无线 ADB 扫描: 发现 " + candidates.Count + " 个开放端口: " + string.Join(", ", candidates.ToArray()));
+                string pick = chooser(candidates);
+                if (string.IsNullOrEmpty(pick))
+                {
+                    say("已取消选择无线 ADB 设备");
+                    return connected;
+                }
+                say("已选择无线 ADB 设备: " + pick);
+                targets.Add(pick);
+            }
+            else
+            {
+                say("无线 ADB 扫描: 发现 " + candidates.Count + " 个开放端口，自动连接全部");
+                targets.AddRange(candidates);
+            }
+            foreach (string addr in targets)
+            {
                 say("无线 ADB 扫描: " + addr + " 端口 5555 开放，正在执行 adb connect...");
                 string o;
                 int rc = Adb("connect " + addr, out o, 8000);
@@ -663,7 +706,7 @@ namespace Z39Web
             List<string> devs = ListDevices(out raw);
             bool hasUsb = false;
             for (int i = 0; i < devs.Count; i++) { if (!IsWirelessSerial(devs[i])) { hasUsb = true; break; } }
-            if (!hasUsb)
+            if (!hasUsb && devs.Count == 0)
             {
                 Say("未找到 USB 连接的 ADB 设备，开始扫描本机网卡网关端口 5555...");
                 ScanWirelessGateways(null);
@@ -728,6 +771,17 @@ namespace Z39Web
             // zcgmi: customer/platform code ("SZXF" = szxf SDK devices, not tied to one model)
             Shell(Dev.Serial, "nv get zcgmi", out o);
             Dev.Zcgmi = FirstLine(o);
+            // target validation: /proc/cpuinfo must identify a ZX297520 ARMv7 SoC
+            Shell(Dev.Serial, "cat /proc/cpuinfo", out o, 8000);
+            string cpuinfo = o ?? "";
+            string cpuProc = CpuInfoValue(cpuinfo, "Processor");
+            string cpuHw = CpuInfoValue(cpuinfo, "Hardware");
+            bool cpuArmv7 = CpuIsArmV7(cpuinfo);
+            bool cpuZx = cpuinfo.ToLowerInvariant().IndexOf("zx297520") >= 0;
+            Dev.CpuOk = cpuArmv7 && cpuZx;
+            if (cpuProc.Length == 0 && cpuHw.Length == 0) { Dev.CpuSummary = "未读取到 /proc/cpuinfo"; }
+            else { Dev.CpuSummary = (cpuProc.Length > 0 ? cpuProc : "-") + " / " + (cpuHw.Length > 0 ? cpuHw : "-"); }
+            Say("CPU 校验" + (Dev.CpuOk ? "通过" : "失败") + ": " + Dev.CpuSummary + (Dev.CpuOk ? "" : "（要求 ZX297520 ARMv7）"));
             // web index
             Shell(Dev.Serial, "[ -f /etc_ro/web/index.html ] && echo WEB_YES || echo WEB_NO", out o);
             Dev.WebIndex = (o.IndexOf("WEB_YES") >= 0) ? "/etc_ro/web/index.html" : "";
@@ -775,6 +829,7 @@ namespace Z39Web
             StringBuilder mb = new StringBuilder();
             mb.Append("设备: ").Append(Dev.Serial).Append("\n");
             mb.Append("固件: ").Append(Dev.CrVersion).Append("\n");
+            mb.Append("CPU: ").Append(Dev.CpuOk ? "ZX297520 ARMv7 (OK)" : "校验失败").Append("  (").Append(Dev.CpuSummary).Append(")\n");
             mb.Append("rootfs: ").Append(Dev.RootFs).Append("  (").Append(Dev.RootMount).Append(")\n");
             mb.Append("Web: ").Append(Dev.WebIndex.Length > 0 ? "/etc_ro/web (OK)" : "/etc_ro/web 未找到").Append("\n");
             mb.Append("zcgmi: ").Append(Dev.Zcgmi.Length > 0 ? Dev.Zcgmi : "-").Append("\n");
@@ -782,7 +837,43 @@ namespace Z39Web
             mb.Append("扩展: ").Append(Dev.Installed ? "已安装" : "未安装").Append("\n");
             mb.Append("控制台: ").Append(hasConsole ? "已安装" : "未安装");
             msg = mb.ToString();
+            if (!Dev.CpuOk)
+            {
+                msg = "设备校验失败：目标设备必须为 ZX297520 ARMv7。\n/proc/cpuinfo 未匹配：" + Dev.CpuSummary;
+                return false;
+            }
             return Dev.WebIndex.Length > 0;
+        }
+
+        static string CpuInfoValue(string cpuinfo, string key)
+        {
+            if (cpuinfo == null) { return ""; }
+            string[] lines = cpuinfo.Replace("\r", "").Split('\n');
+            foreach (string ln in lines)
+            {
+                int p = ln.IndexOf(':');
+                if (p <= 0) { continue; }
+                string k = ln.Substring(0, p).Trim();
+                if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) { return ln.Substring(p + 1).Trim(); }
+            }
+            return "";
+        }
+
+        static bool CpuIsArmV7(string cpuinfo)
+        {
+            string low = (cpuinfo ?? "").ToLowerInvariant();
+            if (low.IndexOf("armv7") >= 0) { return true; }
+            if (cpuinfo == null) { return false; }
+            string[] lines = cpuinfo.Replace("\r", "").Split('\n');
+            foreach (string ln in lines)
+            {
+                int p = ln.IndexOf(':');
+                if (p <= 0) { continue; }
+                if (!ln.Substring(0, p).Trim().Equals("cpu architecture", StringComparison.OrdinalIgnoreCase)) { continue; }
+                string v = ln.Substring(p + 1).Trim();
+                if (v == "7" || v.StartsWith("7 ")) { return true; }
+            }
+            return false;
         }
 
         static string FirstLine(string s)
@@ -803,6 +894,11 @@ namespace Z39Web
         {
             err = "";
             if (Dev == null) { err = "请先检测设备"; return false; }
+            if (!Dev.CpuOk)
+            {
+                err = "设备校验失败：目标设备必须为 ZX297520 ARMv7（/proc/cpuinfo 未匹配：" + Dev.CpuSummary + "）";
+                return false;
+            }
             string S = Dev.Serial;
             string payload = FindPayload();
             if (!File.Exists(Path.Combine(Path.Combine(payload, "bin"), "z39webd")))
@@ -1619,6 +1715,7 @@ namespace Z39Web
     public class DeviceSelectDialog : Form
     {
         public AdbDevice Selected = null;
+        public bool WirelessRequested = false;
         List<AdbDevice> devices;
         List<DeviceChoice> rows = new List<DeviceChoice>();
         int selectedIndex = 0;
@@ -1695,6 +1792,17 @@ namespace Z39Web
             btnOk.Bounds = new Rectangle(W - 24 - 84 - 10 - 90, clientH - 22 - 36, 90, 36);
             btnOk.Click += delegate(object s, EventArgs e) { Accept(); };
             this.Controls.Add(btnOk);
+
+            ModernButton btnWireless = new ModernButton();
+            btnWireless.Text = "连接到无线adb设备";
+            btnWireless.Font = new Font("Microsoft YaHei", 9f);
+            btnWireless.Bounds = new Rectangle(24, clientH - 22 - 36, 172, 36);
+            btnWireless.Click += delegate(object s, EventArgs e)
+            {
+                this.WirelessRequested = true;
+                this.DialogResult = DialogResult.Retry;
+            };
+            this.Controls.Add(btnWireless);
         }
 
         void SelectRow(int idx)
@@ -1714,6 +1822,118 @@ namespace Z39Web
             d.Serial = devices[selectedIndex].Serial;
             d.Imei = devices[selectedIndex].Imei;
             Selected = d;
+            this.DialogResult = DialogResult.OK;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(57, 197, 187))) { e.Graphics.FillRectangle(b, 0, 0, Width, 4); }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { this.DialogResult = DialogResult.Cancel; e.Handled = true; }
+            else if (e.KeyCode == Keys.Enter) { Accept(); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+    }
+
+    public class WirelessSelectDialog : Form
+    {
+        public string Selected = null;
+        List<string> items;
+        List<DeviceChoice> rows = new List<DeviceChoice>();
+        int selectedIndex = 0;
+
+        public WirelessSelectDialog(List<string> candidates)
+        {
+            items = candidates;
+            this.Text = "选择无线 ADB 设备";
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+            this.ShowInTaskbar = false;
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Color.White;
+            this.Font = new Font("Microsoft YaHei", 9f);
+            this.DoubleBuffered = true;
+            this.KeyPreview = true;
+            int W = 500;
+            int n = candidates.Count;
+            int listTop = 84;
+            int fullH = n * 50 - 8;
+            int listH = fullH > 248 ? 248 : fullH;
+            int clientH = listTop + listH + 18 + 36 + 22;
+            this.ClientSize = new Size(W, clientH);
+
+            Label head = new Label();
+            head.Text = "发现" + n + "个开放的无线 ADB 端口，请选择要连接的设备";
+            head.Font = new Font("Microsoft YaHei", 12.5f, FontStyle.Bold);
+            head.ForeColor = Color.FromArgb(27, 95, 90);
+            head.AutoSize = false;
+            head.Bounds = new Rectangle(24, 20, W - 48, 30);
+            this.Controls.Add(head);
+
+            Label tip = new Label();
+            tip.Text = "将执行 adb connect <地址> 连接所选无线 ADB 设备";
+            tip.Font = new Font("Microsoft YaHei", 9f);
+            tip.ForeColor = Color.FromArgb(122, 157, 153);
+            tip.AutoSize = true;
+            tip.Location = new Point(24, 54);
+            this.Controls.Add(tip);
+
+            Panel listWrap = new Panel();
+            listWrap.Location = new Point(24, listTop);
+            listWrap.Size = new Size(W - 48, listH);
+            listWrap.BackColor = Color.White;
+            listWrap.AutoScroll = fullH > 248;
+            this.Controls.Add(listWrap);
+
+            int rowW = (fullH > 248) ? (W - 48 - 22) : (W - 48 - 6);
+            for (int i = 0; i < n; i++)
+            {
+                int idx = i;
+                DeviceChoice row = new DeviceChoice();
+                row.TitleText = candidates[i];
+                row.Serial = "无线 ADB 端口 5555 已开放";
+                row.UnknownImei = false;
+                row.Bounds = new Rectangle(0, i * 50, rowW, 42);
+                row.Checked = (i == 0);
+                row.Click += delegate(object s, EventArgs e) { SelectRow(idx); };
+                row.DoubleClick += delegate(object s, EventArgs e) { SelectRow(idx); Accept(); };
+                listWrap.Controls.Add(row);
+                rows.Add(row);
+            }
+
+            ModernButton btnCancel = new ModernButton();
+            btnCancel.Text = "取消";
+            btnCancel.Bounds = new Rectangle(W - 24 - 84, clientH - 22 - 36, 84, 36);
+            btnCancel.Click += delegate(object s, EventArgs e) { this.DialogResult = DialogResult.Cancel; };
+            this.Controls.Add(btnCancel);
+
+            ModernButton btnOk = new ModernButton();
+            btnOk.Text = "连接";
+            btnOk.Primary = true;
+            btnOk.Bounds = new Rectangle(W - 24 - 84 - 10 - 90, clientH - 22 - 36, 90, 36);
+            btnOk.Click += delegate(object s, EventArgs e) { Accept(); };
+            this.Controls.Add(btnOk);
+        }
+
+        void SelectRow(int idx)
+        {
+            selectedIndex = idx;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                rows[i].Checked = (i == idx);
+                rows[i].Invalidate();
+            }
+        }
+
+        void Accept()
+        {
+            if (selectedIndex < 0 || selectedIndex >= items.Count) { return; }
+            Selected = items[selectedIndex];
             this.DialogResult = DialogResult.OK;
         }
 
@@ -2176,6 +2396,7 @@ namespace Z39Web
         Label lblTip;
         Label lblSerial, lblZcgmi, lblRoot, lblWeb, lblCr, lblSdk, lblExt, lblCtl;
         ModernButton btnConnect, btnInstall, btnUninstall, btnAbout;
+        LinkLabel lnkWireless;
         Panel logWrap;
         TextBox txtLog;
         Session session = new Session();
@@ -2272,6 +2493,17 @@ namespace Z39Web
             btnAbout.Click += delegate(object s, EventArgs e) { ShowAbout(); };
             right.Controls.Add(btnAbout);
 
+            lnkWireless = new LinkLabel();
+            lnkWireless.Text = "连接到无线adb设备";
+            lnkWireless.AutoSize = true;
+            lnkWireless.Font = new Font("Microsoft YaHei", 9f);
+            lnkWireless.LinkColor = Color.FromArgb(35, 122, 116);
+            lnkWireless.ActiveLinkColor = Color.FromArgb(47, 162, 153);
+            lnkWireless.LinkBehavior = LinkBehavior.HoverUnderline;
+            lnkWireless.Location = new Point(300, 26);
+            lnkWireless.Click += delegate(object s, EventArgs e) { WirelessConnectAsync(); };
+            right.Controls.Add(lnkWireless);
+
             Label lblLog = new Label();
             lblLog.Text = "日志";
             lblLog.Font = new Font("Microsoft YaHei", 9f);
@@ -2350,11 +2582,12 @@ namespace Z39Web
             btnConnect.Enabled = !busy;
             btnInstall.Enabled = !busy && connected && updateCheckDone && DeviceSupported();
             btnUninstall.Enabled = !busy && connected;
+            if (lnkWireless != null) { lnkWireless.Enabled = !busy; }
         }
 
         bool DeviceSupported()
         {
-            return session.Dev != null && Tools.IsSupportedRootFs(session.Dev.RootFs);
+            return session.Dev != null && session.Dev.CpuOk && Tools.IsSupportedRootFs(session.Dev.RootFs);
         }
 
         string RootFsName()
@@ -2367,6 +2600,10 @@ namespace Z39Web
             if (updateRequired)
             {
                 return "发现新版本 v" + latestVersion + "，当前版本已停止安装，请前往 GitHub Releases 下载新版本";
+            }
+            if (connected && session.Dev != null && !session.Dev.CpuOk)
+            {
+                return "设备校验失败：目标设备必须为 ZX297520 ARMv7（/proc/cpuinfo 未匹配）";
             }
             if (connected && !DeviceSupported())
             {
@@ -2441,10 +2678,79 @@ namespace Z39Web
                 "\n\n请查看安装日志了解详细信息。", "安装失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
+        string ChooseWireless(List<string> candidates)
+        {
+            if (candidates == null || candidates.Count == 0) { return null; }
+            if (candidates.Count == 1) { return candidates[0]; }
+            string picked = null;
+            if (this.InvokeRequired)
+            {
+                this.Invoke(new MethodInvoker(delegate { picked = PickWirelessOnUi(candidates); }));
+            }
+            else
+            {
+                picked = PickWirelessOnUi(candidates);
+            }
+            return picked;
+        }
+
+        string PickWirelessOnUi(List<string> candidates)
+        {
+            using (WirelessSelectDialog dlg = new WirelessSelectDialog(candidates))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK) { return dlg.Selected; }
+            }
+            return null;
+        }
+
+        void WirelessConnectAsync()
+        {
+            if (busy) { return; }
+            SetBusy(true);
+            SetTip("正在搜索开放的无线 ADB 端口...");
+            Thread t = new Thread(delegate()
+            {
+                bool connectedAny = false;
+                try
+                {
+                    AppendLog("=== 连接无线 ADB 设备 ===");
+                    List<string> conn = session.ScanWirelessGateways(delegate(string sl) { AppendLog(sl); }, ChooseWireless);
+                    connectedAny = conn != null && conn.Count > 0;
+                    if (connectedAny) { AppendLog("无线 ADB 连接成功，开始检测设备..."); }
+                    else { AppendLog("未找到可连接的无线 ADB 设备"); }
+                }
+                catch (Exception ex)
+                {
+                    AppendLog("[异常] " + ex.Message);
+                }
+                finally
+                {
+                    SetBusy(false);
+                }
+                try
+                {
+                    this.BeginInvoke(new MethodInvoker(delegate
+                    {
+                        if (connectedAny) { DetectAsync(true); }
+                        else { SetTip("未找到可连接的无线 ADB 设备"); }
+                    }));
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
         void LayoutLog()
         {
             if (right == null || logWrap == null) { return; }
             if (btnAbout != null) { btnAbout.Bounds = new Rectangle(right.ClientSize.Width - 28 - 72, 20, 72, 28); }
+            if (lnkWireless != null)
+            {
+                int lx = right.ClientSize.Width - 28 - 72 - 16 - lnkWireless.PreferredWidth;
+                if (lx < 150) { lx = 150; }
+                lnkWireless.Location = new Point(lx, 26);
+            }
             int w = right.ClientSize.Width - 56;
             int h = right.ClientSize.Height - 331 - 22;
             if (w < 100 || h < 40) { return; }
@@ -2572,13 +2878,13 @@ namespace Z39Web
                     {
                         if (!Session.IsWirelessSerial(devs[di].Serial)) { hasUsb = true; break; }
                     }
-                    if (!hasUsb)
+                    if (!hasUsb && devs.Count == 0)
                     {
                         if (showLog) { AppendLog("未找到 USB 连接的 ADB 设备，开始扫描本机网卡网关端口 5555..."); }
                         session.ScanWirelessGateways(delegate(string sl)
                         {
                             if (showLog) { AppendLog(sl); }
-                        });
+                        }, ChooseWireless);
                         devs = session.ListDeviceInfos(out raw);
                     }
                     if (devs.Count == 0)
@@ -2619,7 +2925,7 @@ namespace Z39Web
                                     session.ScanWirelessGateways(delegate(string sl)
                                     {
                                         if (showLog) { AppendLog(sl); }
-                                    });
+                                    }, ChooseWireless);
                                     devs = session.ListDeviceInfos(out raw);
                                 }
                             }
@@ -2639,41 +2945,77 @@ namespace Z39Web
                         return;
                     }
                     AdbDevice chosen = null;
-                    bool needDialog = devs.Count > 1;
-                    if (!needDialog)
+                    while (true)
                     {
-                        chosen = devs[0];
-                        if (showLog)
+                        bool needDialog = devs.Count > 1;
+                        bool wirelessReq = false;
+                        AdbDevice picked = null;
+                        if (!needDialog && devs.Count == 1)
                         {
-                            string autoId = chosen.Imei.Length > 0 ? chosen.Imei : "未知 IMEI";
-                            AppendLog("仅检测到 1 台设备，自动选择: " + autoId + " · " + chosen.Serial);
-                        }
-                    }
-                    this.Invoke(new MethodInvoker(delegate
-                    {
-                        if (needDialog)
-                        {
-                            using (DeviceSelectDialog dlg = new DeviceSelectDialog(devs))
+                            picked = devs[0];
+                            if (showLog)
                             {
-                                if (dlg.ShowDialog(this) == DialogResult.OK) { chosen = dlg.Selected; }
+                                string autoId = picked.Imei.Length > 0 ? picked.Imei : "未知 IMEI";
+                                AppendLog("仅检测到 1 台设备，自动选择: " + autoId + " · " + picked.Serial);
                             }
                         }
-                        if (chosen == null)
+                        this.Invoke(new MethodInvoker(delegate
                         {
-                            if (showLog) { AppendLog("已取消选择设备"); }
-                            RestoreIdleTip();
-                        }
-                        else
+                            if (needDialog)
+                            {
+                                using (DeviceSelectDialog dlg = new DeviceSelectDialog(devs))
+                                {
+                                    DialogResult dr = dlg.ShowDialog(this);
+                                    if (dr == DialogResult.OK) { picked = dlg.Selected; }
+                                    else if (dlg.WirelessRequested) { wirelessReq = true; }
+                                }
+                            }
+                            if (picked != null)
+                            {
+                                SetTip("正在检测设备...");
+                                brand.GreetLead = "正在连接设备...";
+                                brand.GreetHighlight = "";
+                                brand.SubText = "请稍候";
+                                brand.SmallText = "ZX297520 · -- · --";
+                                brand.RefreshText();
+                            }
+                            else if (wirelessReq)
+                            {
+                                SetTip("正在连接无线 ADB 设备...");
+                                brand.GreetLead = "正在连接无线 ADB 设备...";
+                                brand.GreetHighlight = "";
+                                brand.SubText = "请稍候";
+                                brand.SmallText = "ZX297520 · -- · --";
+                                brand.RefreshText();
+                            }
+                            else
+                            {
+                                if (showLog) { AppendLog("已取消选择设备"); }
+                                RestoreIdleTip();
+                            }
+                        }));
+                        if (picked != null)
                         {
-                            SetTip("正在检测设备...");
-                            brand.GreetLead = "正在连接设备...";
-                            brand.GreetHighlight = "";
-                            brand.SubText = "请稍候";
-                            brand.SmallText = "ZX297520 · -- · --";
-                            brand.RefreshText();
+                            chosen = picked;
+                            break;
                         }
-                    }));
-                    if (chosen == null) { return; }
+                        if (!wirelessReq) { return; }
+                        if (showLog) { AppendLog("选择连接到无线 ADB 设备，开始扫描本机网卡网关端口 5555..."); }
+                        session.ScanWirelessGateways(delegate(string sl) { if (showLog) { AppendLog(sl); } }, ChooseWireless);
+                        devs = session.ListDeviceInfos(out raw);
+                        if (devs.Count == 0)
+                        {
+                            if (showLog) { AppendLog("未找到可连接的无线 ADB 设备"); }
+                            this.Invoke(new MethodInvoker(delegate
+                            {
+                                connected = false;
+                                ClearDeviceInfo();
+                                SetDisconnectedUi();
+                                SetTip("未找到可连接的无线 ADB 设备");
+                            }));
+                            return;
+                        }
+                    }
                     string msg2;
                     bool ok = session.DetectDevice(chosen.Serial, out msg2);
                     if (showLog)
@@ -2701,7 +3043,14 @@ namespace Z39Web
                             connected = false;
                             ClearDeviceInfo();
                             SetDisconnectedUi();
-                            SetTip("连接失败，请检查 USB/无线 ADB 连接与驱动（无线需网关 5555 可达）");
+                            if (session.Dev != null && !session.Dev.CpuOk)
+                            {
+                                SetTip("设备校验失败：目标设备必须为 ZX297520 ARMv7");
+                            }
+                            else
+                            {
+                                SetTip("连接失败，请检查 USB/无线 ADB 连接与驱动（无线需网关 5555 可达）");
+                            }
                         }
                     }));
                 }
@@ -2730,7 +3079,14 @@ namespace Z39Web
             if (!connected) { return; }
             if (!DeviceSupported())
             {
-                MessageBox.Show(this, "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 / ubifs / squashfs 设备。\n无法安装 Web 扩展。", "不支持的设备", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (session.Dev != null && !session.Dev.CpuOk)
+                {
+                    MessageBox.Show(this, "设备校验失败：目标设备必须为 ZX297520 ARMv7。\n/proc/cpuinfo: " + session.Dev.CpuSummary + "\n无法安装 Web 扩展。", "不支持的设备", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                else
+                {
+                    MessageBox.Show(this, "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 / ubifs / squashfs 设备。\n无法安装 Web 扩展。", "不支持的设备", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
                 return;
             }
             if (MessageBox.Show("是否确认安装zte_39_web(v" + Tools.Version + ")?", "安装 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
