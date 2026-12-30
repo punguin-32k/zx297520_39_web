@@ -71,19 +71,25 @@ namespace Z39Web
             get { return string.Join("\r\n", LicenseLines); }
         }
 
+        /* Supported lightweight markdown in the announcement text:
+         *   **text**  bold
+         *   __text__  underline
+         *   !!text!!  red
+         * Markers may be nested (e.g. **!!__text__!!**); <u>..</u> and
+         * <red>..</red> are accepted as aliases. Keep formatting sparse. */
         public static readonly string[] AnnouncementLines = new string[]
         {
-            "欢迎使用 ZTE_39_WEB（ZX297520 Web 扩展安装器）。在继续之前，请仔细阅读以下免责声明与开源协议：",
+            "欢迎使用 **ZTE_39_WEB**（ZX297520 Web 扩展安装器）。在继续之前，请仔细阅读以下**免责声明**与**开源协议**：",
             "",
-            "【免责声明】",
-            "1. 本软件仅用于安装 ZTE_39_WEB 扩展程序（z39webd、Web 外挂页面与独立控制台）以及安装所必需的启动/挂载配置（例如向原版网页注入脚本、写入自启动项；SquashFS 只读设备可能通过 NV 路径重定向方式安装）。除上述安装所必需的改动外，本软件不会修改设备中与远控、升级、二次认证等功能相关的既有参数或开关状态，也不会自动开启任何远控服务。",
-            "2. 安装完成后，如果您在网页中看到“远控配置”“DM 连接”“MQTT 连接”“二次认证”或“升级控制”等状态显示为“已启用”，说明设备当前运行的固件本身默认开启了该功能，或者该固件在刷入时已被商家、第三方预装或修改过相关内容，并非本软件修改所致。",
-            "3. 上述功能的状态只有您在自行登录设备网页并主动点击相关开关、保存或修改配置后才会改变。开启远控、升级或二次认证等功能可能带来安全与隐私风险，请仅在确认服务器可信的前提下自行配置并谨慎使用。",
-            "4. 本软件不对设备原有固件、第三方预装内容、设备来源及使用环境作出任何担保。刷机、安装和使用本软件的风险由您自行承担；因设备故障、数据丢失、通信费用或违规使用等造成的损失，作者不承担任何责任。请确保您对设备拥有合法使用权，并遵守当地法律法规。",
-            "5. 本软件为第三方开源项目，与中兴通讯（ZTE）及任何运营商官方无关；请勿将本软件用于未经授权的设备或任何违法违规用途。",
+            "**【免责声明】**",
+            "1. 本软件仅用于安装 ZTE_39_WEB 扩展程序（z39webd、Web 外挂页面与独立控制台）以及安装所必需的启动/挂载配置（例如向原版网页注入脚本、写入自启动项；SquashFS 只读设备可能通过 NV 路径重定向方式安装）。除上述安装所必需的改动外，本软件**不会修改**设备中与远控、升级、二次认证等功能相关的既有参数或开关状态，也**不会自动开启任何远控服务**。",
+            "2. 安装完成后，如果您在网页中看到“远控配置”“DM 连接”“MQTT 连接”“二次认证”或“升级控制”等状态显示为“已启用”，说明设备当前运行的固件本身默认开启了该功能，或者该固件在刷入时已被商家、第三方预装或修改过相关内容，**!!__并非本软件修改所致__!!**。",
+            "3. 上述功能的状态__只有您在自行登录设备网页并主动点击相关开关、保存或修改配置后才会改变__。开启远控、升级或二次认证等功能可能带来安全与隐私风险，请仅在确认服务器可信的前提下自行配置并谨慎使用。",
+            "4. 本软件不对设备原有固件、第三方预装内容、设备来源及使用环境作出任何担保。刷机、安装和使用本软件的**风险由您自行承担**；因设备故障、数据丢失、通信费用或违规使用等造成的损失，作者不承担任何责任。请确保您对设备拥有合法使用权，并遵守当地法律法规。",
+            "5. 本软件为第三方开源项目，**与中兴通讯（ZTE）及任何运营商官方无关**；请勿将本软件用于未经授权的设备或任何违法违规用途。",
             "",
-            "【开源协议】",
-            "本软件依据 GNU Affero General Public License v3.0（AGPL-3.0）发布，按“现状”提供，不附带任何明示或暗示的担保。完整协议文本见发布包内随附的 LICENSE 文件及项目仓库。",
+            "**【开源协议】**",
+            "本软件依据 **GNU Affero General Public License v3.0（AGPL-3.0）** 发布，按“现状”提供，不附带任何明示或暗示的担保。完整协议文本见发布包内随附的 LICENSE 文件及项目仓库。",
             ""
         };
 
@@ -1846,8 +1852,18 @@ namespace Z39Web
 
     public class AnnouncementDialog : Form
     {
+        struct MarkSeg
+        {
+            public int Start;
+            public int Length;
+            public bool Bold;
+            public bool Underline;
+            public bool Red;
+        }
+
         CheckBox chkAccept;
         ModernButton btnOk;
+        List<Font> markFonts = new List<Font>();
 
         public AnnouncementDialog()
         {
@@ -1879,18 +1895,18 @@ namespace Z39Web
             sub.Location = new Point(28, 56);
             this.Controls.Add(sub);
 
-            TextBox txt = new TextBox();
-            txt.Multiline = true;
+            RichTextBox txt = new RichTextBox();
             txt.ReadOnly = true;
+            txt.DetectUrls = false;
             txt.BorderStyle = BorderStyle.FixedSingle;
             txt.BackColor = Color.FromArgb(248, 252, 252);
             txt.ForeColor = Color.FromArgb(44, 75, 72);
             txt.Font = new Font("Microsoft YaHei", 9.2f);
             txt.WordWrap = true;
-            txt.ScrollBars = ScrollBars.Vertical;
-            txt.Text = Tools.AnnouncementText;
+            txt.ScrollBars = RichTextBoxScrollBars.Vertical;
             txt.Bounds = new Rectangle(28, 84, W - 56, 356);
             txt.TabStop = false;
+            ApplyMarkdown(txt, Tools.AnnouncementText);
             this.Controls.Add(txt);
 
             LinkLabel lnk = new LinkLabel();
@@ -1925,6 +1941,87 @@ namespace Z39Web
                 this.Close();
             };
             this.Controls.Add(btnOk);
+        }
+
+        static bool At(string s, int i, string token)
+        {
+            return i + token.Length <= s.Length &&
+                   string.Compare(s, i, token, 0, token.Length, StringComparison.Ordinal) == 0;
+        }
+
+        void ApplyMarkdown(RichTextBox box, string src)
+        {
+            StringBuilder plain = new StringBuilder();
+            List<MarkSeg> chars = new List<MarkSeg>();
+            bool bold = false, underline = false, red = false;
+            int i = 0;
+            while (i < src.Length)
+            {
+                if (At(src, i, "**")) { bold = !bold; i += 2; continue; }
+                if (At(src, i, "__")) { underline = !underline; i += 2; continue; }
+                if (At(src, i, "!!")) { red = !red; i += 2; continue; }
+                if (At(src, i, "<u>")) { underline = true; i += 3; continue; }
+                if (At(src, i, "</u>")) { underline = false; i += 4; continue; }
+                if (At(src, i, "<red>")) { red = true; i += 5; continue; }
+                if (At(src, i, "</red>")) { red = false; i += 6; continue; }
+                MarkSeg one = new MarkSeg();
+                one.Start = plain.Length;
+                one.Length = 1;
+                one.Bold = bold;
+                one.Underline = underline;
+                one.Red = red;
+                chars.Add(one);
+                plain.Append(src[i]);
+                i++;
+            }
+            List<MarkSeg> segs = new List<MarkSeg>();
+            for (int k = 0; k < chars.Count; k++)
+            {
+                MarkSeg cur = chars[k];
+                if (segs.Count > 0)
+                {
+                    MarkSeg last = segs[segs.Count - 1];
+                    if (last.Bold == cur.Bold && last.Underline == cur.Underline && last.Red == cur.Red)
+                    {
+                        last.Length++;
+                        segs[segs.Count - 1] = last;
+                        continue;
+                    }
+                }
+                segs.Add(cur);
+            }
+            box.Text = plain.ToString();
+            box.Select(0, plain.Length);
+            box.SelectionFont = box.Font;
+            box.SelectionColor = box.ForeColor;
+            for (int k = 0; k < segs.Count; k++)
+            {
+                MarkSeg seg = segs[k];
+                if (!seg.Bold && !seg.Underline && !seg.Red) { continue; }
+                box.Select(seg.Start, seg.Length);
+                FontStyle fs = FontStyle.Regular;
+                if (seg.Bold) { fs |= FontStyle.Bold; }
+                if (seg.Underline) { fs |= FontStyle.Underline; }
+                if (fs != FontStyle.Regular)
+                {
+                    Font f = new Font(box.Font, fs);
+                    markFonts.Add(f);
+                    box.SelectionFont = f;
+                }
+                if (seg.Red) { box.SelectionColor = Color.FromArgb(192, 0, 0); }
+            }
+            box.Select(0, 0);
+            box.ScrollToCaret();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                foreach (Font f in markFonts) { try { f.Dispose(); } catch { } }
+                markFonts.Clear();
+            }
+            base.Dispose(disposing);
         }
 
         protected override void OnPaint(PaintEventArgs e)
