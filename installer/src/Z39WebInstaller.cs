@@ -355,6 +355,11 @@ namespace Z39Web
         public string WebIndex = "";
         public bool Installed = false;
         public bool HasConsole = false;
+        public bool BakedZ39 = false;
+        public bool BakedConsole = false;
+        public bool SquashRedirect = false;
+        public bool SquashRepeat = false;
+        public string SquashRepeatDetail = "";
         public bool CpuOk = false;
         public string CpuSummary = "";
     }
@@ -813,6 +818,16 @@ namespace Z39Web
                 hasBin = o.IndexOf("BIN_YES") >= 0;
                 Shell(Dev.Serial, "[ -f /etc_rw/etc_ro/z39_web/index.html ] && echo CTL_YES || echo CTL_NO", out o);
                 hasConsole = o.IndexOf("CTL_YES") >= 0;
+                ScanSquashMarkers(Dev.Serial, Dev);
+                if (Dev.BakedConsole) { hasConsole = true; }
+                if (Dev.SquashRepeat)
+                {
+                    Say("SquashFS 重复安装检查未通过: " + SquashRepeatOneLine(Dev) + "（禁止重复安装，请先还原到原始版本）");
+                }
+                else
+                {
+                    Say("SquashFS 重复安装检查通过: 未检测到已有的 z39webd / 控制台 / Web 外挂 / 重定向安装");
+                }
             }
             else
             {
@@ -824,6 +839,7 @@ namespace Z39Web
                 hasConsole = o.IndexOf("CTL_YES") >= 0;
             }
             Dev.Installed = bootHook && hasBin;
+            if (Dev.RootFs == "squashfs") { Dev.Installed = Dev.Installed || Dev.BakedZ39 || Dev.SquashRedirect; }
             Dev.HasConsole = hasConsole;
 
             StringBuilder mb = new StringBuilder();
@@ -834,8 +850,15 @@ namespace Z39Web
             mb.Append("Web: ").Append(Dev.WebIndex.Length > 0 ? "/etc_ro/web (OK)" : "/etc_ro/web 未找到").Append("\n");
             mb.Append("zcgmi: ").Append(Dev.Zcgmi.Length > 0 ? Dev.Zcgmi : "-").Append("\n");
             mb.Append("SDK: ").Append(Dev.Sdk).Append("\n");
-            mb.Append("扩展: ").Append(Dev.Installed ? "已安装" : "未安装").Append("\n");
-            mb.Append("控制台: ").Append(hasConsole ? "已安装" : "未安装");
+            string extState = Dev.Installed ? ((Dev.RootFs == "squashfs" && Dev.BakedZ39) ? "已固化（固件内置）" : "已安装") : "未安装";
+            string ctlState = hasConsole ? ((Dev.RootFs == "squashfs" && Dev.BakedConsole) ? "已固化（固件内置）" : "已安装") : "未安装";
+            mb.Append("扩展: ").Append(extState).Append("\n");
+            mb.Append("控制台: ").Append(ctlState);
+            if (Dev.SquashRepeat)
+            {
+                mb.Append("\n重复安装检查: 禁止（SquashFS 设备已存在 ZTE_39_WEB，请还原到原始版本后再安装）\n");
+                mb.Append(Dev.SquashRepeatDetail.TrimEnd());
+            }
             msg = mb.ToString();
             if (!Dev.CpuOk)
             {
@@ -843,6 +866,145 @@ namespace Z39Web
                 return false;
             }
             return Dev.WebIndex.Length > 0;
+        }
+
+        static List<string> SplitOutputLines(string o)
+        {
+            List<string> list = new List<string>();
+            if (o == null) { return list; }
+            string[] lines = o.Replace("\r", "").Split('\n');
+            foreach (string ln in lines)
+            {
+                string t = ln.Trim();
+                if (t.Length > 0) { list.Add(t); }
+            }
+            return list;
+        }
+
+        public bool ScanSquashMarkers(string S, DeviceInfo d)
+        {
+            if (d == null) { return false; }
+            string o;
+            List<string> baked = new List<string>();
+            List<string> redirect = new List<string>();
+            string cmd1 = "WROOT=/etc_ro/web; " +
+                "if grep -q \" /etc_ro/web \" /proc/mounts 2>/dev/null && [ -f /etc_rw/orig_web/index.html ]; then WROOT=/etc_rw/orig_web; fi; " +
+                "for p in /usr/bin/z39webd /bin/z39webd /usr/sbin/z39webd; do [ -e \"$p\" ] && { echo \"BBIN:$p\"; break; }; done; " +
+                "[ -f /etc_ro/z39_web/index.html ] && echo BCTL; " +
+                "grep -q z39webd /etc/rc 2>/dev/null && echo BRC; " +
+                "[ -f \"$WROOT/js/z39ext/hook.js\" ] && echo BHOOK; " +
+                "grep -q \"z39ext/hook.js\" \"$WROOT/index.html\" 2>/dev/null && echo BINDEX; true";
+            Shell(S, cmd1, out o);
+            bool bakedBin = false, bakedCtl = false, bakedRc = false, bakedHook = false, bakedIndex = false;
+            string bakedBinPath = "";
+            foreach (string ln in SplitOutputLines(o))
+            {
+                if (ln.StartsWith("BBIN:")) { bakedBin = true; bakedBinPath = ln.Substring(5).Trim(); }
+                else if (ln == "BCTL") { bakedCtl = true; }
+                else if (ln == "BRC") { bakedRc = true; }
+                else if (ln == "BHOOK") { bakedHook = true; }
+                else if (ln == "BINDEX") { bakedIndex = true; }
+            }
+            if (bakedBin) { baked.Add("固件内置 z39webd（" + bakedBinPath + "）"); }
+            if (bakedCtl) { baked.Add("固件内置独立控制台（/etc_ro/z39_web）"); }
+            if (bakedRc) { baked.Add("固件启动项（/etc/rc 含 z39webd）"); }
+            if (bakedHook) { baked.Add("固件 Web 外挂（js/z39ext/hook.js）"); }
+            if (bakedIndex) { baked.Add("固件 Web 首页已注入 hook.js"); }
+
+            string cmd2 = "echo \"PSH:$(nv get path_sh 2>/dev/null | tr -d '\\r\\n')\"; " +
+                "echo \"PRO:$(nv get path_ro 2>/dev/null | tr -d '\\r\\n')\"; " +
+                "[ -x /etc_rw/sbin/z39webd ] && echo RBIN; " +
+                "[ -f /etc_rw/z39_bak/default_parameter_user.z39 ] && echo RBAK; " +
+                "grep -q z39webd /etc_rw/sbin/global.sh 2>/dev/null && echo RGLOBAL; " +
+                "grep -q z39webd /etc_rw/sbin/rm_dev.sh 2>/dev/null && echo RRMDEV; " +
+                "[ -f /etc_rw/etc_ro/web/js/z39ext/hook.js ] && echo RHOOK; " +
+                "[ -f /etc_rw/etc_ro/z39_web/index.html ] && echo RCTL; true";
+            Shell(S, cmd2, out o);
+            bool pshRw = false, proRw = false, rBin = false, rBak = false, rGlobal = false, rRmdev = false, rHook = false, rCtl = false;
+            foreach (string ln in SplitOutputLines(o))
+            {
+                if (ln.StartsWith("PSH:")) { pshRw = ln.IndexOf("/etc_rw", StringComparison.OrdinalIgnoreCase) >= 0; }
+                else if (ln.StartsWith("PRO:")) { proRw = ln.IndexOf("/etc_rw", StringComparison.OrdinalIgnoreCase) >= 0; }
+                else if (ln == "RBIN") { rBin = true; }
+                else if (ln == "RBAK") { rBak = true; }
+                else if (ln == "RGLOBAL") { rGlobal = true; }
+                else if (ln == "RRMDEV") { rRmdev = true; }
+                else if (ln == "RHOOK") { rHook = true; }
+                else if (ln == "RCTL") { rCtl = true; }
+            }
+            if (pshRw || proRw) { redirect.Add("NV path_sh/path_ro 指向 /etc_rw 重定向目录"); }
+            if (rBin) { redirect.Add("/etc_rw/sbin/z39webd"); }
+            if (rGlobal || rRmdev) { redirect.Add("/etc_rw 启动脚本（global.sh/rm_dev.sh 含 z39webd）"); }
+            if (rHook) { redirect.Add("/etc_rw 重定向 Web 外挂（js/z39ext/hook.js）"); }
+            if (rCtl) { redirect.Add("/etc_rw 重定向控制台（/etc_rw/etc_ro/z39_web）"); }
+            if (rBak) { redirect.Add("/etc_rw/z39_bak 备份目录"); }
+
+            d.BakedZ39 = baked.Count > 0;
+            d.BakedConsole = bakedCtl;
+            d.SquashRedirect = redirect.Count > 0;
+            d.SquashRepeat = (d.RootFs == "squashfs") && (d.BakedZ39 || d.SquashRedirect);
+            StringBuilder det = new StringBuilder();
+            if (baked.Count > 0)
+            {
+                det.Append("固件已内置/固化：\n");
+                for (int i = 0; i < baked.Count; i++) { det.Append("  · ").Append(baked[i]).Append("\n"); }
+            }
+            if (redirect.Count > 0)
+            {
+                if (det.Length > 0) { det.Append("\n"); }
+                det.Append("检测到 /etc_rw 重定向安装或残留：\n");
+                for (int i = 0; i < redirect.Count; i++) { det.Append("  · ").Append(redirect[i]).Append("\n"); }
+            }
+            d.SquashRepeatDetail = det.ToString();
+            return d.SquashRepeat;
+        }
+
+        public static string SquashRepeatOneLine(DeviceInfo d)
+        {
+            if (d == null) { return ""; }
+            if (d.BakedZ39 && d.SquashRedirect) { return "固件已内置/固化 z39webd 且存在 /etc_rw 重定向残留"; }
+            if (d.BakedZ39) { return "固件已内置/固化 z39webd 或相关组件"; }
+            if (d.SquashRedirect) { return "检测到 /etc_rw 重定向安装或残留"; }
+            return "检测到已有 ZTE_39_WEB 组件";
+        }
+
+        public static string SquashRepeatMessage(DeviceInfo d)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("检测到当前设备为 SquashFS 只读固件，且已存在 ZTE_39_WEB 组件，安装器已拒绝重复安装。\n\n");
+            if (d != null && !string.IsNullOrEmpty(d.SquashRepeatDetail))
+            {
+                sb.Append(d.SquashRepeatDetail);
+                sb.Append("\n");
+            }
+            sb.Append("SquashFS 固件只读，/etc_rw 位于小容量 jffs2 分区；重复安装会写满空间并导致安装失败。\n\n");
+            if (d != null && d.BakedZ39)
+            {
+                sb.Append("当前固件已内置/固化 z39webd，安装器无法在只读 SquashFS 中卸载它。\n");
+                sb.Append("请先将设备还原到原始版本（刷回未集成 z39webd 的原始版本固件）后再安装。");
+                if (d.SquashRedirect)
+                {
+                    sb.Append("\n若刷回原始版本后仍提示 /etc_rw 残留，请先点击「卸载 / 恢复」清理残留后再安装。");
+                }
+            }
+            else
+            {
+                sb.Append("请先点击「卸载 / 恢复」还原到原始版本（或刷回原始版本固件）后再安装。");
+            }
+            return sb.ToString();
+        }
+
+        public static string SquashBakedUninstallMessage(DeviceInfo d)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("检测到当前 SquashFS 固件已内置/固化 z39webd，安装器无法卸载只读固件中的内置组件。\n\n");
+            if (d != null && !string.IsNullOrEmpty(d.SquashRepeatDetail))
+            {
+                sb.Append(d.SquashRepeatDetail);
+                sb.Append("\n");
+            }
+            sb.Append("请将设备还原到原始版本（刷回未集成 z39webd 的原始版本固件）。");
+            return sb.ToString();
         }
 
         static string CpuInfoValue(string cpuinfo, string key)
@@ -915,6 +1077,15 @@ namespace Z39Web
             {
                 err = "当前设备 rootfs 为 " + Dev.RootFs + "，安装器尚未适配，仅支持 jffs2 / ubifs / squashfs 设备，已拒绝安装。";
                 return false;
+            }
+            if (Dev.RootFs == "squashfs")
+            {
+                ScanSquashMarkers(Dev.Serial, Dev);
+                if (Dev.SquashRepeat)
+                {
+                    err = SquashRepeatMessage(Dev);
+                    return false;
+                }
             }
             string o;
             string optArg = Dev.IsSzxf ? " -o szxf" : (Dev.IsRemo ? " -o remo" : "");
@@ -1143,7 +1314,16 @@ namespace Z39Web
         {
             err = "";
             if (Dev == null) { err = "请先检测设备"; return false; }
-            if (Dev.RootFs == "squashfs") { return UninstallSquashFs(out err); }
+            if (Dev.RootFs == "squashfs")
+            {
+                ScanSquashMarkers(Dev.Serial, Dev);
+                if (Dev.BakedZ39)
+                {
+                    err = SquashBakedUninstallMessage(Dev);
+                    return false;
+                }
+                return UninstallSquashFs(out err);
+            }
             string S = Dev.Serial;
             string o;
             Say("正在卸载并恢复原版文件...");
@@ -2605,6 +2785,14 @@ namespace Z39Web
             {
                 return "设备校验失败：目标设备必须为 ZX297520 ARMv7（/proc/cpuinfo 未匹配）";
             }
+            if (connected && session.Dev != null && session.Dev.RootFs == "squashfs" && session.Dev.SquashRepeat)
+            {
+                if (session.Dev.BakedZ39)
+                {
+                    return "SquashFS 固件已内置 z39webd，禁止重复安装；请刷回原始版本固件（还原到原始版本）后再安装";
+                }
+                return "SquashFS 设备已安装 z39webd，禁止重复安装；请先点击「卸载 / 恢复」还原到原始版本后再安装";
+            }
             if (connected && !DeviceSupported())
             {
                 return "当前设备 rootfs 为 " + RootFsName() + "，安装器尚未适配，仅支持 jffs2 / ubifs / squashfs 设备，无法安装";
@@ -2620,7 +2808,7 @@ namespace Z39Web
                 return;
             }
             SetTip(IdleTip());
-            if (updateRequired || (connected && !DeviceSupported())) { lblTip.ForeColor = CWarn; }
+            if (updateRequired || (connected && (!DeviceSupported() || (session.Dev != null && session.Dev.SquashRepeat)))) { lblTip.ForeColor = CWarn; }
         }
 
         void ShowUpdateRequired()
@@ -2796,10 +2984,20 @@ namespace Z39Web
             lblSdk.Text = OrDash(d.Sdk);
             if (d.WebIndex.Length > 0) { lblWeb.Text = "/etc_ro/web (OK)"; lblWeb.ForeColor = CValue; }
             else { lblWeb.Text = "/etc_ro/web 未找到"; lblWeb.ForeColor = CBad; }
-            lblExt.Text = d.Installed ? "已安装" : "未安装";
-            lblExt.ForeColor = d.Installed ? COk : CWarn;
-            lblCtl.Text = d.HasConsole ? "已安装" : "未安装";
-            lblCtl.ForeColor = d.HasConsole ? COk : CWarn;
+            if (d.Installed)
+            {
+                bool bakedExt = d.RootFs == "squashfs" && d.BakedZ39;
+                lblExt.Text = bakedExt ? "已固化（固件内置）" : "已安装";
+                lblExt.ForeColor = (d.RootFs == "squashfs" && d.SquashRepeat) ? CWarn : COk;
+            }
+            else { lblExt.Text = "未安装"; lblExt.ForeColor = CWarn; }
+            if (d.HasConsole)
+            {
+                bool bakedCtl = d.RootFs == "squashfs" && d.BakedConsole;
+                lblCtl.Text = bakedCtl ? "已固化（固件内置）" : "已安装";
+                lblCtl.ForeColor = bakedCtl ? CWarn : COk;
+            }
+            else { lblCtl.Text = "未安装"; lblCtl.ForeColor = CWarn; }
         }
 
         void AppendLog(string s)
@@ -3077,6 +3275,12 @@ namespace Z39Web
             if (busy) { return; }
             if (updateRequired) { ShowUpdateRequired(); return; }
             if (!connected) { return; }
+            if (session.Dev != null && session.Dev.RootFs == "squashfs" && session.Dev.SquashRepeat)
+            {
+                AppendLog("已拒绝安装：SquashFS 重复安装检查未通过（" + Session.SquashRepeatOneLine(session.Dev) + "），请先还原到原始版本");
+                MessageBox.Show(this, Session.SquashRepeatMessage(session.Dev), "无法重复安装", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             if (!DeviceSupported())
             {
                 if (session.Dev != null && !session.Dev.CpuOk)
@@ -3157,6 +3361,12 @@ namespace Z39Web
         void OnUninstallClick(object sender, EventArgs e)
         {
             if (busy) { return; }
+            if (!connected) { return; }
+            if (session.Dev != null && session.Dev.RootFs == "squashfs" && session.Dev.BakedZ39)
+            {
+                MessageBox.Show(this, Session.SquashBakedUninstallMessage(session.Dev), "无法卸载", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             if (MessageBox.Show("将卸载 zte_39_web(v" + Tools.Version + ") 并恢复备份的 index.html 与 /sbin/rm_dev.sh，继续？", "卸载 Web 扩展", MessageBoxButtons.OKCancel) != DialogResult.OK) { return; }
             SetBusy(true);
             SetTip("正在卸载并恢复原版文件...");
@@ -3236,6 +3446,11 @@ namespace Z39Web
                         if (!Tools.IsSupportedRootFs(s.Dev.RootFs))
                         {
                             s.Say("当前设备 rootfs 为 " + s.Dev.RootFs + "，安装器尚未适配，已拒绝安装（仅支持 jffs2 / ubifs / squashfs 设备）");
+                            ok = false;
+                        }
+                        else if (s.Dev.RootFs == "squashfs" && s.Dev.SquashRepeat)
+                        {
+                            s.Say(Session.SquashRepeatMessage(s.Dev));
                             ok = false;
                         }
                         else { ok = s.Install(out err); }
