@@ -71,6 +71,33 @@ namespace Z39Web
             get { return string.Join("\r\n", LicenseLines); }
         }
 
+        public static readonly string[] AnnouncementLines = new string[]
+        {
+            "欢迎使用 ZTE_39_WEB（ZX297520 Web 扩展安装器）。在继续之前，请仔细阅读以下免责声明与开源协议：",
+            "",
+            "【免责声明】",
+            "1. 本软件仅用于安装 ZTE_39_WEB 扩展程序（z39webd、Web 外挂页面与独立控制台）以及安装所必需的启动/挂载配置（例如向原版网页注入脚本、写入自启动项；SquashFS 只读设备可能通过 NV 路径重定向方式安装）。除上述安装所必需的改动外，本软件不会修改设备中与远控、升级、二次认证等功能相关的既有参数或开关状态，也不会自动开启任何远控服务。",
+            "2. 安装完成后，如果您在网页中看到“远控配置”“DM 连接”“MQTT 连接”“二次认证”或“升级控制”等状态显示为“已启用”，说明设备当前运行的固件本身默认开启了该功能，或者该固件在刷入时已被商家、第三方预装或修改过相关内容，并非本软件修改所致。",
+            "3. 上述功能的状态只有您在自行登录设备网页并主动点击相关开关、保存或修改配置后才会改变。开启远控、升级或二次认证等功能可能带来安全与隐私风险，请仅在确认服务器可信的前提下自行配置并谨慎使用。",
+            "4. 本软件不对设备原有固件、第三方预装内容、设备来源及使用环境作出任何担保。刷机、安装和使用本软件的风险由您自行承担；因设备故障、数据丢失、通信费用或违规使用等造成的损失，作者不承担任何责任。请确保您对设备拥有合法使用权，并遵守当地法律法规。",
+            "5. 本软件为第三方开源项目，与中兴通讯（ZTE）及任何运营商官方无关；请勿将本软件用于未经授权的设备或任何违法违规用途。",
+            "",
+            "【开源协议】",
+            "本软件依据 GNU Affero General Public License v3.0（AGPL-3.0）发布，按“现状”提供，不附带任何明示或暗示的担保。完整协议文本见发布包内随附的 LICENSE 文件及项目仓库。",
+            ""
+        };
+
+        public static string AnnouncementText
+        {
+            get
+            {
+                StringBuilder sb = new StringBuilder();
+                foreach (string line in AnnouncementLines) { sb.AppendLine(line); }
+                sb.Append(LicenseNoticeText);
+                return sb.ToString();
+            }
+        }
+
         public static bool IsSupportedRootFs(string fs)
         {
             return fs == "jffs2" || fs == "ubifs" || fs == "squashfs";
@@ -1817,6 +1844,102 @@ namespace Z39Web
         }
     }
 
+    public class AnnouncementDialog : Form
+    {
+        CheckBox chkAccept;
+        ModernButton btnOk;
+
+        public AnnouncementDialog()
+        {
+            this.Text = "公告";
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+            this.ShowInTaskbar = false;
+            this.StartPosition = FormStartPosition.CenterScreen;
+            this.BackColor = Color.White;
+            this.Font = new Font("Microsoft YaHei", 9f);
+            this.KeyPreview = true;
+            int W = 760;
+            this.ClientSize = new Size(W, 566);
+
+            Label title = new Label();
+            title.Text = "公告";
+            title.Font = new Font("Microsoft YaHei", 15f, FontStyle.Bold);
+            title.ForeColor = Color.FromArgb(27, 95, 90);
+            title.AutoSize = true;
+            title.Location = new Point(28, 20);
+            this.Controls.Add(title);
+
+            Label sub = new Label();
+            sub.Text = "使用前请仔细阅读以下免责声明与开源协议";
+            sub.Font = new Font("Microsoft YaHei", 9f);
+            sub.ForeColor = Color.FromArgb(122, 157, 153);
+            sub.AutoSize = true;
+            sub.Location = new Point(28, 56);
+            this.Controls.Add(sub);
+
+            TextBox txt = new TextBox();
+            txt.Multiline = true;
+            txt.ReadOnly = true;
+            txt.BorderStyle = BorderStyle.FixedSingle;
+            txt.BackColor = Color.FromArgb(248, 252, 252);
+            txt.ForeColor = Color.FromArgb(44, 75, 72);
+            txt.Font = new Font("Microsoft YaHei", 9.2f);
+            txt.WordWrap = true;
+            txt.ScrollBars = ScrollBars.Vertical;
+            txt.Text = Tools.AnnouncementText;
+            txt.Bounds = new Rectangle(28, 84, W - 56, 356);
+            txt.TabStop = false;
+            this.Controls.Add(txt);
+
+            LinkLabel lnk = new LinkLabel();
+            lnk.Text = "GNU Affero General Public License v3.0 (AGPL-3.0) · 查看完整协议";
+            lnk.AutoSize = true;
+            lnk.Location = new Point(28, 452);
+            lnk.LinkColor = Color.FromArgb(35, 122, 116);
+            lnk.ActiveLinkColor = Color.FromArgb(47, 162, 153);
+            lnk.LinkBehavior = LinkBehavior.HoverUnderline;
+            lnk.Click += delegate { try { Process.Start(Tools.LicenseUrl); } catch { } };
+            this.Controls.Add(lnk);
+
+            chkAccept = new CheckBox();
+            chkAccept.Text = "我已阅读并接受以上内容";
+            chkAccept.Font = new Font("Microsoft YaHei", 10f);
+            chkAccept.ForeColor = Color.FromArgb(27, 95, 90);
+            chkAccept.BackColor = Color.White;
+            chkAccept.AutoSize = true;
+            chkAccept.Location = new Point(28, 496);
+            chkAccept.CheckedChanged += delegate { if (btnOk != null) { btnOk.Enabled = chkAccept.Checked; } };
+            this.Controls.Add(chkAccept);
+
+            btnOk = new ModernButton();
+            btnOk.Text = "确认";
+            btnOk.Primary = true;
+            btnOk.Enabled = false;
+            btnOk.Bounds = new Rectangle(W - 28 - 110, 486, 110, 38);
+            btnOk.Click += delegate(object s, EventArgs e)
+            {
+                if (!chkAccept.Checked) { return; }
+                this.DialogResult = DialogResult.OK;
+                this.Close();
+            };
+            this.Controls.Add(btnOk);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(57, 197, 187))) { e.Graphics.FillRectangle(b, 0, 0, Width, 4); }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { this.DialogResult = DialogResult.Cancel; e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+    }
+
     public class AboutDialog : Form
     {
         public AboutDialog()
@@ -2630,6 +2753,10 @@ namespace Z39Web
             if (mode.Length > 0) { RunCli(mode); return; }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            using (AnnouncementDialog announcement = new AnnouncementDialog())
+            {
+                if (announcement.ShowDialog() != DialogResult.OK) { return; }
+            }
             Application.Run(new MainForm());
         }
     }
