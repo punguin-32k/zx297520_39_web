@@ -60,7 +60,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     var code = r && r.error ? String(r.error) : "";
     if (code === "not_login") { return ti("baseband_not_login", "登录状态失效，请重新登录"); }
     if (code === "invalid_ttl") { return ti("baseband_ttl_invalid", "TTL 必须为 1-255 的数字"); }
-    if (code === "invalid_sn") { return ti("baseband_sn_invalid", "SN必须为14位字母或数字"); }
+    if (code === "invalid_sn") { return ti("baseband_sn_invalid", "SN必须为14-32位字母或数字"); }
     if (code === "invalid_imei") { return ti("baseband_imei_invalid", "IMEI必须为15位数字"); }
     if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") {
       return ti("baseband_mac_invalid", "MAC地址必须为12位十六进制");
@@ -112,7 +112,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     var orig = window.__basebandOrig || { sn: "", imei: "", wifi_mac: "", lan_mac: "" };
     var steps = [];
     if (sn !== orig.sn) {
-      if (!/^[0-9A-Za-z]{14}$/.test(sn)) { showMsg(ti("baseband_sn_invalid", "SN必须为14位字母或数字"), false); return; }
+      if (!/^[0-9A-Za-z]{14,32}$/.test(sn)) { showMsg(ti("baseband_sn_invalid", "SN必须为14-32位字母或数字"), false); return; }
       steps.push({ kind: "sn", path: "/baseband/set_sn", payload: { sn: sn }, value: sn });
     }
     if (imei !== orig.imei) {

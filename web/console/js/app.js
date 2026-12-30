@@ -23,7 +23,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var loginView = $("loginView");
   var appView = $("appView");
-  var meta = { version: "1.0.1", project: "https://github.com/punguin-32k/zx297520_39_web", banner: "zx297520_39_webd By punguin-32k" };
+  var meta = { version: "1.0.2", project: "https://github.com/punguin-32k/zx297520_39_web", banner: "zx297520_39_webd By punguin-32k" };
   var VERSION_URL = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version";
   var latestVersionLoaded = false;
 
@@ -515,7 +515,7 @@
   }
   function basebandErrText(r) {
     var code = r && r.error ? String(r.error) : "";
-    if (code === "invalid_sn") { return "SN必须为14位字母或数字"; }
+    if (code === "invalid_sn") { return "SN必须为14-32位字母或数字"; }
     if (code === "invalid_imei") { return "IMEI必须为15位数字"; }
     if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") { return "MAC地址必须为12位十六进制"; }
     if (code === "invalid_ttl") { return "TTL 必须为 1-255 的数字"; }
@@ -545,7 +545,7 @@
     var orig = state.baseband || { sn: "", imei: "", wifi_mac: "", lan_mac: "" };
     var steps = [];
     if (sn !== orig.sn) {
-      if (!/^[0-9A-Za-z]{14}$/.test(sn)) { bbMsg("SN必须为14位字母或数字", false); return; }
+      if (!/^[0-9A-Za-z]{14,32}$/.test(sn)) { bbMsg("SN必须为14-32位字母或数字", false); return; }
       steps.push({ kind: "sn", path: "/baseband/set_sn", payload: { sn: sn }, value: sn });
     }
     if (imei !== orig.imei) {

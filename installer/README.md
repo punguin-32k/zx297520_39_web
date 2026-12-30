@@ -37,7 +37,7 @@ cd installer && ./build.sh     # 编译安装器 + 组装 dist/（可用 ADB_SRC
 
 需要 .NET SDK（`dotnet build`，`TargetFramework=net35`，通过 `Microsoft.NETFramework.ReferenceAssemblies.net35` 引用程序集）。
 
-版本号统一维护在仓库根目录的 `version` 文件（无扩展名，内容如 `1.0.1`，可带 `v` 前缀）；`installer/build.sh` 读取它生成 `src/BuildInfo.g.cs` 并写入程序。安装器启动时会异步请求 `https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version`，若远端版本高于当前版本，在左侧品牌区显示「发现新版本 vX.Y.Z」并在日志中记录（网络不可用时静默忽略）。发现新版本后当前旧版本直接拒绝安装：点击「安装 Web 扩展」弹出「需要更新」提示（显示当前/最新版本与 Releases 地址，可选择立即打开发布页），命令行 `--auto-install` 同样拒绝执行并输出 `RESULT=FAIL`，卸载 / 恢复不受影响。下载地址为 `https://github.com/punguin-32k/zx297520_39_web/releases`（即使仓库尚未发布 Releases 也强制要求前往该页下载新版本）。
+版本号统一维护在仓库根目录的 `version` 文件（无扩展名，内容如 `1.0.2`，可带 `v` 前缀）；`installer/build.sh` 读取它生成 `src/BuildInfo.g.cs` 并写入程序。安装器启动时会异步请求 `https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version`，若远端版本高于当前版本，在左侧品牌区显示「发现新版本 vX.Y.Z」并在日志中记录（网络不可用时静默忽略）。发现新版本后当前旧版本直接拒绝安装：点击「安装 Web 扩展」弹出「需要更新」提示（显示当前/最新版本与 Releases 地址，可选择立即打开发布页），命令行 `--auto-install` 同样拒绝执行并输出 `RESULT=FAIL`，卸载 / 恢复不受影响。下载地址为 `https://github.com/punguin-32k/zx297520_39_web/releases`（即使仓库尚未发布 Releases 也强制要求前往该页下载新版本）。
 
 > `/bin/terminal_mgmt` 是设备自带的 ZTE SDK 组件，安装器不打包、不推送也不替换它（`payload/` 中不包含 terminal_mgmt）。
 
@@ -73,15 +73,15 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 
 界面采用与 39 登录页一致的深青主题风格：左侧为带斜纹的品牌区（显示连接状态、设备序列号/固件摘要与版本信息）；右侧为固定设备信息字段（设备序列号、zcgmi、rootfs 类型、原版 Web、固件版本、SDK 类型、扩展状态、控制台状态）与唯一的多行日志框。每次启动时日志框首先输出版权与 GNU AGPL-3.0 许可证声明（版权声明、无担保声明与协议地址）；右侧功能顶栏右上角设有「关于」按钮，点击弹出关于对话框：显示程序名称与版本、完整许可证声明文本框、开源协议名称与协议文档地址链接（`https://github.com/punguin-32k/zx297520_39_web/blob/main/LICENSE`）及随包 LICENSE 文件说明。未连接时字段显示 `--`、安装/卸载按钮禁用；点击「连接设备」后：仅 1 台设备时直接自动选中并填充字段；多台设备时弹出与主题一致的单选设备弹窗（标题为「当前已连接x台设备，请选择需要连接的设备」，选项显示 `IMEI · adb 序列号`，默认选中第一台，支持单击选择、双击或 Enter 连接、Esc 取消），确认后填充字段并在日志框记录 `检测成功: IMEI · 序列号`。
 
-点击「安装 Web 扩展」时弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，安装日志在后台线程中实时输出并自动滚动到最新一行。安装器版本号取自仓库根目录 `version` 文件（当前 `1.0.1`，格式 `vx.x.x`；`build.sh` 生成 `src/BuildInfo.g.cs`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.1」；启动时异步拉取仓库远端 `version` 检查更新，若远端版本更高则在左侧显示「发现新版本 vX.Y.Z」并写入日志，同时提示栏变为「发现新版本 vX.Y.Z，当前版本已停止安装，请前往 GitHub Releases 下载新版本」，点击「安装 Web 扩展」弹出「需要更新」对话框（可一键打开 `https://github.com/punguin-32k/zx297520_39_web/releases`）。
+点击「安装 Web 扩展」时弹出确认框「是否确认安装zte_39_web(vX.Y.Z)?」，安装日志在后台线程中实时输出并自动滚动到最新一行。安装器版本号取自仓库根目录 `version` 文件（当前 `1.0.2`，格式 `vx.x.x`；`build.sh` 生成 `src/BuildInfo.g.cs`），显示在窗口标题与左侧品牌区底部「安装器 v1.0.2」；启动时异步拉取仓库远端 `version` 检查更新，若远端版本更高则在左侧显示「发现新版本 vX.Y.Z」并写入日志，同时提示栏变为「发现新版本 vX.Y.Z，当前版本已停止安装，请前往 GitHub Releases 下载新版本」，点击「安装 Web 扩展」弹出「需要更新」对话框（可一键打开 `https://github.com/punguin-32k/zx297520_39_web/releases`）。
 
 ## 适配的 SDK 差异（web/hook）
 
 - **MZ805 SDK**（如 qrzl 固件）：侧栏 = 省电/路由/防火墙/5 个扩展页/其他（原版 OTA/FOTA/USSD/DDNS 项由注入隐藏）。
 - **szxf SDK**（`nv get zcgmi` = `SZXF`，如 F231）：侧栏 = 省电/路由/防火墙/5 个扩展页/远控配置/其他；TTL 设置改由 z39web 的「模组设置」页提供（`/ttl/status`、`/ttl/set`，持久化到 `/etc_rw/z39web_ttl`）；「远控配置」页仅在 z39webd 以 `-o szxf` 运行时出现（原版 Web 外挂在探测到 `GET :39/optimize/status` 返回 `profile=szxf` 后动态注册 `#remote_config` 路由与菜单，独立控制台显示「远控配置」标签页），页面上方“程序状态”按 `/bin/terminal_mgmt` 是否存在显示“远控程序可用，当前远控受到支持”或“远控文件不存在”（`/remote/status` 的 `available` 字段）；运行状态分“未运行 / 启动中（启动后 3 秒宽限期）/ 运行中|PID xxxx”，`ps` 结果直接显示在运行状态区域内；保存 NV `terminal_mgmt_enable`（是否启用远程控制程序）、`TM_SERVER_NAME`（服务器域名）、`URI_FIELD`（服务器地址）、`TM_SERVER_PORT`（服务器端口）后立即启动/停止 `/bin/terminal_mgmt`（`enabled=1` 先停旧进程再起新进程使新配置生效，`enabled=0` 立即停止），无需重启；通过 `daemon/tm.c` 的 pty supervisor（`z39webd --tm-supervise`/`tm_start`）在 pty 中启动设备自带的 `/bin/terminal_mgmt` 并捕获 stdout/stderr 到 `/tmp/terminal_mgmt.log`（64KB 上限），页面“运行输出”展示末尾 4KB（`/remote/status` 的 `log` 字段），开机时原厂 `/etc/rc` 直接启动的 `/bin/terminal_mgmt` 会在 z39webd 启动约 3 秒后被 `remote_boot_adopt` 接管（停止后以 pty supervisor 重启）以继续捕获；未带 `-o szxf` 时接口返回 `not_supported` 且页面不显示入口。
   `hook.js` 在 z39ext 工具页与原版高级设置侧栏统一隐藏原版 OTA/FOTA、USSD、DDNS 项（由扩展页替代）；检测原版路由表是否含 `#band_selection` 时再隐藏原版重复入口（`#frmAtCmd` AT 命令框、`.setImei` IMEI 设置、`.setTTLForm` TTL 设置、「基带调试」标题、各页面侧栏的「频段选择」链接）；安装器同时给 z39webd 加 `-o szxf` 把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0 并启用远控配置。
-- **REMO / UFI SDK**（如 R1869X，squashfs）：原版 Web 使用 `js/config/ufi/menu.js`（父级 `#device_setting`）与 `tmpl/*.html` 页面，侧栏 `.nav_right` 写在各模板里。`hook.js` 识别到路由表含 `#device_setting` 后切换为 REMO 路由在「高级设置」侧栏追加菜单（插在防火墙/NAT 之后）并隐藏原版升级/USSD/DDNS 项，使用 `tmpl/z39ext/*.html` 页面模板（侧栏复刻原版并同样不含这三项）；`z39webd` 内置 AT 通道（`daemon/at.c` 按 SysV 消息队列协议直连 farps，不依赖 `/bin/gsmtty` 或 `libatutils.so`），AT / 频段 / 小区 / 调试 / 网卡接口全部可用；`AT+MAC?` 返回 `FFFFFFFFFFFF` 时 `read_mac` 回退读取 NV `wifi_mac`/`lan_mac`。
-- 设备 SN（`AT+BOARDNUM?`）在 F231 上为 14 位字母数字（如 `XF251402003292`），z39webd 与页面的 SN 校验已从纯数字放宽为 `[0-9A-Za-z]{14}`。
+- **REMO / UFI SDK**（如 R1869X，squashfs）：原版 Web 使用 `js/config/ufi/menu.js`（父级 `#device_setting`）与 `tmpl/*.html` 页面，侧栏 `.nav_right` 写在各模板里。`hook.js` 识别到路由表含 `#device_setting` 后切换为 REMO 路由在「高级设置」侧栏追加菜单（插在防火墙/NAT 之后）并隐藏原版升级/USSD/DDNS 项，使用 `tmpl/z39ext/*.html` 页面模板（侧栏复刻原版并同样不含这三项）；`z39webd` 内置 AT 通道（`daemon/at.c` 按 SysV 消息队列协议直连 farps，不依赖 `/bin/gsmtty` 或 `libatutils.so`），AT / 频段 / 小区 / 调试 / 网卡接口全部可用；模组 SN 采用 NV 优先、AT 回退（REMO 取 NV `remo_board_sn`，标准设备回退 `AT+BOARDNUM?`），SN 输入与校验放宽为 14~32 位字母数字；MAC 采用 NV 优先、AT 回退（`wifi_mac`/`remo_wifi_mac`/`m_wifi_mac`、`remo_lan_mac`/`lan_mac`，AT 回退 `AT+MAC?`/`AT+RWIFIMAC?`/`AT+MAC2?`，无独立 LAN MAC 时回退 `wifi_mac`）。
+- 设备 SN（`AT+BOARDNUM?`）在 F231 上为 14 位字母数字（如 `XF251402003292`），REMO 的 NV `remo_board_sn` 为 18 位（如 `JJ0505042960405103`），z39webd 与页面的 SN 校验放宽为 14~32 位字母数字（`[0-9A-Za-z]{14,32}`）。
 
 ## 已知限制
 

@@ -39,38 +39,68 @@ int normalize_mac(const char *in, char *out, int outsz) {
 }
 
 static int mac_is_usable(const char *mac) {
-    int i;
+    int i, all_f = 1, all_0 = 1;
     if (!mac || !mac[0] || slen(mac) != 12) return 0;
-    for (i = 0; i < 12; i++) if (mac[i] != 'F') return 1;
+    for (i = 0; i < 12; i++) {
+        if (mac[i] != 'F') all_f = 0;
+        if (mac[i] != '0') all_0 = 0;
+    }
+    return !(all_f || all_0);
+}
+
+static void trim_ws(char *s) {
+    char *p = s, *q;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (p != s) { q = s; while (*p) *q++ = *p++; *q = 0; }
+    q = s + slen(s);
+    while (q > s && (q[-1] == ' ' || q[-1] == '\t' || q[-1] == '\r' || q[-1] == '\n')) *--q = 0;
+}
+
+static int mac_try_nv(const char *key, char *out, int outsz) {
+    char v[64], tmp[32];
+    if (nv_get(key, v, (int)sizeof(v)) != 0) return -1;
+    trim_ws(v);
+    if (!v[0]) return -1;
+    if (normalize_mac(v, tmp, (int)sizeof(tmp)) != 0) return -1;
+    if (!mac_is_usable(tmp)) return -1;
+    if ((int)slen(tmp) >= outsz) return -1;
+    memcpy(out, tmp, (unsigned)(slen(tmp) + 1));
     return 0;
 }
 
-int read_mac(int idx, char *out, int outsz) {
+static int mac_try_at(const char *cmd, const char *prefix, char *out, int outsz) {
     char buf[1024], *p;
-    const char *key = idx ? "+MAC2:" : "+MAC:";
-    int i, klen = idx ? 6 : 5;
+    int i, plen = (int)slen(prefix);
+    if (at_request(cmd, buf, (int)sizeof(buf), CMD_TIMEOUT_SEC) != 0) return -1;
+    i = sfind(buf, prefix);
+    if (i < 0) return -1;
+    p = buf + i + plen;
+    while (*p == ' ' || *p == '\t') p++;
+    i = 0;
+    while (is_hex(*p) && i < 12 && i < outsz - 1) { out[i++] = up_hex(*p++); }
+    out[i] = 0;
+    if (mac_is_usable(out)) return 0;
     out[0] = 0;
-    if (at_request(idx ? "AT+MAC2?" : "AT+MAC?", buf, (int)sizeof(buf), CMD_TIMEOUT_SEC) == 0) {
-        i = sfind(buf, key);
-        if (i >= 0) {
-            p = buf + i + klen;
-            while (*p == ' ' || *p == '\t') p++;
-            i = 0;
-            while (is_hex(*p) && i < 12 && i < outsz - 1) { out[i++] = up_hex(*p++); }
-            out[i] = 0;
-            if (mac_is_usable(out)) return 0;
-        }
+    return -1;
+}
+
+/* NV first, AT fallback (REMO stores identifiers in NV; standard ZTE uses AT) */
+int read_mac(int idx, char *out, int outsz) {
+    static const char *const wifi_keys[] = { "remo_wifi_mac", "wifi_mac", "m_wifi_mac", 0 };
+    static const char *const lan_keys[] = { "remo_lan_mac", "remo_wired_mac", "remo_eth_mac", "remo_mac", "lan_mac", "wired_mac", "eth_mac", "wan_mac", 0 };
+    const char *const *keys = idx ? lan_keys : wifi_keys;
+    int i;
+    out[0] = 0;
+    for (i = 0; keys[i]; i++) {
+        if (mac_try_nv(keys[i], out, outsz) == 0) return 0;
     }
-    /* some firmwares (REMO / R1869X) report FFFFFFFFFFFF over AT; use NV */
-    {
-        char nvb[64];
-        const char *nvkey = idx ? "lan_mac" : "wifi_mac";
-        if (nv_get(nvkey, nvb, (int)sizeof(nvb)) == 0) {
-            char tmp[32];
-            if (normalize_mac(nvb, tmp, (int)sizeof(tmp)) == 0 && mac_is_usable(tmp)) {
-                if (slen(tmp) < outsz) { memcpy(out, tmp, (unsigned)(slen(tmp) + 1)); return 0; }
-            }
-        }
+    if (idx) {
+        if (mac_try_at("AT+MAC2?", "+MAC2:", out, outsz) == 0) return 0;
+        /* REMO has no separate wired MAC in NV; the LAN bridge (br0) uses wifi_mac */
+        if (mac_try_nv("wifi_mac", out, outsz) == 0) return 0;
+    } else {
+        if (mac_try_at("AT+MAC?", "+MAC:", out, outsz) == 0) return 0;
+        if (mac_try_at("AT+RWIFIMAC?", "+RWIFIMAC:", out, outsz) == 0) return 0;
     }
     out[0] = 0;
     return -1;
@@ -88,18 +118,36 @@ int write_mac(int idx, const char *mac) {
     if (sfind(res, "OK") < 0) return -1;
     return 0;
 }
+/* NV first, AT fallback: REMO board SN lives in nv remo_board_sn (18 chars),
+ * standard ZTE devices use AT+BOARDNUM? (and nv sn is synced by write_sn) */
 int read_sn(char *out, int outsz) {
+    static const char *const keys[] = { "remo_board_sn", "remo_sn", "sn", 0 };
     char buf[1024], *p;
-    int i;
-    if (at_request("AT+BOARDNUM?", buf, (int)sizeof(buf), CMD_TIMEOUT_SEC) < 0) return -1;
-    i = sfind(buf, "+BOARDNUM:");
-    if (i < 0) return -1;
-    p = buf + i + 10;
-    while (*p == ' ' || *p == '\t') p++;
-    i = 0;
-    while (is_alnum(*p) && i < outsz - 1) { out[i++] = *p++; }
-    out[i] = 0;
-    return i > 0 ? 0 : -1;
+    int i, n;
+    for (i = 0; keys[i]; i++) {
+        char v[64];
+        if (nv_get(keys[i], v, (int)sizeof(v)) != 0) continue;
+        trim_ws(v);
+        n = (int)slen(v);
+        if (n < 6 || n >= outsz) continue;
+        for (p = v; *p && is_alnum(*p); p++) {}
+        if (*p) continue;
+        memcpy(out, v, (unsigned)(n + 1));
+        return 0;
+    }
+    if (at_request("AT+BOARDNUM?", buf, (int)sizeof(buf), CMD_TIMEOUT_SEC) == 0) {
+        n = sfind(buf, "+BOARDNUM:");
+        if (n >= 0) {
+            p = buf + n + 10;
+            while (*p == ' ' || *p == '\t') p++;
+            i = 0;
+            while (is_alnum(*p) && i < outsz - 1) { out[i++] = *p++; }
+            out[i] = 0;
+            if (i > 0) return 0;
+        }
+    }
+    out[0] = 0;
+    return -1;
 }
 
 int read_imei(char *out, int outsz) {

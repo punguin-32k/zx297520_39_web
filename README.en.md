@@ -29,14 +29,14 @@ This repository also contains:
 │  └─ README.md               # installer details
 ├─ docs/                      # technical docs
 ├─ build.sh / Makefile        # backend build scripts, output build/z39webd
-├─ version                    # project/installer version (extensionless, e.g. 1.0.1)
+├─ version                    # project/installer version (extensionless, e.g. 1.0.2)
 ├─ README.md / README.en.md
 └─ LICENSE                    # GNU Affero General Public License v3.0 full license text
 ```
 
 ## Features
 
-- **Baseband**: read/write SN, IMEI, Wi-Fi MAC, LAN MAC (IMEI uses `/dev/cpnv` + nvrofs remount)
+- **Baseband**: read/write SN, IMEI, Wi-Fi MAC, LAN MAC (IMEI uses `/dev/cpnv` + nvrofs remount); SN / Wi-Fi MAC / LAN MAC use an NV-first, AT-fallback strategy: SN reads NV `remo_board_sn`/`remo_sn`/`sn` then falls back to `AT+BOARDNUM?`; Wi-Fi MAC reads NV `remo_wifi_mac`/`wifi_mac`/`m_wifi_mac` then falls back to `AT+MAC?`/`AT+RWIFIMAC?`; LAN MAC reads NV `remo_lan_mac`/`lan_mac` etc. then falls back to `AT+MAC2?` (and to `wifi_mac` when there is no separate LAN MAC, e.g. REMO br0)
 - **TTL**: read/set the outgoing TTL (1-255, typically 32/64/65/128); writes NV `ttl_value` and persists to `/etc_rw/z39web_ttl`, applies `ip_default_ttl` and the `iptables mangle` TTL rules immediately (br0→ttl, wan1/eth0/wlan0-vxd→ttl+1), and re-applies them on z39webd startup
 - **Remote control config (`-o szxf` only)**: only available when `z39webd` runs with `-o szxf` (the endpoints and both web UIs enable it dynamically from the running profile; otherwise the endpoints return `not_supported` and the pages hide the entry); reads/writes NV `terminal_mgmt_enable` (enable the remote-control daemon), `TM_SERVER_NAME` (server domain), `URI_FIELD` (server URI) and `TM_SERVER_PORT` (server port); saving immediately starts/stops `/bin/terminal_mgmt` according to the enable flag (no reboot needed; at boot it still starts automatically from NV); the top “Program status” row checks whether `/bin/terminal_mgmt` exists (“Remote control program available, remote control is supported” when present, “Remote control file not found” otherwise); run state is Not running / Starting (3-second startup grace) / Running|PID xxxx with the `ps` line shown inside the status area; the daemon's stdout/stderr is captured through a pty (last 64 KB kept in `/tmp/terminal_mgmt.log`, API returns the last 4 KB) and shown in the “Output” box on the page
 - **Band lock**: read supported/locked/resident bands, write `AT+ZLTEBAND` with readback verification and `CFUN=0/1` reset
@@ -87,7 +87,7 @@ This repository also contains:
 | Path | Responsibility |
 |---|---|
 | `installer/src/Z39WebInstaller.cs` | Windows installer (.NET Framework 3.5 WinForms, dark-teal theme UI + live streaming install log + CLI mode + multi-device selection by IMEI + online version update check that refuses installs from outdated versions and points to GitHub Releases) |
-| `version` | Project/installer version (extensionless, e.g. `1.0.1`); `installer/build.sh` generates `src/BuildInfo.g.cs` from it and the installer compares it with the remote `version` on startup — when the remote version is newer, installation is refused and the user is directed to GitHub Releases |
+| `version` | Project/installer version (extensionless, e.g. `1.0.2`); `installer/build.sh` generates `src/BuildInfo.g.cs` from it and the installer compares it with the remote `version` on startup — when the remote version is newer, installation is refused and the user is directed to GitHub Releases |
 | `installer/build.sh` | Reads root `version`, builds the installer and assembles `installer/dist/` (`payload/bin`, `payload/web/{hook,console}`, `adb/`) |
 | `installer/README.md` | Installer release layout, CLI and UI notes |
 | `docs/zx297520-usb-kernel.md` | ZX297520 USB kernel capability research and NIC type test notes (Chinese) |
@@ -242,8 +242,8 @@ python web/hook/install_hook.py <stock-web-root>
 - Route hashes: `#baseband_setting`, `#band_lock`, `#cell_lock`, `#cmd_debug`, `#nic_config`, `#remote_config` (registered only with `-o szxf`). Band lock uses the new `#band_lock` hash so the stock `#network_info` page and its links remain fully functional.
 - `hook.js` overrides `$.i18n.prop` to supply added/changed translations (Chinese and English, including the 6 pages plus the `copyright` / SIM-selection label overrides) across language switches, and keeps the JSON parse fallback (`errorType:"Unknown"`) used by `com.js`.
 - Stock `index.html` gets only the single hook script tag; `js/main.js`, `js/ext/menu*.js`, `js/com.js`, `subpg/*.html` and `i18n/*.properties` are not modified.
-- **Multi-SDK support**: szxf SDK devices are identified by `nv get zcgmi` returning `SZXF` (not tied to a single model); `z39webd -o szxf` sets the stock band selection / IMEI / TTL NV switches to 0. `hook.js` hides the stock OTA/FOTA, USSD and DDNS sidebar entries on every SDK (both on z39ext pages and in the stock advanced-settings sidebar, since the extension pages replace them); when the stock route table contains `#band_selection` (szxf/F231 SDK), the hook also hides stock features that duplicate the z39ext pages: `#frmAtCmd` (AT command box, no NV switch), `.setImei` (IMEI setter), `.setTTLForm` (TTL setting), the 「基带调试」 heading and the sidebar links to `#band_selection` (most stock pages do not bind the NV switch). `z39webd` accepts a 14-character alphanumeric SN (`AT+BOARDNUM?`, e.g. `XF251402003292` on F231), and the page SN validation is relaxed to `[0-9A-Za-z]{14}`.
-- **REMO / UFI SDK** (e.g. R1869X, squashfs): the stock web uses `js/config/ufi/menu.js` (routes with parent `#device_setting` and `tmpl/*.html` pages whose `.nav_right` sidebar is hardcoded in each template). `hook.js` switches to a REMO route set (parent `#device_setting`), appends our entries to the 「高级设置」 sidebar and uses `tmpl/z39ext/*.html`; `z39webd` has a built-in AT bridge (SysV message queues to farps, no `/bin/gsmtty` needed) so AT / band / cell / debug / NIC APIs work; `read_mac` falls back to NV `wifi_mac`/`lan_mac` when AT returns `FFFFFFFFFFFF`.
+- **Multi-SDK support**: szxf SDK devices are identified by `nv get zcgmi` returning `SZXF` (not tied to a single model); `z39webd -o szxf` sets the stock band selection / IMEI / TTL NV switches to 0. `hook.js` hides the stock OTA/FOTA, USSD and DDNS sidebar entries on every SDK (both on z39ext pages and in the stock advanced-settings sidebar, since the extension pages replace them); when the stock route table contains `#band_selection` (szxf/F231 SDK), the hook also hides stock features that duplicate the z39ext pages: `#frmAtCmd` (AT command box, no NV switch), `.setImei` (IMEI setter), `.setTTLForm` (TTL setting), the 「基带调试」 heading and the sidebar links to `#band_selection` (most stock pages do not bind the NV switch). `z39webd` reads the module SN NV-first with AT fallback (REMO reads NV `remo_board_sn`, e.g. the 18-character `JJ0505042960405103`; standard devices fall back to `AT+BOARDNUM?`, e.g. `XF251402003292`), and the SN input length / validation is relaxed to 14-32 alphanumeric characters (`[0-9A-Za-z]{14,32}`).
+- **REMO / UFI SDK** (e.g. R1869X, squashfs): the stock web uses `js/config/ufi/menu.js` (routes with parent `#device_setting` and `tmpl/*.html` pages whose `.nav_right` sidebar is hardcoded in each template). `hook.js` switches to a REMO route set (parent `#device_setting`), appends our entries to the 「高级设置」 sidebar and uses `tmpl/z39ext/*.html`; `z39webd` has a built-in AT bridge (SysV message queues to farps, no `/bin/gsmtty` needed) so AT / band / cell / debug / NIC APIs work; the module SN is read NV-first from `remo_board_sn` and MACs NV-first (`wifi_mac` etc.); `read_mac` falls back to NV `wifi_mac`/`lan_mac` when AT returns `FFFFFFFFFFFF`.
 
 ## Windows installer (installer/)
 
@@ -271,7 +271,7 @@ All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
 
 | Endpoint | Parameters | Description / response |
 |---|---|---|
-| `GET /auth/status` | — | No login required; `{"result":"success","login":true/false,"version":"1.0.1","project":"...","banner":"zx297520_39_webd By punguin-32k"}` |
+| `GET /auth/status` | — | No login required; `{"result":"success","login":true/false,"version":"1.0.2","project":"...","banner":"zx297520_39_webd By punguin-32k"}` |
 | `POST /auth/login` | `password=<admin password>` | Verifies NV `admin_Password` and writes the goahead login state (`loginfo=ok`, `user_ip_addr`, `user_login_timemark`); returns `{"result":"success","login":true,"timeout":600}`; errors `missing_password` / `invalid_password` |
 | `POST /auth/logout` | — | Clears the login state and returns `{"result":"success"}` |
 | `GET /optimize/status` | — | No login required; returns the active `-o/--optimize` profile: `{"result":"success","profile":"szxf"}` (`profile:""` when `-o` is absent or not szxf); both web UIs show/hide the remote control entry based on this |
@@ -280,7 +280,7 @@ All responses are JSON; failures use `{"result":"failure","error":"<code>"}`.
 | `GET /ttl/status` | Login required | Current TTL `{"result":"success","ttl":64}` (from `/etc_rw/z39web_ttl`, then NV `ttl_value`, then `/proc/sys/net/ipv4/ip_default_ttl`) |
 | `POST /ttl/set` | Login required; `ttl=<1-255>` | Writes NV `ttl_value`, persists to `/etc_rw/z39web_ttl`, applies `ip_default_ttl` and the `iptables mangle` TTL rules (br0→ttl, wan1/eth0/wlan0-vxd→ttl+1) immediately; returns `ttl`; errors `invalid_ttl` / `write_failed` |
 | `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |
-| `POST /baseband/set_sn` | `sn=<14 letters/digits>` | `AT+BOARDNUM` + `nv set sn=...`; errors `invalid_sn` / `write_failed` |
+| `POST /baseband/set_sn` | `sn=<14-32 letters/digits>` | `AT+BOARDNUM` + `nv set sn=...`; errors `invalid_sn` / `write_failed` |
 | `POST /baseband/set_imei` | `imei=<15 digits>` | Writes `/dev/cpnv` (0x13/0/8/BCD) and remounts nvrofs; reboot recommended; `invalid_imei` |
 | `POST /baseband/set_wifi_mac` | `wifi_mac=<12 hex, colon/dash allowed>` | `AT+MAC=...`; `invalid_wifi_mac` |
 | `POST /baseband/set_lan_mac` | `lan_mac=<12 hex, colon/dash allowed>` | `AT+MAC2=...`; `invalid_lan_mac` |

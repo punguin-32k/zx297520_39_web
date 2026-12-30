@@ -840,7 +840,9 @@ void handle_client(int cfd, const char *client_ip) {
         if (query) get_param(query, pkey, val, sizeof(val));
         if (!val[0]) get_param(body, pkey, val, sizeof(val));
         if (is_sn) {
-            if (!all_alnum_len(val, 14)) { send_err(cfd, "invalid_sn"); sys_close(cfd); return; }
+            int snlen = (int)slen(val), sk;
+            if (snlen < 14 || snlen > 32) { send_err(cfd, "invalid_sn"); sys_close(cfd); return; }
+            for (sk = 0; sk < snlen; sk++) if (!is_alnum(val[sk])) { send_err(cfd, "invalid_sn"); sys_close(cfd); return; }
             if (write_sn(val) == 0) {
                 logmsg("[z39webd] set_sn ok\n");
                 send_json(cfd, 200, "{\"result\":\"success\"}");
