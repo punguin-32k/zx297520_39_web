@@ -48,10 +48,24 @@
  *        share the same NV keys. DM message queue key 5469.
  *    The generation is detected from host binary markers; -o remo-a / remo-b
  *    / remo-c force a generation when needed. host/path/port are shared and
- *    changes take effect after a reboot. */
+ *    changes take effect after a reboot.
+ *
+ *  - REMO MQTT (optional, detected by client files such as /bin/remo_mqtt_dev,
+ *    remo_mqtt, xinxun_mqtt_*, ght_mqtt_dev_xxzl, ctiot_mqtt_client or
+ *    libmqtt_client.so): configuration lives in remo_mqtt_request_host / port
+ *    / username / password, remo_mqtt_report_time, remo_mqtt_table_first /
+ *    loop. The remote_mqtt_dev client reads NV only at startup and keeps a
+ *    server connection for report/get/set topics. Note that the stock /etc/rc
+ *    starts /bin/remo_mqtt_dev unconditionally when remo_mqtt_dev_enable != 1,
+ *    and writing 1 makes rc look for /mnt/userdata/bin/remo_mqtt_dev (missing
+ *    on these firmwares -> nv reset + reboot), so those NV enable keys are
+ *    never used as an on/off switch. Instead z39webd stores the on/off choice
+ *    in /etc_rw/z39_mqtt.conf (enabled=0/1), stops/starts the client itself
+ *    (restart applies new NV immediately) and kills it at boot when disabled. */
 
 #define REMO_DM_MSG_KEY_OLD 5468
 #define REMO_DM_MSG_KEY_NEW 5469
+#define REMO_MQTT_STATE_PATH "/etc_rw/z39_mqtt.conf"
 
 static const char *const REMO_HOST_BIN_PATHS[] = {
     "/sbin/zte_ufi", "/sbin/zte_mifi", "/sbin/zte_cpe", "/sbin/zte_dm",
@@ -65,6 +79,30 @@ static const char *const REMO_EXT_PATHS[] = {
 
 static const char *const REMO_HOST_PROCS[] = { "zte_ufi", "zte_mifi", "zte_cpe", "zte_dm", 0 };
 static const char *const REMO_EXT_PROCS[] = { "remo_dm_main", 0 };
+
+/* MQTT client candidates, checked in order; entries ending in .so are only
+ * feature markers (not startable). */
+static const char *const REMOTE_MQTT_PATHS[] = {
+    "/bin/remo_mqtt_dev", "/mnt/userdata/bin/remo_mqtt_dev",
+    "/sbin/remo_mqtt_dev", "/usr/bin/remo_mqtt_dev",
+    "/bin/remo_mqtt", "/mnt/userdata/bin/remo_mqtt", "/sbin/remo_mqtt",
+    "/mnt/userdata/bin/xinxun_mqtt_gxyd", "/bin/xinxun_mqtt_gxyd",
+    "/mnt/userdata/bin/xinxun_mqtt_dev_JD", "/bin/xinxun_mqtt_dev_JD",
+    "/mnt/userdata/bin/xinxun_mqtt_dev_onenet", "/bin/xinxun_mqtt_dev_onenet",
+    "/mnt/userdata/bin/xinxun_mqtt_dev_zk", "/bin/xinxun_mqtt_dev_zk",
+    "/mnt/userdata/bin/xinxun_mqtt_dev_zk021", "/bin/xinxun_mqtt_dev_zk021",
+    "/mnt/userdata/bin/ght_mqtt_dev_xxzl", "/bin/ght_mqtt_dev_xxzl",
+    "/bin/ctiot_mqtt_client", "/sbin/ctiot_mqtt_client", "/mnt/userdata/bin/ctiot_mqtt_client",
+    "/lib/libmqtt_client.so", "/usr/lib/libmqtt_client.so",
+    0
+};
+static const char *const REMOTE_MQTT_PROCS[] = {
+    "remo_mqtt_dev", "remo_mqtt", "xinxun_mqtt_gxyd", "xinxun_mqtt_dev_JD",
+    "xinxun_mqtt_dev_onenet", "xinxun_mqtt_dev_zk", "xinxun_mqtt_dev_zk021",
+    "ght_mqtt_dev_xxzl", "ctiot_mqtt_client", 0
+};
+
+static int remote_mqtt_kill_all(void);
 
 /* host binary markers, scanned in a single pass */
 #define REMO_SCAN_N 6
@@ -87,6 +125,8 @@ struct remo_fw {
     int has_engine;
     int legacy_log;
     int rc_ext;         /* /etc/rc references external remo_dm_main */
+    int mqtt_found;     /* MQTT client or library present */
+    int mqtt_client;    /* 1-based index into REMOTE_MQTT_PATHS, 0 none */
 };
 static struct remo_fw g_fw;
 
@@ -182,6 +222,14 @@ static void remote_fw_load(void) {
     }
     if (!g_fw.late && remote_file_contains("/etc/rc", "guanghetong_ftse")) g_fw.late = 1;
     if (remote_file_contains("/etc/rc", "remo_dm_main")) g_fw.rc_ext = 1;
+    for (i = 0; REMOTE_MQTT_PATHS[i]; i++) {
+        const char *mp = REMOTE_MQTT_PATHS[i];
+        int mlp = (int)slen(mp), is_lib;
+        if (!remote_file_exists(mp)) continue;
+        g_fw.mqtt_found = 1;
+        is_lib = (mlp > 3 && mp[mlp - 3] == '.' && mp[mlp - 2] == 's' && mp[mlp - 1] == 'o');
+        if (!is_lib && !g_fw.mqtt_client) g_fw.mqtt_client = i + 1;
+    }
 }
 
 static int remote_gen_detect(void) {
@@ -337,7 +385,24 @@ int remote_available(void) {
 void remote_boot_adopt(void) {
     char en[8];
     long pid;
-    if (remote_mode() != REMOTE_MODE_SZXF) return;
+    int mode = remote_mode();
+    if (mode == REMOTE_MODE_REMO) {
+        /* MQTT disabled by the user: /etc/rc may still start the stock client
+         * around boot, so wait a little and stop it once the system settles. */
+        if (!remote_mqtt_available() || remote_mqtt_enabled()) return;
+        pid = sc6(SYS_fork, 0, 0, 0, 0, 0, 0);
+        if (pid != 0) return;
+        if (g_listen_fd >= 0) sys_close(g_listen_fd);
+        if (g_lock_fd >= 0) sys_close(g_lock_fd);
+        sys_sleep_ms(6000);
+        if (!remote_mqtt_enabled()) {
+            remote_mqtt_kill_all();
+            sys_sleep_ms(2000);
+            if (!remote_mqtt_enabled()) remote_mqtt_kill_all();
+        }
+        sys_exit(0);
+    }
+    if (mode != REMOTE_MODE_SZXF) return;
     en[0] = 0;
     nv_get("terminal_mgmt_enable", en, (int)sizeof(en));
     if (seq(en, "1") != 0) return;
@@ -365,7 +430,7 @@ void remote_boot_adopt(void) {
 }
 
 static int remote_nv_set(const char *key, const char *val) {
-    char arg[256], out[64], *p = arg;
+    char arg[320], out[64], *p = arg;
     char *argv[4];
     p = append(p, key);
     if (p - arg < (int)sizeof(arg) - 2) *p++ = '=';
@@ -465,6 +530,10 @@ int remote_remo_set(const char *enabled, const char *name, const char *uri, cons
 
 int remote_remo_available(void) {
     int i;
+    remote_fw_load();
+    /* late variant without a built-in DM engine (e.g. MZ32W mqtt) can only
+     * run DM through the external remo_dm_main binary */
+    if (g_fw.late && !g_fw.has_engine) return remote_ext_dm_exists();
     for (i = 0; REMO_HOST_BIN_PATHS[i]; i++) {
         if (remote_file_exists(REMO_HOST_BIN_PATHS[i])) return 1;
     }
@@ -649,6 +718,179 @@ int remote_remo_proc_log(char *out, int maxn) {
     cp = append(cp, "grep '^ *");
     cp = append_int(cp, key);
     cp = append(cp, " ' /proc/sysvipc/msg 2>/dev/null\n");
+    *cp = 0;
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = cmd;
+    argv[3] = 0;
+    run_capture(argv, out, maxn);
+    return 0;
+}
+
+/* --- REMO MQTT client configuration and runtime inspection --- */
+
+int remote_mqtt_available(void) {
+    remote_fw_load();
+    return g_fw.mqtt_found;
+}
+
+const char *remote_mqtt_client_path(void) {
+    char en[8];
+    remote_fw_load();
+    en[0] = 0;
+    nv_get("remo_mqtt_dev_enable", en, (int)sizeof(en));
+    if (seq(en, "1") == 0 && remote_file_exists("/mnt/userdata/bin/remo_mqtt_dev")) {
+        return "/mnt/userdata/bin/remo_mqtt_dev";
+    }
+    if (g_fw.mqtt_client > 0) return REMOTE_MQTT_PATHS[g_fw.mqtt_client - 1];
+    return "";
+}
+
+/* z39webd-managed switch (stock rc has no usable off value for the client). */
+int remote_mqtt_enabled(void) {
+    if (remote_file_contains(REMO_MQTT_STATE_PATH, "enabled=0")) return 0;
+    return 1;
+}
+
+static int remote_mqtt_ps_kill(int sig) {
+    char out[2048];
+    char *argv[4];
+    char *p;
+    int n = 0;
+    out[0] = 0;
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = "ps 2>/dev/null | grep -E 'remo_mqtt|xinxun_mqtt|ght_mqtt|ctiot_mqtt' | grep -v grep";
+    argv[3] = 0;
+    run_capture(argv, out, (int)sizeof(out));
+    p = out;
+    while (*p) {
+        char *eol = p;
+        int pid = 0, any = 0;
+        while (*eol && *eol != '\n' && *eol != '\r') eol++;
+        while (*p == ' ' || *p == '\t') p++;
+        while (is_digit(*p)) { pid = pid * 10 + (*p - '0'); p++; any = 1; }
+        if (any && pid > 0) { sys_kill(pid, sig); n++; }
+        while (*eol == '\r' || *eol == '\n') eol++;
+        p = eol;
+    }
+    return n;
+}
+
+static int remote_mqtt_kill_all(void) {
+    int n = remote_mqtt_ps_kill(15);
+    sys_sleep_ms(200);
+    n += remote_mqtt_ps_kill(9);
+    return n;
+}
+
+static int remote_mqtt_start(const char *path) {
+    char cmd[300], *cp = cmd;
+    char *argv[4];
+    if (!path || !path[0]) return -1;
+    cp = append(cp, "(sh -c 'trap \"\" HUP; ");
+    cp = append(cp, path);
+    cp = append(cp, " >/dev/null 2>&1 </dev/null &')");
+    *cp = 0;
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = cmd;
+    argv[3] = 0;
+    return run_simple(argv);
+}
+
+int remote_mqtt_set(const char *enabled, const char *host, const char *port, const char *username, const char *password, const char *report_time, const char *table_first, const char *table_loop) {
+    int fails = 0, on = seq(enabled, "1") == 0;
+    if (remote_nv_set("remo_mqtt_request_host", host) != 0) fails++;
+    if (remote_nv_set("remo_mqtt_request_port", port) != 0) fails++;
+    if (remote_nv_set("remo_mqtt_request_username", username) != 0) fails++;
+    if (remote_nv_set("remo_mqtt_request_password", password) != 0) fails++;
+    if (remote_nv_set("remo_mqtt_report_time", report_time) != 0) fails++;
+    if (remote_nv_set("remo_mqtt_table_first", table_first) != 0) fails++;
+    if (remote_nv_set("remo_mqtt_table_loop", table_loop) != 0) fails++;
+    if (remote_nv_save() != 0) fails++;
+    if (write_file_all(REMO_MQTT_STATE_PATH, on ? "enabled=1\n" : "enabled=0\n", 10) != 0) fails++;
+    if (fails != 0) return -1;
+    remote_mqtt_kill_all();
+    if (on) {
+        const char *p = remote_mqtt_client_path();
+        if (!p[0]) return -1;
+        sys_sleep_ms(50);
+        if (remote_mqtt_start(p) != 0) return -1;
+    }
+    return 0;
+}
+
+int remote_mqtt_running(int *pid, char *psline, int psz) {
+    char line[256];
+    int p = 0;
+    if (pid) *pid = 0;
+    if (psz > 0 && psline) psline[0] = 0;
+    if (remote_probe_any(REMOTE_MQTT_PROCS, line, (int)sizeof(line), &p)) {
+        remote_fill_proc(line, p, pid, psline, psz);
+        return 1;
+    }
+    return 0;
+}
+
+static void remote_hex4(int v, char out[5]) {
+    static const char hx[] = "0123456789ABCDEF";
+    out[0] = hx[(v >> 12) & 15];
+    out[1] = hx[(v >> 8) & 15];
+    out[2] = hx[(v >> 4) & 15];
+    out[3] = hx[v & 15];
+    out[4] = 0;
+}
+
+/* Runtime log for the MQTT client from /proc: process snapshot (cmdline,
+ * status, wchan if exposed, threads, fd table incl. /dev/logcat_printf and
+ * sockets), TCP/TCP6 rows matching the configured port, and the log device. */
+int remote_mqtt_proc_log(char *out, int maxn) {
+    char cmd[1600], *cp = cmd, psline[256], port[16], hexp[8];
+    int pid = 0, running, pv = 0;
+    char *argv[4];
+    if (maxn <= 1) return -1;
+    out[0] = 0;
+    running = remote_mqtt_running(&pid, psline, (int)sizeof(psline));
+    port[0] = 0;
+    nv_get("remo_mqtt_request_port", port, (int)sizeof(port));
+    if (digits_only(port, 1, 5)) {
+        long v = parse_dec(port);
+        if (v >= 1 && v <= 65535) pv = (int)v;
+    }
+    remote_hex4(pv, hexp);
+    cp = append(cp, "echo '[mqtt] client=");
+    cp = append(cp, remote_mqtt_client_path());
+    cp = append(cp, " enabled=");
+    cp = append(cp, remote_mqtt_enabled() ? "1" : "0");
+    cp = append(cp, " pid=");
+    cp = append_int(cp, running ? pid : 0);
+    cp = append(cp, " port=");
+    cp = append_int(cp, pv);
+    cp = append(cp, "'\n");
+    if (running && pid > 0) {
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline =='\n");
+        cp = append(cp, "tr '\\0' ' ' < /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status =='\n");
+        cp = append(cp, "grep -E '^(Name|State|Tgid|Pid|PPid|Threads|VmRSS|VmSize):' /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status 2>/dev/null\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan =='\n");
+        cp = append(cp, "cat /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== threads (task/*/comm) =='\n");
+        cp = append(cp, "for t in /proc/"); cp = append_int(cp, pid); cp = append(cp, "/task/*; do printf '%s ' ${t##*/}; cat $t/comm 2>/dev/null; done\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd =='\n");
+        cp = append(cp, "ls -l /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd 2>/dev/null | head -40\n");
+    } else {
+        cp = append(cp, "echo '== process =='\necho '(not running)'\n");
+    }
+    if (pv > 0) {
+        cp = append(cp, "echo '== /proc/net/tcp (port "); cp = append_int(cp, pv); cp = append(cp, ") =='\n");
+        cp = append(cp, "head -1 /proc/net/tcp 2>/dev/null\n");
+        cp = append(cp, "grep -i ':"); cp = append(cp, hexp); cp = append(cp, " ' /proc/net/tcp 2>/dev/null\n");
+        cp = append(cp, "echo '== /proc/net/tcp6 (port "); cp = append_int(cp, pv); cp = append(cp, ") =='\n");
+        cp = append(cp, "head -1 /proc/net/tcp6 2>/dev/null\n");
+        cp = append(cp, "grep -i ':"); cp = append(cp, hexp); cp = append(cp, " ' /proc/net/tcp6 2>/dev/null\n");
+    }
+    cp = append(cp, "echo '== /dev/logcat_printf =='\nls -l /dev/logcat_printf 2>/dev/null\n");
     *cp = 0;
     argv[0] = "/bin/sh";
     argv[1] = "-c";

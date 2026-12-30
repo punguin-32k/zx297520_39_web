@@ -46,12 +46,20 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     $("#remoteMsg").text(text || "").css("color", ok ? "#3f6b32" : "#9b3d2e");
   }
 
+  function showMqttMsg(text, ok) {
+    $("#mqttMsg").text(text || "").css("color", ok ? "#3f6b32" : "#9b3d2e");
+  }
+
   function errorText(r) {
     var code = r && r.error ? String(r.error) : "";
     if (code === "not_login") { return ti("remote_not_login", "登录状态失效，请重新登录"); }
     if (code === "invalid_server_name") { return ti("remote_invalid_name", "请输入服务器域名"); }
     if (code === "invalid_uri") { return ti("remote_invalid_uri", "请输入服务器地址"); }
     if (code === "invalid_port") { return ti("remote_invalid_port", "端口必须为 1-65535 的数字"); }
+    if (code === "invalid_username") { return ti("remote_invalid_username", "请输入用户名"); }
+    if (code === "invalid_password") { return ti("remote_invalid_password", "请输入密码"); }
+    if (code === "invalid_report_time") { return ti("remote_invalid_report_time", "上报间隔必须为 10-29999999 之间的数字"); }
+    if (code === "invalid_table") { return ti("remote_invalid_table", "上报表必须为 1-45 的逗号分隔数字，最长 127 字符"); }
     if (code === "not_supported") { return ti("remote_not_supported", "当前设备不支持远控配置"); }
     return ti("remote_fail", "操作失败");
   }
@@ -90,6 +98,16 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     var genLabel = gen === "a" ? ti("remote_gen_a", "早期 REMO-A")
       : (gen === "b" ? ti("remote_gen_b", "中期 REMO-B")
       : (gen === "c" ? ti("remote_gen_c", "晚期 REMO-C") : ""));
+    var dmTitle = document.getElementById("remoteDmTitle");
+    if (dmTitle) {
+      if (remo) {
+        dmTitle.setAttribute("data-trans", "remote_dm_config");
+        dmTitle.textContent = ti("remote_dm_config", "DM连接配置");
+      } else {
+        dmTitle.setAttribute("data-trans", "remote_config");
+        dmTitle.textContent = ti("remote_config", "远控配置");
+      }
+    }
     if (r.available) {
       $("#remoteProgram").text(remo ? ti("remote_prog_remo", "DM 服务可用") + (genLabel ? "（" + genLabel + "）" : "") : ti("remote_prog_ok", "远控程序可用，当前远控受到支持")).css("color", "#3f6b32");
     } else {
@@ -124,6 +142,12 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     api("/remote/status").done(function (r) {
       if (r && r.result === "success") {
         render(r);
+        if (r.mode === "remo" && r.mqtt) {
+          refreshMqtt(false);
+        } else {
+          var sec = document.getElementById("mqttSection");
+          if (sec) { sec.style.display = "none"; }
+        }
         if (showOk !== false) { showMsg(ti("remote_read_ok", "读取成功"), true); }
       } else {
         stopStartTimer();
@@ -165,6 +189,108 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     });
   }
 
+  function validTable(v) {
+    if (!v || v.length > 127) { return false; }
+    var parts = v.split(",");
+    for (var i = 0; i < parts.length; i++) {
+      if (!/^[0-9]{1,2}$/.test(parts[i])) { return false; }
+      var n = parseInt(parts[i], 10);
+      if (n < 1 || n > 45) { return false; }
+    }
+    return true;
+  }
+
+  function renderMqtt(m) {
+    var sec = document.getElementById("mqttSection");
+    if (!sec) { return; }
+    if (!m || !m.available) { sec.style.display = "none"; return; }
+    sec.style.display = "";
+    var st = m.state || "stopped";
+    $("#mqttProgram").text(ti("remote_mqtt_prog_ok", "MQTT 客户端可用") + (m.client ? "（" + m.client + "）" : "")).css("color", "#3f6b32");
+    $("#mqttEnabled").val(m.enabled ? "1" : "0");
+    $("#mqttHost").val(m.host || "");
+    $("#mqttPort").val(m.port || "");
+    $("#mqttUser").val(m.username || "");
+    $("#mqttPass").val(m.password || "");
+    $("#mqttReport").val(m.report_time || "");
+    $("#mqttTableFirst").val(m.table_first || "");
+    $("#mqttTableLoop").val(m.table_loop || "");
+    if (st === "running") {
+      $("#mqttState").text(ti("remote_running", "运行中") + "|PID " + (m.pid || 0)).css("color", "#9b3d2e");
+    } else {
+      $("#mqttState").text(ti("remote_stopped", "未运行")).css("color", "#3f6b32");
+    }
+    if (m.ps) {
+      $("#mqttPs").text(m.ps).show();
+    } else {
+      $("#mqttPs").text("").hide();
+    }
+    $("#mqttLog").text(m.log ? m.log : ti("remote_log_empty", "暂无输出"));
+    $("#remoteNoteMqtt").text(ti("remote_note_mqtt", "保存后写入 NV（remo_mqtt_request_host / port / username / password / report_time / table_first / table_loop）并持久化；MQTT 客户端只在启动时读取 NV，保存后由 z39webd 重启客户端使配置生效。该系列固件的 /etc/rc 会无条件启动 /bin/remo_mqtt_dev（把 remo_mqtt_dev_enable / remo_mqtt_enable 写成 1 时 rc 会检查 /mnt/userdata/bin 下的同名文件，缺失会复位该键并重启设备，因此不使用这两个键作为开关）；禁用由 z39webd 结束客户端进程并在开机后阻止其运行。运行日志为 /proc 快照（进程 cmdline/status/wchan/线程/fd 与 /proc/net/tcp 对应端口连接、/dev/logcat_printf 日志设备）。注意：MQTT 通道可被服务端用于下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅连接可信服务器并谨慎启用。"));
+  }
+
+  function refreshMqtt(showOk) {
+    if (!document.getElementById("mqttSection")) { return; }
+    if (showOk !== false) { showMqttMsg(ti("remote_loading", "正在读取..."), true); }
+    api("/remote/mqtt/status").done(function (m) {
+      if (m && m.result === "success") {
+        if (m.available) {
+          renderMqtt(m);
+          if (showOk !== false) { showMqttMsg(ti("remote_read_ok", "读取成功"), true); }
+        } else {
+          var sec = document.getElementById("mqttSection");
+          if (sec) { sec.style.display = "none"; }
+          if (showOk !== false) { showMqttMsg(errorText({ error: "not_supported" }), false); }
+        }
+      } else {
+        showMqttMsg(errorText(m), false);
+      }
+    }).fail(function () {
+      showMqttMsg(ti("remote_fail", "操作失败"), false);
+    });
+  }
+
+  function saveMqtt() {
+    var enabled = $("#mqttEnabled").val() === "1" ? "1" : "0";
+    var host = $.trim($("#mqttHost").val());
+    var port = $.trim($("#mqttPort").val());
+    var user = $.trim($("#mqttUser").val());
+    var pass = $.trim($("#mqttPass").val());
+    var report = $.trim($("#mqttReport").val());
+    var tfirst = $.trim($("#mqttTableFirst").val());
+    var tloop = $.trim($("#mqttTableLoop").val());
+    if (!host || host.length > 63 || /\s/.test(host)) { showMqttMsg(ti("remote_invalid_name", "请输入服务器域名"), false); return; }
+    if (!/^[0-9]{1,5}$/.test(port) || parseInt(port, 10) < 1 || parseInt(port, 10) > 65535) {
+      showMqttMsg(ti("remote_invalid_port", "端口必须为 1-65535 的数字"), false); return;
+    }
+    if (!user || user.length > 63 || /\s/.test(user)) { showMqttMsg(ti("remote_invalid_username", "请输入用户名"), false); return; }
+    if (!pass || pass.length > 255 || /\s/.test(pass)) { showMqttMsg(ti("remote_invalid_password", "请输入密码"), false); return; }
+    if (!/^[0-9]{1,8}$/.test(report) || parseInt(report, 10) < 10 || parseInt(report, 10) > 29999999) {
+      showMqttMsg(ti("remote_invalid_report_time", "上报间隔必须为 10-29999999 之间的数字"), false); return;
+    }
+    if (!validTable(tfirst) || !validTable(tloop)) {
+      showMqttMsg(ti("remote_invalid_table", "上报表必须为 1-45 的逗号分隔数字，最长 127 字符"), false); return;
+    }
+    showMqttMsg(ti("remote_saving", "正在保存..."), true);
+    $("#btnMqttSave").prop("disabled", true);
+    api("/remote/mqtt/set", {
+      enabled: enabled, server_name: host, server_port: port,
+      username: user, password: pass, report_time: report,
+      table_first: tfirst, table_loop: tloop
+    }).done(function (r) {
+      if (r && r.result === "success") {
+        showMqttMsg(ti("remote_saved", "保存成功"), true);
+        refreshMqtt(false);
+      } else {
+        showMqttMsg(errorText(r), false);
+      }
+    }).fail(function () {
+      showMqttMsg(ti("remote_fail", "操作失败"), false);
+    }).always(function () {
+      $("#btnMqttSave").prop("disabled", false);
+    });
+  }
+
   return {
     init: function () {
       stopStartTimer();
@@ -176,6 +302,8 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       }
       $("#btnRemoteRefresh").off("click.remote").on("click.remote", function () { refresh(true); });
       $("#btnRemoteSave").off("click.remote").on("click.remote", save);
+      $("#btnMqttRefresh").off("click.mqtt").on("click.mqtt", function () { refreshMqtt(true); });
+      $("#btnMqttSave").off("click.mqtt").on("click.mqtt", saveMqtt);
       refresh(true);
     }
   };

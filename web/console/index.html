@@ -282,10 +282,10 @@
         </div>
       </section>
 
-      <!-- 远控配置（szxf 或 REMO DM 可用时显示） -->
+      <!-- 远控配置（szxf 或 REMO DM/MQTT 可用时显示） -->
       <section class="panel" id="panel-remote">
         <div class="card">
-          <div class="card-head"><h2>远控配置</h2></div>
+          <div class="card-head"><h2 id="remoteDmTitle">DM连接配置</h2></div>
           <div class="form-row"><label>程序状态</label><div class="val" id="remoteProgram">--</div></div>
           <div class="form-row top">
             <label>运行状态</label>
@@ -316,6 +316,43 @@
             <button type="button" class="btn primary" id="btnRemoteSave">保存</button>
           </div>
           <div class="form-note"><span class="help-icon">?</span><div id="remoteNote">保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。注意：设备连接外部服务器存在安全与隐私风险——服务方可能下发自定义限速指令、远程 shell，甚至获取位置信息（把随身 WiFi 变成定位器），请仅连接可信服务器并谨慎启用。</div></div>
+        </div>
+        <div class="card" id="mqttCard" style="display:none;">
+          <div class="card-head"><h2>MQTT连接配置</h2></div>
+          <div class="form-row"><label>客户端状态</label><div class="val" id="mqttProgram">--</div></div>
+          <div class="form-row top">
+            <label>运行状态</label>
+            <div class="val" style="flex:1;min-width:0;">
+              <div id="mqttState">--</div>
+              <pre id="mqttPs" class="remote-ps" style="margin:4px 0 0;display:none;"></pre>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="mqttEnabled">是否启用 MQTT 客户端</label>
+            <div class="inline">
+              <select id="mqttEnabled">
+                <option value="1">启用</option>
+                <option value="0">禁用</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row"><label for="mqttHost">MQTT 服务器</label><div class="field-wrap"><input type="text" id="mqttHost" maxlength="63" autocomplete="off"></div></div>
+          <div class="form-row"><label for="mqttPort">MQTT 端口</label><div class="field-wrap"><input type="text" id="mqttPort" maxlength="5" autocomplete="off"></div></div>
+          <div class="form-row"><label for="mqttUser">用户名</label><div class="field-wrap"><input type="text" id="mqttUser" maxlength="63" autocomplete="off"></div></div>
+          <div class="form-row"><label for="mqttPass">密码</label><div class="field-wrap"><input type="text" id="mqttPass" maxlength="255" autocomplete="off"></div></div>
+          <div class="form-row"><label for="mqttReport">上报间隔（秒）</label><div class="field-wrap"><input type="text" id="mqttReport" maxlength="8" autocomplete="off"></div></div>
+          <div class="form-row"><label for="mqttTableFirst">首帧上报表</label><div class="field-wrap"><input type="text" id="mqttTableFirst" maxlength="127" autocomplete="off"></div></div>
+          <div class="form-row"><label for="mqttTableLoop">循环上报表</label><div class="field-wrap"><input type="text" id="mqttTableLoop" maxlength="127" autocomplete="off"></div></div>
+          <div class="form-row"><label>状态</label><div class="field-wrap"><div id="mqttMsg" class="msg"></div></div></div>
+          <div class="form-row top" id="mqttLogRow">
+            <label>运行日志</label>
+            <div class="field-wrap wide"><pre id="mqttLog" class="remote-log"></pre></div>
+          </div>
+          <div class="form-actions right">
+            <button type="button" class="btn" id="btnMqttRefresh">刷新</button>
+            <button type="button" class="btn primary" id="btnMqttSave">保存</button>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div id="mqttNote">保存后写入 NV（remo_mqtt_request_host / port / username / password / report_time / table_first / table_loop）并持久化；MQTT 客户端只在启动时读取 NV，保存后由 z39webd 重启客户端使配置生效。该系列固件的 /etc/rc 会无条件启动 /bin/remo_mqtt_dev（把 remo_mqtt_dev_enable / remo_mqtt_enable 写成 1 时 rc 会检查 /mnt/userdata/bin 下的同名文件，缺失会复位该键并重启设备，因此不使用这两个键作为开关）；禁用由 z39webd 结束客户端进程并在开机后阻止其运行。运行日志为 /proc 快照（进程 cmdline/status/wchan/线程/fd 与 /proc/net/tcp 对应端口连接、/dev/logcat_printf 日志设备）。注意：MQTT 通道可被服务端用于下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅连接可信服务器并谨慎启用。</div></div>
         </div>
       </section>
 

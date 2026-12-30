@@ -21,6 +21,47 @@
 
 int strncasecmp_ascii(const char *a, const char *b, int n);
 
+/* MQTT client field validation (visible ASCII without spaces, bounded length). */
+static int mqtt_ident_valid(const char *s, int maxlen) {
+    int n = 0;
+    if (!s || !*s) return 0;
+    while (*s) {
+        unsigned char c = (unsigned char)*s++;
+        if (c < 0x21 || c > 0x7e) return 0;
+        n++;
+    }
+    return n <= maxlen;
+}
+
+static int mqtt_table_valid(const char *s) {
+    int n = 0, tok = 0, val = 0;
+    if (!s || !*s) return 0;
+    while (*s) {
+        char c = *s++;
+        n++;
+        if (n > 127) return 0;
+        if (c >= '0' && c <= '9') {
+            val = val * 10 + (c - '0');
+            if (val > 45) return 0;
+            tok = 1;
+        } else if (c == ',') {
+            if (!tok || val < 1 || val > 45) return 0;
+            tok = 0;
+            val = 0;
+        } else {
+            return 0;
+        }
+    }
+    return tok && val >= 1 && val <= 45;
+}
+
+static int mqtt_report_valid(const char *s) {
+    long v;
+    if (!digits_only(s, 1, 8)) return 0;
+    v = parse_dec(s);
+    return v >= 10 && v <= 29999999;
+}
+
 /* Discard unread request body so the error response is not lost to a TCP reset. */
 static void drain_body(int cfd, const char *body, int buffered, int total) {
     char sink[2048];
@@ -308,7 +349,7 @@ void handle_client(int cfd, const char *client_ip) {
         const char *state;
         const char *mode_name = "szxf";
         const char *gen_name = "";
-        int pid = 0, running, starting, avail, mode, enabled_bool;
+        int pid = 0, running, starting, avail, mode, enabled_bool, mqtt_avail = 0;
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
         mode = remote_mode();
         if (mode == REMOTE_MODE_NONE) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
@@ -317,6 +358,7 @@ void handle_client(int cfd, const char *client_ip) {
         if (mode == REMOTE_MODE_REMO) {
             mode_name = "remo";
             gen_name = remote_remo_gen_name();
+            mqtt_avail = remote_mqtt_available();
             nv_get("remo_dm_request_host", name, (int)sizeof(name));
             nv_get("remo_dm_request_path", uri, (int)sizeof(uri));
             nv_get("remo_dm_request_port", port, (int)sizeof(port));
@@ -351,6 +393,8 @@ void handle_client(int cfd, const char *client_ip) {
         }
         jp = append(jp, "\",\"available\":");
         jp = append(jp, avail ? "true" : "false");
+        jp = append(jp, ",\"mqtt\":");
+        jp = append(jp, mqtt_avail ? "true" : "false");
         jp = append(jp, ",\"enabled\":");
         jp = append(jp, enabled_bool ? "true" : "false");
         jp = append(jp, ",\"server_name\":\"");
@@ -430,6 +474,110 @@ void handle_client(int cfd, const char *client_ip) {
             logmsg("[z39webd] remote tm started\n");
         }
         logmsg("[z39webd] remote set ok\n");
+        send_json(cfd, 200, "{\"result\":\"success\"}");
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/remote/mqtt/status") == 0) {
+        static char mlog[4097];
+        static char mjson[32768];
+        char *jp = mjson;
+        char host[256], port[16], user[128], pass[256], report[16], tfirst[160], tloop[160], psline[256];
+        int pid = 0, running = 0, avail = 0, enabled_bool = 0, mode;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        mode = remote_mode();
+        if (mode == REMOTE_MODE_NONE) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        if (mode == REMOTE_MODE_REMO) avail = remote_mqtt_available();
+        if (!avail) {
+            send_json(cfd, 200, "{\"result\":\"success\",\"available\":false}");
+            sys_close(cfd); return;
+        }
+        host[0] = port[0] = user[0] = pass[0] = report[0] = tfirst[0] = tloop[0] = psline[0] = 0;
+        nv_get("remo_mqtt_request_host", host, (int)sizeof(host));
+        nv_get("remo_mqtt_request_port", port, (int)sizeof(port));
+        nv_get("remo_mqtt_request_username", user, (int)sizeof(user));
+        nv_get("remo_mqtt_request_password", pass, (int)sizeof(pass));
+        nv_get("remo_mqtt_report_time", report, (int)sizeof(report));
+        nv_get("remo_mqtt_table_first", tfirst, (int)sizeof(tfirst));
+        nv_get("remo_mqtt_table_loop", tloop, (int)sizeof(tloop));
+        enabled_bool = remote_mqtt_enabled();
+        running = remote_mqtt_running(&pid, psline, (int)sizeof(psline));
+        mlog[0] = 0;
+        remote_mqtt_proc_log(mlog, (int)sizeof(mlog));
+        jp = append(jp, "{\"result\":\"success\",\"available\":true,\"enabled\":");
+        jp = append(jp, enabled_bool ? "true" : "false");
+        jp = append(jp, ",\"client\":\"");
+        jp = append_json_esc(jp, remote_mqtt_client_path());
+        jp = append(jp, "\",\"state\":\"");
+        jp = append(jp, running ? "running" : "stopped");
+        jp = append(jp, "\",\"pid\":");
+        jp = append_int(jp, running ? pid : 0);
+        jp = append(jp, ",\"ps\":\"");
+        jp = append_json_esc(jp, running ? psline : "");
+        jp = append(jp, "\",\"host\":\"");
+        jp = append_json_esc(jp, host);
+        jp = append(jp, "\",\"port\":\"");
+        jp = append_json_esc(jp, port);
+        jp = append(jp, "\",\"username\":\"");
+        jp = append_json_esc(jp, user);
+        jp = append(jp, "\",\"password\":\"");
+        jp = append_json_esc(jp, pass);
+        jp = append(jp, "\",\"report_time\":\"");
+        jp = append_json_esc(jp, report);
+        jp = append(jp, "\",\"table_first\":\"");
+        jp = append_json_esc(jp, tfirst);
+        jp = append(jp, "\",\"table_loop\":\"");
+        jp = append_json_esc(jp, tloop);
+        jp = append(jp, "\",\"log\":\"");
+        jp = append_json_esc(jp, mlog);
+        jp = append(jp, "\"}");
+        *jp = 0;
+        send_json(cfd, 200, mjson);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/remote/mqtt/set") == 0) {
+        char en[8], host[128], port[16], user[128], pass[300], report[24], tfirst[200], tloop[200];
+        long pv;
+        int mode;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        mode = remote_mode();
+        if (mode == REMOTE_MODE_NONE) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        if (mode != REMOTE_MODE_REMO || !remote_mqtt_available()) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        en[0] = host[0] = port[0] = user[0] = pass[0] = report[0] = tfirst[0] = tloop[0] = 0;
+        if (query) {
+            get_param(query, "enabled", en, (int)sizeof(en));
+            get_param(query, "server_name", host, (int)sizeof(host));
+            get_param(query, "server_port", port, (int)sizeof(port));
+            get_param(query, "username", user, (int)sizeof(user));
+            get_param(query, "password", pass, (int)sizeof(pass));
+            get_param(query, "report_time", report, (int)sizeof(report));
+            get_param(query, "table_first", tfirst, (int)sizeof(tfirst));
+            get_param(query, "table_loop", tloop, (int)sizeof(tloop));
+        }
+        if (body) {
+            if (!en[0]) get_param(body, "enabled", en, (int)sizeof(en));
+            if (!host[0]) get_param(body, "server_name", host, (int)sizeof(host));
+            if (!port[0]) get_param(body, "server_port", port, (int)sizeof(port));
+            if (!user[0]) get_param(body, "username", user, (int)sizeof(user));
+            if (!pass[0]) get_param(body, "password", pass, (int)sizeof(pass));
+            if (!report[0]) get_param(body, "report_time", report, (int)sizeof(report));
+            if (!tfirst[0]) get_param(body, "table_first", tfirst, (int)sizeof(tfirst));
+            if (!tloop[0]) get_param(body, "table_loop", tloop, (int)sizeof(tloop));
+        }
+        if (seq(en, "0") != 0 && seq(en, "1") != 0) { send_err(cfd, "invalid_enabled"); sys_close(cfd); return; }
+        if (!mqtt_ident_valid(host, 63)) { send_err(cfd, "invalid_server_name"); sys_close(cfd); return; }
+        if (!digits_only(port, 1, 5)) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+        pv = parse_dec(port);
+        if (pv < 1 || pv > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+        if (!mqtt_ident_valid(user, 63)) { send_err(cfd, "invalid_username"); sys_close(cfd); return; }
+        if (!mqtt_ident_valid(pass, 255)) { send_err(cfd, "invalid_password"); sys_close(cfd); return; }
+        if (!mqtt_report_valid(report)) { send_err(cfd, "invalid_report_time"); sys_close(cfd); return; }
+        if (!mqtt_table_valid(tfirst) || !mqtt_table_valid(tloop)) { send_err(cfd, "invalid_table"); sys_close(cfd); return; }
+        if (remote_mqtt_set(en, host, port, user, pass, report, tfirst, tloop) != 0) {
+            send_err(cfd, "write_failed"); sys_close(cfd); return;
+        }
+        logmsg("[z39webd] remote mqtt set ok\n");
         send_json(cfd, 200, "{\"result\":\"success\"}");
         sys_close(cfd); return;
     }

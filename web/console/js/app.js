@@ -1320,6 +1320,10 @@
     if (code === "invalid_server_name") { return "请输入服务器域名"; }
     if (code === "invalid_uri") { return "请输入服务器地址"; }
     if (code === "invalid_port") { return "端口必须为 1-65535 的数字"; }
+    if (code === "invalid_username") { return "请输入用户名"; }
+    if (code === "invalid_password") { return "请输入密码"; }
+    if (code === "invalid_report_time") { return "上报间隔必须为 10-29999999 之间的数字"; }
+    if (code === "invalid_table") { return "上报表必须为 1-45 的逗号分隔数字，最长 127 字符"; }
     if (code === "not_supported") { return "当前设备不支持远控配置"; }
     return "操作失败";
   }
@@ -1355,6 +1359,8 @@
       elPort.value = r.server_port || "";
       var elUriLabel = $("remoteUriLabel");
       if (elUriLabel) { elUriLabel.textContent = remo ? "服务器路径" : "服务器地址"; }
+      var elDmTitle = $("remoteDmTitle");
+      if (elDmTitle) { elDmTitle.textContent = remo ? "DM连接配置" : "远控配置"; }
       var elProg = $("remoteProgram"), elState = $("remoteState"), elPs = $("remotePs"), elLog = $("remoteLog");
       var gen = r.gen ? String(r.gen).toLowerCase() : "";
       var genLabel = gen === "a" ? "早期 REMO-A" : (gen === "b" ? "中期 REMO-B" : (gen === "c" ? "晚期 REMO-C" : ""));
@@ -1391,10 +1397,112 @@
           ? "保存后写入 NV 并持久化，重启后生效；早期（REMO-A，zte_ufi）与中期（REMO-B，zte_mifi + remo_fota_se）同步设置 remo_dm_switch / remo_dm_main_enable / host / path / port；晚期（REMO-C，zte_mifi + guanghetong_ftse）忽略 remo_dm_switch，禁用时写入 remo_dm_disable=1 阻断上报（无外部启动项时同时跳过内置 DM 线程），并在三项均非空时写入由 host/path/port 计算的 zte_wifi_pwd 校验值（否则固件会回退内置服务器）。运行状态下方的运行日志为 /proc 快照（进程 cmdline/status/wchan/线程与 /proc/sysvipc/msg 队列信息）。注意：设备连接外部服务器存在安全与隐私风险——服务方可能下发自定义限速指令、远程 shell，甚至获取位置信息（把随身 WiFi 变成定位器），请仅连接可信服务器并谨慎启用。"
           : "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。注意：设备连接外部服务器存在安全与隐私风险——服务方可能下发自定义限速指令、远程 shell，甚至获取位置信息（把随身 WiFi 变成定位器），请仅连接可信服务器并谨慎启用。";
       }
+      if (r.mode === "remo" && r.mqtt) {
+        refreshMqtt(false);
+      } else {
+        var mq = $("mqttCard");
+        if (mq) { mq.style.display = "none"; }
+      }
       if (showOk !== false) { remoteMsg("读取成功", true); }
       if (showOk) { toast("已刷新"); }
       scheduleRemotePoll(st);
     }).catch(function (e) { if (!e.authLost) { stopRemotePoll(); remoteMsg("操作失败", false); } });
+  }
+  function mqttMsg(text, ok) {
+    var el = $("mqttMsg");
+    if (!el) { return; }
+    el.textContent = text || "";
+    el.className = "msg" + (text ? (ok ? " ok" : " err") : "");
+  }
+  function renderMqtt(m) {
+    var card = $("mqttCard");
+    if (!card) { return; }
+    if (!m || !m.available) { card.style.display = "none"; return; }
+    card.style.display = "";
+    $("mqttProgram").textContent = "MQTT 客户端可用" + (m.client ? "（" + m.client + "）" : "");
+    $("mqttProgram").style.color = "#3f6b32";
+    $("mqttEnabled").value = m.enabled ? "1" : "0";
+    $("mqttHost").value = m.host || "";
+    $("mqttPort").value = m.port || "";
+    $("mqttUser").value = m.username || "";
+    $("mqttPass").value = m.password || "";
+    $("mqttReport").value = m.report_time || "";
+    $("mqttTableFirst").value = m.table_first || "";
+    $("mqttTableLoop").value = m.table_loop || "";
+    var elState = $("mqttState"), elPs = $("mqttPs");
+    if ((m.state || "stopped") === "running") {
+      elState.textContent = "运行中|PID " + (m.pid || 0);
+      elState.style.color = "#9b3d2e";
+    } else {
+      elState.textContent = "未运行";
+      elState.style.color = "#3f6b32";
+    }
+    if (m.ps) {
+      elPs.textContent = m.ps;
+      elPs.style.display = "block";
+    } else {
+      elPs.textContent = "";
+      elPs.style.display = "none";
+    }
+    $("mqttLog").textContent = m.log ? m.log : "暂无输出";
+    var note = $("mqttNote");
+    if (note) {
+      note.textContent = "保存后写入 NV（remo_mqtt_request_host / port / username / password / report_time / table_first / table_loop）并持久化；MQTT 客户端只在启动时读取 NV，保存后由 z39webd 重启客户端使配置生效。该系列固件的 /etc/rc 会无条件启动 /bin/remo_mqtt_dev（把 remo_mqtt_dev_enable / remo_mqtt_enable 写成 1 时 rc 会检查 /mnt/userdata/bin 下的同名文件，缺失会复位该键并重启设备，因此不使用这两个键作为开关）；禁用由 z39webd 结束客户端进程并在开机后阻止其运行。运行日志为 /proc 快照（进程 cmdline/status/wchan/线程/fd 与 /proc/net/tcp 对应端口连接、/dev/logcat_printf 日志设备）。注意：MQTT 通道可被服务端用于下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅连接可信服务器并谨慎启用。";
+    }
+  }
+  function refreshMqtt(showOk) {
+    if (!$("mqttCard")) { return; }
+    if (showOk !== false) { mqttMsg("正在读取...", true); }
+    return api("/remote/mqtt/status").then(function (m) {
+      if (m && m.result === "success") {
+        if (m.available) {
+          renderMqtt(m);
+          if (showOk !== false) { mqttMsg("读取成功", true); }
+        } else {
+          var card = $("mqttCard");
+          if (card) { card.style.display = "none"; }
+          if (showOk !== false) { mqttMsg(remoteErrText({ error: "not_supported" }), false); }
+        }
+      } else { mqttMsg(remoteErrText(m), false); }
+      if (showOk) { toast("已刷新"); }
+    }).catch(function (e) { if (!e.authLost) { mqttMsg("操作失败", false); } });
+  }
+  function validMqttTable(v) {
+    if (!v || v.length > 127) { return false; }
+    var parts = v.split(",");
+    for (var i = 0; i < parts.length; i++) {
+      if (!/^[0-9]{1,2}$/.test(parts[i])) { return false; }
+      var n = parseInt(parts[i], 10);
+      if (n < 1 || n > 45) { return false; }
+    }
+    return true;
+  }
+  function saveMqtt() {
+    var enabled = $("mqttEnabled").value === "1" ? "1" : "0";
+    var host = String($("mqttHost").value || "").replace(/^\s+|\s+$/g, "");
+    var port = String($("mqttPort").value || "").replace(/^\s+|\s+$/g, "");
+    var user = String($("mqttUser").value || "").replace(/^\s+|\s+$/g, "");
+    var pass = String($("mqttPass").value || "").replace(/^\s+|\s+$/g, "");
+    var report = String($("mqttReport").value || "").replace(/^\s+|\s+$/g, "");
+    var tfirst = String($("mqttTableFirst").value || "").replace(/^\s+|\s+$/g, "");
+    var tloop = String($("mqttTableLoop").value || "").replace(/^\s+|\s+$/g, "");
+    if (!host || host.length > 63 || /\s/.test(host)) { mqttMsg("请输入服务器域名", false); return; }
+    if (!/^[0-9]{1,5}$/.test(port) || parseInt(port, 10) < 1 || parseInt(port, 10) > 65535) { mqttMsg("端口必须为 1-65535 的数字", false); return; }
+    if (!user || user.length > 63 || /\s/.test(user)) { mqttMsg("请输入用户名", false); return; }
+    if (!pass || pass.length > 255 || /\s/.test(pass)) { mqttMsg("请输入密码", false); return; }
+    if (!/^[0-9]{1,8}$/.test(report) || parseInt(report, 10) < 10 || parseInt(report, 10) > 29999999) { mqttMsg("上报间隔必须为 10-29999999 之间的数字", false); return; }
+    if (!validMqttTable(tfirst) || !validMqttTable(tloop)) { mqttMsg("上报表必须为 1-45 的逗号分隔数字，最长 127 字符", false); return; }
+    mqttMsg("正在保存...", true);
+    api("/remote/mqtt/set", {
+      enabled: enabled, server_name: host, server_port: port,
+      username: user, password: pass, report_time: report,
+      table_first: tfirst, table_loop: tloop
+    }).then(function (r) {
+      if (r && r.result === "success") {
+        mqttMsg("保存成功", true);
+        refreshMqtt(false);
+      } else { mqttMsg(remoteErrText(r), false); }
+    }).catch(function (e) { if (!e.authLost) { mqttMsg("操作失败", false); } });
   }
   function saveRemote() {
     var enabled = $("remoteEnabled").value === "1" ? "1" : "0";
@@ -1428,6 +1536,8 @@
   }
   $("btnRemoteRefresh").addEventListener("click", function () { refreshRemote(true); });
   $("btnRemoteSave").addEventListener("click", saveRemote);
+  if ($("btnMqttRefresh")) { $("btnMqttRefresh").addEventListener("click", function () { refreshMqtt(true); }); }
+  if ($("btnMqttSave")) { $("btnMqttSave").addEventListener("click", saveMqtt); }
 
   /* ---------- init ---------- */
   function init() {

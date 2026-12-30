@@ -44,7 +44,7 @@
     <div class="col-xs-10">
       <form id="remoteForm" onsubmit="return false;">
         <div class="form-body margin-top-20">
-          <h3 class="form-title" data-trans="remote_config"></h3>
+          <h3 class="form-title" id="remoteDmTitle" data-trans="remote_dm_config"></h3>
           <div class="content">
             <div class="row form-group">
               <label class="col-xs-4 side-right" data-trans="remote_program_status"></label>
@@ -96,6 +96,75 @@
             <ul class="notes-content"><li id="remoteNoteSzxf" data-trans="remote_note"></li><li id="remoteNoteRemo" data-trans="remote_note_remo" style="display:none;"></li></ul>
           </div>
         </div>
+      <div class="form-body margin-top-20" id="mqttSection" style="display:none;">
+        <h3 class="form-title" data-trans="remote_mqtt_config"></h3>
+        <div class="content">
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" data-trans="remote_mqtt_program_status"></label>
+            <div class="col-xs-5" id="mqttProgram" style="min-height:20px;padding-top:6px;"></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" data-trans="remote_status"></label>
+            <div class="col-xs-5" style="padding-top:6px;">
+              <div id="mqttState" style="min-height:20px;"></div>
+              <pre id="mqttPs" style="margin:4px 0 0;padding:6px 8px;background:#f4f8f8;border:1px solid #d6e4e2;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5;display:none;"></pre>
+            </div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="mqttEnabled" data-trans="remote_mqtt_enable"></label>
+            <div class="col-xs-3">
+              <select id="mqttEnabled" class="form-control">
+                <option value="1" data-trans="remote_enabled_yes"></option>
+                <option value="0" data-trans="remote_enabled_no"></option>
+              </select>
+            </div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="mqttHost" data-trans="remote_mqtt_host"></label>
+            <div class="col-xs-5"><input id="mqttHost" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="mqttPort" data-trans="remote_mqtt_port"></label>
+            <div class="col-xs-3"><input id="mqttPort" type="text" maxlength="5" autocomplete="off" class="form-control"/></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="mqttUser" data-trans="remote_mqtt_username"></label>
+            <div class="col-xs-3"><input id="mqttUser" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="mqttPass" data-trans="remote_mqtt_password"></label>
+            <div class="col-xs-5"><input id="mqttPass" type="text" maxlength="255" autocomplete="off" class="form-control"/></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="mqttReport" data-trans="remote_mqtt_report_time"></label>
+            <div class="col-xs-3"><input id="mqttReport" type="text" maxlength="8" autocomplete="off" class="form-control"/></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="mqttTableFirst" data-trans="remote_mqtt_table_first"></label>
+            <div class="col-xs-7"><input id="mqttTableFirst" type="text" maxlength="127" autocomplete="off" class="form-control"/></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="mqttTableLoop" data-trans="remote_mqtt_table_loop"></label>
+            <div class="col-xs-7"><input id="mqttTableLoop" type="text" maxlength="127" autocomplete="off" class="form-control"/></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" data-trans="baseband_status"></label>
+            <div class="col-xs-5" id="mqttMsg" style="min-height:20px;"></div>
+          </div>
+          <div class="row form-group" id="mqttLogRow">
+            <label class="col-xs-4 side-right" data-trans="remote_log"></label>
+            <div class="col-xs-7"><pre id="mqttLog" style="margin:0;padding:8px 10px;background:#f4f8f8;border:1px solid #d6e4e2;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5;min-height:40px;"></pre></div>
+          </div>
+        </div>
+        <div class="form-buttons">
+          <input id="btnMqttRefresh" data-trans="remote_read" type="button" class="btn btn-primary margin-right-20"/>
+          <input id="btnMqttSave" data-trans="remote_save" type="button" class="btn btn-primary margin-right-20"/>
+        </div>
+        <div class="form-note">
+          <div class="notes-title">&nbsp;</div>
+          <ul class="notes-content"><li id="remoteNoteMqtt" data-trans="remote_note_mqtt"></li></ul>
+        </div>
+      </div>
       </form>
     </div>
   </div>
