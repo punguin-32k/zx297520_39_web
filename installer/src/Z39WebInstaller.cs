@@ -807,21 +807,23 @@ namespace Z39Web
                 qrzlNv = FirstLine(o).Length > 0;
             }
             Dev.IsQrzl = !Dev.IsSzxf && qrzlNv;
-            Shell(Dev.Serial, "for p in /bin/iccid_check /sbin/iccid_check /usr/bin/iccid_check /mnt/oem/bin/iccid_check; do [ -f \"$p\" ] && { echo ALK_YES; break; }; done", out o);
+            Shell(Dev.Serial, "for p in /bin/iccid_check /sbin/iccid_check /usr/bin/iccid_check /usr/sbin/iccid_check /mnt/oem/bin/iccid_check /mnt/userdata/bin/iccid_check; do [ -f \"$p\" ] && { echo ALK_YES; break; }; done", out o);
             bool alkBin = o.IndexOf("ALK_YES") >= 0;
-            Dev.IsAlk = !Dev.IsSzxf && !Dev.IsQrzl && alkBin;
-            Shell(Dev.Serial, "nv get remo_board_sn", out o);
-            string remoSn = FirstLine(o);
-            Shell(Dev.Serial, "[ -d /etc_ro/web/tmpl ] && echo REMO_WEB_YES || echo REMO_WEB_NO", out o);
-            bool remoWeb = o.IndexOf("REMO_WEB_YES") >= 0;
-            Shell(Dev.Serial, "for p in /sbin/zte_ufi /bin/zte_ufi /sbin/zte_mifi /bin/zte_mifi /sbin/zte_cpe /bin/zte_cpe /sbin/zte_dm /bin/zte_dm; do [ -e \"$p\" ] && { echo REMO_HOST_YES; break; }; done", out o);
-            bool remoHost = o.IndexOf("REMO_HOST_YES") >= 0;
-            Dev.IsRemo = !Dev.IsSzxf && !Dev.IsQrzl && !Dev.IsAlk && (remoSn.Length > 0 || remoWeb || remoHost);
+            bool alkZcgmi = Dev.Zcgmi.ToUpperInvariant() == "ALK";
+            Dev.IsAlk = !Dev.IsSzxf && !Dev.IsQrzl && (alkZcgmi || alkBin);
+            Shell(Dev.Serial, "nv show 2>/dev/null | grep -q '^remo_' && echo REMO_NV_YES || echo REMO_NV_NO", out o);
+            bool remoNv = o.IndexOf("REMO_NV_YES") >= 0;
+            if (!remoNv)
+            {
+                Shell(Dev.Serial, "nv get remo_board_sn", out o);
+                remoNv = FirstLine(o).Length > 0;
+            }
+            Dev.IsRemo = !Dev.IsSzxf && !Dev.IsQrzl && !Dev.IsAlk && remoNv;
             Dev.Sdk = Dev.IsSzxf ? "ZX297520 szxf SDK (zcgmi=SZXF)"
                 : (Dev.IsQrzl ? "ZX297520 QRZL SDK"
                 : (Dev.IsAlk ? "ZX297520 ALK SDK"
                 : (Dev.IsRemo ? "ZX297520 REMO/UFI SDK"
-                : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK"))));
+                : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 DEMO SDK"))));
 
             // installed state: z39webd binary + boot hook
             bool bootHook = false;
