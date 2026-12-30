@@ -36,6 +36,7 @@
     debug: { type: "at" },
     remoteAvailable: false,
     remoteMode: "",
+    remoteCaps: null,
     fotaAvailable: false,
     remote: { timer: null }
   };
@@ -1437,7 +1438,7 @@
     });
   });
 
-  /* ---------- remote control (szxf -o szxf / REMO DM) ---------- */
+  /* ---------- remote control (szxf -o szxf / REMO DM / QRZL -o qrzl) ---------- */
   function remoteErrText(r) {
     var code = r && r.error ? String(r.error) : "";
     if (code === "invalid_server_name") { return "请输入服务器域名"; }
@@ -1448,8 +1449,99 @@
     if (code === "invalid_report_time") { return "上报间隔必须为 10-29999999 之间的数字"; }
     if (code === "invalid_table") { return "上报表必须为 1-45 的逗号分隔数字，最长 127 字符"; }
     if (code === "invalid_whitelist") { return "白名单必须为空或以分号分隔的 MAC 地址（如 AA-BB-CC-DD-EE-FF）"; }
+    if (code === "invalid_protocol_type" || code === "invalid_http_request_type" || code === "invalid_mqtt_type") { return "选项值无效"; }
+    if (code === "invalid_http_path" || code === "invalid_http_cs_result_path" || code === "invalid_mqtt_server" ||
+        code === "invalid_mqtt_username" || code === "invalid_mqtt_password" || code === "invalid_vsim_ip" || code === "invalid_ota_url") {
+      return "输入内容无效（不能包含空格且不超过长度限制）";
+    }
+    if (code === "invalid_request_interval") { return "请求间隔必须为数字"; }
+    if (code === "invalid_switch") { return "开关值无效"; }
+    if (code === "invalid_speed") { return "限速必须为数字"; }
     if (code === "not_supported") { return "当前设备不支持远控配置"; }
     return "操作失败";
+  }
+  function qrzlShowRow(id, on) {
+    var el = $(id);
+    if (el) { el.style.display = on ? "" : "none"; }
+  }
+  function qrzlFillSelect(id, list, cur) {
+    var el = $(id);
+    if (!el) { return; }
+    while (el.firstChild) { el.removeChild(el.firstChild); }
+    var has = false, i;
+    for (i = 0; i < list.length; i++) {
+      var op = document.createElement("option");
+      op.value = list[i].v;
+      op.textContent = list[i].t;
+      el.appendChild(op);
+      if (list[i].v === cur) { has = true; }
+    }
+    if (!has) {
+      var o2 = document.createElement("option");
+      o2.value = cur;
+      o2.textContent = cur ? cur : "未设置";
+      el.insertBefore(o2, el.firstChild);
+    }
+    el.value = cur;
+  }
+  function qrzlProtoOptions(c) {
+    var ext = !!(c && (c.http_type || c.http_path || c.http_cs));
+    var vals = ext ? ["HTTP", "MQTT", "XLX", "HMM_MQTT", "QC_HTTP_POST", "CS_HTTP"] : ["MQTT"];
+    var out = [{ v: "NONE", t: "禁用（NONE）" }];
+    for (var i = 0; i < vals.length; i++) { out.push({ v: vals[i], t: vals[i] }); }
+    return out;
+  }
+  function qrzlEnumOptions(vals) {
+    var out = [{ v: "", t: "未设置" }];
+    for (var i = 0; i < vals.length; i++) { out.push({ v: vals[i], t: vals[i] }); }
+    return out;
+  }
+  function qrzlSwOptions() {
+    return [{ v: "0", t: "关闭" }, { v: "1", t: "开启" }];
+  }
+  function qrzlSwCur(v) {
+    if (v === "0" || v === "1") { return v; }
+    return v ? v : "0";
+  }
+  function renderQrzl(r, on) {
+    var box = $("qrzlBox");
+    if (box) { box.style.display = on ? "" : "none"; }
+    if (!on) { return; }
+    var c = r.caps || {}, g = r.cfg || {};
+    qrzlFillSelect("qrProto", qrzlProtoOptions(c), g.protocol_type || "");
+    qrzlFillSelect("qrHttpType", qrzlEnumOptions(["QICHENG", "XUNJI", "MY", "LD", "JIULING", "XINPU", "XUNYOU"]), g.http_request_type || "");
+    $("qrHttpPath").value = g.http_path || "";
+    $("qrInterval").value = g.request_interval || "";
+    $("qrHttpCs").value = g.http_cs_result_path || "";
+    qrzlFillSelect("qrMqttType", qrzlEnumOptions(["MQTT_TYPE_1", "KY"]), g.mqtt_type || "");
+    $("qrMqttServer").value = g.mqtt_server || "";
+    $("qrMqttUser").value = g.mqtt_username || "";
+    $("qrMqttPass").value = g.mqtt_password || "";
+    $("qrVsimIp").value = g.vsim_cloud_ip || "";
+    $("qrVsimPort").value = g.vsim_cloud_port || "";
+    qrzlFillSelect("qrAuth", qrzlSwOptions(), qrzlSwCur(g.authentic_switch));
+    qrzlFillSelect("qrDisconn", qrzlSwOptions(), qrzlSwCur(g.user_net_disconnect));
+    qrzlFillSelect("qrBand", qrzlSwOptions(), qrzlSwCur(g.lte_band_auto_switch));
+    $("qrLimitDown").value = g.limit_down_speed || "";
+    $("qrLimitUp").value = g.limit_up_speed || "";
+    $("qrOtaUrl").value = g.ota_check_url || "";
+    qrzlShowRow("qrRowProto", !!c.proto);
+    qrzlShowRow("qrRowHttpType", !!c.http_type);
+    qrzlShowRow("qrRowHttpPath", !!c.http_path);
+    qrzlShowRow("qrRowInterval", !!c.http_interval);
+    qrzlShowRow("qrRowHttpCs", !!c.http_cs);
+    qrzlShowRow("qrRowMqttType", !!c.mqtt_type);
+    qrzlShowRow("qrRowMqttServer", !!c.mqtt_srv);
+    qrzlShowRow("qrRowMqttUser", !!c.mqtt_srv);
+    qrzlShowRow("qrRowMqttPass", !!c.mqtt_srv);
+    qrzlShowRow("qrRowVsimIp", !!c.vsim);
+    qrzlShowRow("qrRowVsimPort", !!c.vsim);
+    qrzlShowRow("qrRowAuth", !!c.auth);
+    qrzlShowRow("qrRowDisconn", !!c.disconn);
+    qrzlShowRow("qrRowBand", !!c.band);
+    qrzlShowRow("qrRowLimitDown", !!c.limit);
+    qrzlShowRow("qrRowLimitUp", !!c.limit);
+    qrzlShowRow("qrRowOtaUrl", !!c.ota_url);
   }
   function remoteMsg(text, ok) {
     var el = $("remoteMsg");
@@ -1473,7 +1565,9 @@
       if (!r || r.result !== "success") { stopRemotePoll(); remoteMsg(remoteErrText(r), false); return; }
       var st = r.state || "stopped";
       var remo = r.mode === "remo";
+      var qrzl = r.mode === "qrzl";
       state.remoteMode = r.mode ? String(r.mode) : "";
+      state.remoteCaps = qrzl ? (r.caps || {}) : null;
       var elName = $("remoteName"), elUri = $("remoteUri"), elPort = $("remotePort");
       $("remoteEnabled").value = r.enabled ? "1" : "0";
       elName.value = r.server_name || "";
@@ -1484,11 +1578,23 @@
       var elUriLabel = $("remoteUriLabel");
       if (elUriLabel) { elUriLabel.textContent = remo ? "服务器路径" : "服务器地址"; }
       var elDmTitle = $("remoteDmTitle");
-      if (elDmTitle) { elDmTitle.textContent = remo ? "DM连接配置" : "远控配置"; }
+      if (elDmTitle) { elDmTitle.textContent = remo ? "DM连接配置" : (qrzl ? "QRZL云控配置" : "远控配置"); }
+      var srvRows = $("remoteSrvRows");
+      if (srvRows) { srvRows.style.display = qrzl ? "none" : ""; }
+      renderQrzl(r, qrzl);
       var elProg = $("remoteProgram"), elState = $("remoteState"), elPs = $("remotePs"), elLog = $("remoteLog");
       var gen = r.gen ? String(r.gen).toLowerCase() : "";
       var genLabel = gen === "a" ? "早期 REMO-A" : (gen === "b" ? "中期 REMO-B" : (gen === "c" ? "晚期 REMO-C" : ""));
-      if (r.available) {
+      if (qrzl) {
+        if (r.available) {
+          var qv = r.variant === "vsim" ? "qrzl_vsim（云卡）" : "qrzl_app（普通）";
+          elProg.textContent = "云控程序可用：" + qv + (r.client ? " " + r.client : "") + (r.version ? "（" + r.version + "）" : "");
+          elProg.style.color = "#3f6b32";
+        } else {
+          elProg.textContent = "未找到 QRZL 云控程序（qrzl_app / qrzl_vsim）";
+          elProg.style.color = "#9b3d2e";
+        }
+      } else if (r.available) {
         elProg.textContent = remo ? ("DM 服务可用" + (genLabel ? "（" + genLabel + "）" : "")) : "远控程序可用，当前远控受到支持";
         elProg.style.color = "#3f6b32";
       } else {
@@ -1522,9 +1628,11 @@
       }
       var elNote = $("remoteNote");
       if (elNote) {
-        elNote.textContent = remo
+        elNote.textContent = qrzl
+          ? "保存后写入 QRZL 云控程序（qrzl_app 普通 / qrzl_vsim 云卡）读取的 NV 并立即重启该程序；重启设备后仍按“是否启用”运行。\n\n• 是否启用：启用时启动 QRZL 云控程序；禁用时立即结束该程序，并在开机后阻止其运行（仅管控 qrzl_app / qrzl_vsim，不改动 jh_* 等其他组件）。\n• 下方仅显示当前程序实际读取的 NV 项（不同变种显示项不同）：云控协议 / 平台类型 / HTTP 地址 / 请求间隔 / MQTT / 云卡平台服务器 / 二次认证 / 断网 / 自动切频 / 限速 / OTA 检测地址。\n• 设备控制地址 devcontrol.szqrzl.com 固定写在程序中，无法通过 NV 修改；云控协议 NONE 仅关闭业务云控线程，设备控制线程仍会运行。\n\n注意：云控服务方可下发限速、断网、二次认证、OTA 升级或关机等指令，存在安全与隐私风险，请谨慎配置。"
+          : (remo
           ? "保存后写入设备配置并持久化，重启后生效。\n\n• 启用：设备按下方填写的服务器信息连接 DM 服务器。\n• 禁用：停止 DM 上报；晚期固件还会阻止其回退到内置服务器。\n• 服务器域名 / 路径 / 端口可留空，修改后请重启设备生效。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息。请仅使用可信服务器。"
-          : "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。";
+          : "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。");
       }
       if (r.mode === "remo" && r.mqtt) {
         refreshMqtt(false);
@@ -1646,8 +1754,49 @@
       } else { mqttMsg(remoteErrText(r), false); }
     }).catch(function (e) { if (!e.authLost) { mqttMsg("操作失败", false); } });
   }
+  function saveQrzl(enabled) {
+    var c = state.remoteCaps || {};
+    var data = { enabled: enabled };
+    function qval(id) {
+      var el = $(id);
+      return el ? String(el.value || "").replace(/^\s+|\s+$/g, "") : "";
+    }
+    var iv = qval("qrInterval"), vp = qval("qrVsimPort"), ld = qval("qrLimitDown"), lu = qval("qrLimitUp");
+    if (c.http_interval && iv && !/^[0-9]{1,9}$/.test(iv)) { remoteMsg("请求间隔必须为数字", false); return; }
+    if (c.vsim && vp && (!/^[0-9]{1,5}$/.test(vp) || parseInt(vp, 10) < 1 || parseInt(vp, 10) > 65535)) { remoteMsg("端口必须为 1-65535 的数字", false); return; }
+    if (c.limit && ((ld && !/^[0-9]{1,9}$/.test(ld)) || (lu && !/^[0-9]{1,9}$/.test(lu)))) { remoteMsg("限速必须为数字", false); return; }
+    function add(key, cap, id) {
+      if (!cap) { return; }
+      data[key] = qval(id);
+    }
+    add("protocol_type", c.proto, "qrProto");
+    add("http_request_type", c.http_type, "qrHttpType");
+    add("http_path", c.http_path, "qrHttpPath");
+    add("request_interval", c.http_interval, "qrInterval");
+    add("http_cs_result_path", c.http_cs, "qrHttpCs");
+    add("mqtt_type", c.mqtt_type, "qrMqttType");
+    add("mqtt_server", c.mqtt_srv, "qrMqttServer");
+    add("mqtt_username", c.mqtt_srv, "qrMqttUser");
+    add("mqtt_password", c.mqtt_srv, "qrMqttPass");
+    add("vsim_cloud_ip", c.vsim, "qrVsimIp");
+    add("vsim_cloud_port", c.vsim, "qrVsimPort");
+    add("authentic_switch", c.auth, "qrAuth");
+    add("user_net_disconnect", c.disconn, "qrDisconn");
+    add("lte_band_auto_switch", c.band, "qrBand");
+    add("limit_down_speed", c.limit, "qrLimitDown");
+    add("limit_up_speed", c.limit, "qrLimitUp");
+    add("ota_check_url", c.ota_url, "qrOtaUrl");
+    remoteMsg("正在保存...", true);
+    api("/remote/set", data).then(function (r) {
+      if (r && r.result === "success") {
+        remoteMsg("保存成功", true);
+        refreshRemote(false);
+      } else { remoteMsg(remoteErrText(r), false); }
+    }).catch(function (e) { if (!e.authLost) { remoteMsg("操作失败", false); } });
+  }
   function saveRemote() {
     var enabled = $("remoteEnabled").value === "1" ? "1" : "0";
+    if (state.remoteMode === "qrzl") { saveQrzl(enabled); return; }
     var name = String($("remoteName").value || "").replace(/^\s+|\s+$/g, "");
     var uri = String($("remoteUri").value || "").replace(/^\s+|\s+$/g, "");
     var port = String($("remotePort").value || "").replace(/^\s+|\s+$/g, "");
@@ -1856,7 +2005,7 @@
   function probeCapability() {
     return fetch("/optimize/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
       var mode = (r && r.remote) ? String(r.remote) : ((r && (r.profile === "szxf" || r.profile === "remo")) ? String(r.profile) : "");
-      state.remoteAvailable = (mode === "szxf" || mode === "remo");
+      state.remoteAvailable = (mode === "szxf" || mode === "remo" || mode === "qrzl");
       state.remoteMode = state.remoteAvailable ? mode : "";
       var tab = $("tabRemote");
       if (tab) { tab.style.display = state.remoteAvailable ? "" : "none"; }

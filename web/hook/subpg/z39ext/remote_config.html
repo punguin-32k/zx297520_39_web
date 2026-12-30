@@ -67,6 +67,7 @@
                 </select>
               </div>
             </div>
+            <div id="remoteSrvRows">
             <div class="row form-group">
               <label class="col-xs-4 side-right" for="remoteName" data-trans="remote_server_name"></label>
               <div class="col-xs-3"><input id="remoteName" type="text" maxlength="128" autocomplete="off" class="form-control"/></div>
@@ -78,6 +79,77 @@
             <div class="row form-group">
               <label class="col-xs-4 side-right" for="remotePort" data-trans="remote_server_port"></label>
               <div class="col-xs-3"><input id="remotePort" type="text" maxlength="5" autocomplete="off" class="form-control"/></div>
+            </div>
+            </div>
+            <div id="qrzlBox" style="display:none;">
+              <div class="row form-group" id="qrRowProto">
+                <label class="col-xs-4 side-right" for="qrProto" data-trans="remote_qrzl_proto"></label>
+                <div class="col-xs-5"><select id="qrProto" class="form-control"></select></div>
+              </div>
+              <div class="row form-group" id="qrRowHttpType">
+                <label class="col-xs-4 side-right" for="qrHttpType" data-trans="remote_qrzl_http_type"></label>
+                <div class="col-xs-5"><select id="qrHttpType" class="form-control"></select></div>
+              </div>
+              <div class="row form-group" id="qrRowHttpPath">
+                <label class="col-xs-4 side-right" for="qrHttpPath" data-trans="remote_qrzl_http_path"></label>
+                <div class="col-xs-7"><input id="qrHttpPath" type="text" maxlength="255" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowInterval">
+                <label class="col-xs-4 side-right" for="qrInterval" data-trans="remote_qrzl_interval"></label>
+                <div class="col-xs-3"><input id="qrInterval" type="text" maxlength="9" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowHttpCs">
+                <label class="col-xs-4 side-right" for="qrHttpCs" data-trans="remote_qrzl_http_cs"></label>
+                <div class="col-xs-7"><input id="qrHttpCs" type="text" maxlength="255" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowMqttType">
+                <label class="col-xs-4 side-right" for="qrMqttType" data-trans="remote_qrzl_mqtt_type"></label>
+                <div class="col-xs-5"><select id="qrMqttType" class="form-control"></select></div>
+              </div>
+              <div class="row form-group" id="qrRowMqttServer">
+                <label class="col-xs-4 side-right" for="qrMqttServer" data-trans="remote_qrzl_mqtt_server"></label>
+                <div class="col-xs-5"><input id="qrMqttServer" type="text" maxlength="127" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowMqttUser">
+                <label class="col-xs-4 side-right" for="qrMqttUser" data-trans="remote_qrzl_mqtt_user"></label>
+                <div class="col-xs-5"><input id="qrMqttUser" type="text" maxlength="127" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowMqttPass">
+                <label class="col-xs-4 side-right" for="qrMqttPass" data-trans="remote_qrzl_mqtt_pass"></label>
+                <div class="col-xs-5"><input id="qrMqttPass" type="text" maxlength="127" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowVsimIp">
+                <label class="col-xs-4 side-right" for="qrVsimIp" data-trans="remote_qrzl_vsim_ip"></label>
+                <div class="col-xs-5"><input id="qrVsimIp" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowVsimPort">
+                <label class="col-xs-4 side-right" for="qrVsimPort" data-trans="remote_qrzl_vsim_port"></label>
+                <div class="col-xs-3"><input id="qrVsimPort" type="text" maxlength="5" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowAuth">
+                <label class="col-xs-4 side-right" for="qrAuth" data-trans="remote_qrzl_auth_switch"></label>
+                <div class="col-xs-3"><select id="qrAuth" class="form-control"></select></div>
+              </div>
+              <div class="row form-group" id="qrRowDisconn">
+                <label class="col-xs-4 side-right" for="qrDisconn" data-trans="remote_qrzl_net_disconnect"></label>
+                <div class="col-xs-3"><select id="qrDisconn" class="form-control"></select></div>
+              </div>
+              <div class="row form-group" id="qrRowBand">
+                <label class="col-xs-4 side-right" for="qrBand" data-trans="remote_qrzl_band_auto"></label>
+                <div class="col-xs-3"><select id="qrBand" class="form-control"></select></div>
+              </div>
+              <div class="row form-group" id="qrRowLimitDown">
+                <label class="col-xs-4 side-right" for="qrLimitDown" data-trans="remote_qrzl_limit_down"></label>
+                <div class="col-xs-3"><input id="qrLimitDown" type="text" maxlength="9" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowLimitUp">
+                <label class="col-xs-4 side-right" for="qrLimitUp" data-trans="remote_qrzl_limit_up"></label>
+                <div class="col-xs-3"><input id="qrLimitUp" type="text" maxlength="9" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="qrRowOtaUrl">
+                <label class="col-xs-4 side-right" for="qrOtaUrl" data-trans="remote_qrzl_ota_url"></label>
+                <div class="col-xs-7"><input id="qrOtaUrl" type="text" maxlength="255" autocomplete="off" class="form-control"/></div>
+              </div>
             </div>
             <div class="row form-group">
               <label class="col-xs-4 side-right" data-trans="baseband_status"></label>
@@ -94,7 +166,7 @@
           </div>
           <div class="form-note">
             <div class="notes-title">&nbsp;</div>
-            <ul class="notes-content"><li id="remoteNoteSzxf" data-trans="remote_note"></li><li id="remoteNoteRemo" data-trans="remote_note_remo" style="display:none;"></li></ul>
+            <ul class="notes-content"><li id="remoteNoteSzxf" data-trans="remote_note"></li><li id="remoteNoteRemo" data-trans="remote_note_remo" style="display:none;"></li><li id="remoteNoteQrzl" data-trans="remote_note_qrzl" style="display:none;"></li></ul>
           </div>
         </div>
       <div class="form-body margin-top-20" id="mqttSection" style="display:none;">

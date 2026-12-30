@@ -98,6 +98,42 @@ static int auth_whitelist_valid(const char *s) {
     return 1;
 }
 
+/* QRZL cloud-control field validation. */
+static const char *const QRZL_PROTO_STD[] = { "", "NONE", "MQTT", 0 };
+static const char *const QRZL_PROTO_EXT[] = {
+    "", "NONE", "HTTP", "MQTT", "XLX", "HMM_MQTT", "QC_HTTP_POST", "CS_HTTP", 0
+};
+static const char *const QRZL_HTTP_TYPES[] = {
+    "", "QICHENG", "XUNJI", "MY", "LD", "JIULING", "XINPU", "XUNYOU", 0
+};
+static const char *const QRZL_MQTT_TYPES[] = { "", "MQTT_TYPE_1", "KY", 0 };
+
+static int qrzl_enum_ok(const char *s, const char *const *opts) {
+    int i;
+    for (i = 0; opts[i]; i++) { if (seq(s, opts[i]) == 0) return 1; }
+    return 0;
+}
+
+static int qrzl_ident_ok(const char *s, int maxlen, int allow_empty) {
+    int n = 0;
+    if (!s || !*s) return allow_empty;
+    while (*s) {
+        unsigned char c = (unsigned char)*s++;
+        if (c < 0x21 || c > 0x7e) return 0;
+        n++;
+    }
+    return n <= maxlen;
+}
+
+/* Accept the current NV value even when it is outside the allowed list, so
+ * saving an untouched page never fails on legacy/out-of-range values. */
+static int qrzl_same_cur(const char *nvkey, const char *val) {
+    char cur[48];
+    cur[0] = 0;
+    nv_get(nvkey, cur, (int)sizeof(cur));
+    return cur[0] && seq(cur, val) == 0;
+}
+
 /* Discard unread request body so the error response is not lost to a TCP reset. */
 static void drain_body(int cfd, const char *body, int buffered, int total) {
     char sink[2048];
@@ -450,6 +486,16 @@ void handle_client(int cfd, const char *client_ip) {
             state = running ? "running" : "stopped";
             enabled_bool = remote_remo_enabled();
             remote_remo_proc_log(rlog, (int)sizeof(rlog));
+        } else if (mode == REMOTE_MODE_QRZL) {
+            int est;
+            mode_name = "qrzl";
+            avail = remote_qrzl_available();
+            starting = 0;
+            running = avail ? remote_qrzl_running(&pid, psline, (int)sizeof(psline)) : 0;
+            state = running ? "running" : "stopped";
+            est = remote_qrzl_enabled_state();
+            enabled_bool = (est >= 0) ? (est == 1) : running;
+            remote_qrzl_proc_log(rlog, (int)sizeof(rlog));
         } else {
             nv_get("terminal_mgmt_enable", en, (int)sizeof(en));
             nv_get("TM_SERVER_NAME", name, (int)sizeof(name));
@@ -493,7 +539,13 @@ void handle_client(int cfd, const char *client_ip) {
         jp = append_int(jp, running ? pid : 0);
         jp = append(jp, ",\"ps\":\"");
         jp = append_json_esc(jp, running ? psline : "");
-        jp = append(jp, "\",\"log\":\"");
+        jp = append(jp, "\"");
+        if (mode == REMOTE_MODE_QRZL) {
+            static char qx[6144];
+            remote_qrzl_json(qx, (int)sizeof(qx));
+            jp = append(jp, qx);
+        }
+        jp = append(jp, ",\"log\":\"");
         jp = append_json_esc(jp, rlog);
         jp = append(jp, "\"}");
         *jp = 0;
@@ -522,6 +574,86 @@ void handle_client(int cfd, const char *client_ip) {
             if (!port[0]) get_param(body, "server_port", port, (int)sizeof(port));
         }
         if (seq(en, "0") != 0 && seq(en, "1") != 0) { send_err(cfd, "invalid_enabled"); sys_close(cfd); return; }
+        if (mode == REMOTE_MODE_QRZL) {
+            struct qrzl_set qs;
+            struct qrzl_caps qc;
+            char protocol[24], htype[40], hpath[256], ival[16], hcs[256];
+            char mtype[24], msrv[160], muser[160], mpass[160], vip[80], vport[16];
+            char asw[16], dis[16], bsw[16], ldown[16], lup[16], ourl[256];
+            int has[17];
+            long vp;
+            memset(has, 0, sizeof(has));
+#define QGET(i, nm, buf) do { \
+        (buf)[0] = 0; \
+        if (query && get_param(query, nm, (buf), (int)sizeof(buf)) == 0) has[i] = 1; \
+        else if (body && get_param(body, nm, (buf), (int)sizeof(buf)) == 0) has[i] = 1; \
+    } while (0)
+            QGET(0, "protocol_type", protocol);
+            QGET(1, "http_request_type", htype);
+            QGET(2, "http_path", hpath);
+            QGET(3, "request_interval", ival);
+            QGET(4, "http_cs_result_path", hcs);
+            QGET(5, "mqtt_type", mtype);
+            QGET(6, "mqtt_server", msrv);
+            QGET(7, "mqtt_username", muser);
+            QGET(8, "mqtt_password", mpass);
+            QGET(9, "vsim_cloud_ip", vip);
+            QGET(10, "vsim_cloud_port", vport);
+            QGET(11, "authentic_switch", asw);
+            QGET(12, "user_net_disconnect", dis);
+            QGET(13, "lte_band_auto_switch", bsw);
+            QGET(14, "limit_down_speed", ldown);
+            QGET(15, "limit_up_speed", lup);
+            QGET(16, "ota_check_url", ourl);
+#undef QGET
+            remote_qrzl_caps(&qc);
+            if (has[0] &&
+                !qrzl_enum_ok(protocol, (qc.http_type || qc.http_path || qc.http_cs) ? QRZL_PROTO_EXT : QRZL_PROTO_STD) &&
+                !qrzl_same_cur("qrzl_cloud_protocol_type", protocol)) { send_err(cfd, "invalid_protocol_type"); sys_close(cfd); return; }
+            if (has[1] && !qrzl_enum_ok(htype, QRZL_HTTP_TYPES) && !qrzl_same_cur("qrzl_cloud_http_request_type", htype)) { send_err(cfd, "invalid_http_request_type"); sys_close(cfd); return; }
+            if (has[2] && !qrzl_ident_ok(hpath, 255, 1)) { send_err(cfd, "invalid_http_path"); sys_close(cfd); return; }
+            if (has[3] && ival[0] && !digits_only(ival, 1, 9)) { send_err(cfd, "invalid_request_interval"); sys_close(cfd); return; }
+            if (has[4] && !qrzl_ident_ok(hcs, 255, 1)) { send_err(cfd, "invalid_http_cs_result_path"); sys_close(cfd); return; }
+            if (has[5] && !qrzl_enum_ok(mtype, QRZL_MQTT_TYPES) && !qrzl_same_cur("qrzl_cloud_mqtt_type", mtype)) { send_err(cfd, "invalid_mqtt_type"); sys_close(cfd); return; }
+            if (has[6] && !qrzl_ident_ok(msrv, 127, 1)) { send_err(cfd, "invalid_mqtt_server"); sys_close(cfd); return; }
+            if (has[7] && !qrzl_ident_ok(muser, 127, 1)) { send_err(cfd, "invalid_mqtt_username"); sys_close(cfd); return; }
+            if (has[8] && !qrzl_ident_ok(mpass, 127, 1)) { send_err(cfd, "invalid_mqtt_password"); sys_close(cfd); return; }
+            if (has[9] && !qrzl_ident_ok(vip, 63, 1)) { send_err(cfd, "invalid_vsim_ip"); sys_close(cfd); return; }
+            if (has[10] && vport[0]) {
+                if (!digits_only(vport, 1, 5)) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+                vp = parse_dec(vport);
+                if (vp < 1 || vp > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+            }
+            if (has[11] && seq(asw, "0") != 0 && seq(asw, "1") != 0 && !qrzl_same_cur("qrzl_cloud_authentic_switch", asw)) { send_err(cfd, "invalid_switch"); sys_close(cfd); return; }
+            if (has[12] && seq(dis, "0") != 0 && seq(dis, "1") != 0 && !qrzl_same_cur("qrzl_user_net_disconn", dis)) { send_err(cfd, "invalid_switch"); sys_close(cfd); return; }
+            if (has[13] && seq(bsw, "0") != 0 && seq(bsw, "1") != 0 && !qrzl_same_cur("qrzl_lte_band_auto_switch", bsw)) { send_err(cfd, "invalid_switch"); sys_close(cfd); return; }
+            if (has[14] && ldown[0] && !digits_only(ldown, 1, 9)) { send_err(cfd, "invalid_speed"); sys_close(cfd); return; }
+            if (has[15] && lup[0] && !digits_only(lup, 1, 9)) { send_err(cfd, "invalid_speed"); sys_close(cfd); return; }
+            if (has[16] && !qrzl_ident_ok(ourl, 255, 1)) { send_err(cfd, "invalid_ota_url"); sys_close(cfd); return; }
+            memset(&qs, 0, sizeof(qs));
+            qs.enabled = en;
+            if (has[0]) qs.protocol_type = protocol;
+            if (has[1]) qs.http_request_type = htype;
+            if (has[2]) qs.http_path = hpath;
+            if (has[3]) qs.request_interval = ival;
+            if (has[4]) qs.http_cs_result_path = hcs;
+            if (has[5]) qs.mqtt_type = mtype;
+            if (has[6]) qs.mqtt_server = msrv;
+            if (has[7]) qs.mqtt_username = muser;
+            if (has[8]) qs.mqtt_password = mpass;
+            if (has[9]) qs.vsim_cloud_ip = vip;
+            if (has[10]) qs.vsim_cloud_port = vport;
+            if (has[11]) qs.authentic_switch = asw;
+            if (has[12]) qs.user_net_disconnect = dis;
+            if (has[13]) qs.lte_band_auto_switch = bsw;
+            if (has[14]) qs.limit_down_speed = ldown;
+            if (has[15]) qs.limit_up_speed = lup;
+            if (has[16]) qs.ota_check_url = ourl;
+            if (remote_qrzl_set(&qs) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
+            logmsg("[z39webd] remote qrzl set ok\n");
+            send_json(cfd, 200, "{\"result\":\"success\"}");
+            sys_close(cfd); return;
+        }
         if (mode == REMOTE_MODE_REMO) {
             /* REMO allows empty host / path / port (written as empty to NV);
              * zte_ufi falls back or fails DM init itself when they are empty */

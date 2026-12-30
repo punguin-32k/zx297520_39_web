@@ -44,12 +44,17 @@ static const char *const szxf_keys[] = {
  * backend (and its web page rendering) via optimize_active(). */
 static const char *const remo_keys[] = { 0 };
 
+/* QRZL profile carries no stock NV overrides: it selects the QRZL cloud
+ * control configuration backend (qrzl_app / qrzl_vsim) via optimize_active(). */
+static const char *const qrzl_keys[] = { 0 };
+
 static const struct opt_profile g_opt_profiles[] = {
     { "szxf", szxf_keys },
     { "remo", remo_keys },
     { "remo-a", remo_keys },
     { "remo-b", remo_keys },
     { "remo-c", remo_keys },
+    { "qrzl", qrzl_keys },
     { 0, 0 }
 };
 

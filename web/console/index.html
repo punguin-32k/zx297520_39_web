@@ -352,9 +352,30 @@
               </select>
             </div>
           </div>
-          <div class="form-row"><label for="remoteName">服务器域名</label><div class="field-wrap"><input type="text" id="remoteName" maxlength="128" autocomplete="off"></div></div>
-          <div class="form-row"><label for="remoteUri" id="remoteUriLabel">服务器地址</label><div class="field-wrap"><input type="text" id="remoteUri" maxlength="160" autocomplete="off"></div></div>
-          <div class="form-row"><label for="remotePort">服务器端口</label><div class="field-wrap"><input type="text" id="remotePort" maxlength="5" autocomplete="off"></div></div>
+          <div id="remoteSrvRows">
+            <div class="form-row"><label for="remoteName">服务器域名</label><div class="field-wrap"><input type="text" id="remoteName" maxlength="128" autocomplete="off"></div></div>
+            <div class="form-row"><label for="remoteUri" id="remoteUriLabel">服务器地址</label><div class="field-wrap"><input type="text" id="remoteUri" maxlength="160" autocomplete="off"></div></div>
+            <div class="form-row"><label for="remotePort">服务器端口</label><div class="field-wrap"><input type="text" id="remotePort" maxlength="5" autocomplete="off"></div></div>
+          </div>
+          <div id="qrzlBox" style="display:none;">
+            <div class="form-row" id="qrRowProto"><label for="qrProto">云控协议</label><div class="inline"><select id="qrProto"></select></div></div>
+            <div class="form-row" id="qrRowHttpType"><label for="qrHttpType">云控平台类型</label><div class="inline"><select id="qrHttpType"></select></div></div>
+            <div class="form-row" id="qrRowHttpPath"><label for="qrHttpPath">HTTP 请求地址</label><div class="field-wrap"><input type="text" id="qrHttpPath" maxlength="255" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowInterval"><label for="qrInterval">请求间隔（秒）</label><div class="field-wrap"><input type="text" id="qrInterval" maxlength="9" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowHttpCs"><label for="qrHttpCs">CS 结果上报地址</label><div class="field-wrap"><input type="text" id="qrHttpCs" maxlength="255" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowMqttType"><label for="qrMqttType">MQTT 类型</label><div class="inline"><select id="qrMqttType"></select></div></div>
+            <div class="form-row" id="qrRowMqttServer"><label for="qrMqttServer">MQTT 服务器</label><div class="field-wrap"><input type="text" id="qrMqttServer" maxlength="127" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowMqttUser"><label for="qrMqttUser">MQTT 用户名</label><div class="field-wrap"><input type="text" id="qrMqttUser" maxlength="127" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowMqttPass"><label for="qrMqttPass">MQTT 密码</label><div class="field-wrap"><input type="text" id="qrMqttPass" maxlength="127" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowVsimIp"><label for="qrVsimIp">云卡平台服务器</label><div class="field-wrap"><input type="text" id="qrVsimIp" maxlength="63" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowVsimPort"><label for="qrVsimPort">云卡平台端口</label><div class="field-wrap"><input type="text" id="qrVsimPort" maxlength="5" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowAuth"><label for="qrAuth">二次认证开关</label><div class="inline"><select id="qrAuth"></select></div></div>
+            <div class="form-row" id="qrRowDisconn"><label for="qrDisconn">断开用户网络</label><div class="inline"><select id="qrDisconn"></select></div></div>
+            <div class="form-row" id="qrRowBand"><label for="qrBand">频段自动切换</label><div class="inline"><select id="qrBand"></select></div></div>
+            <div class="form-row" id="qrRowLimitDown"><label for="qrLimitDown">下行限速（Kbps）</label><div class="field-wrap"><input type="text" id="qrLimitDown" maxlength="9" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowLimitUp"><label for="qrLimitUp">上行限速（Kbps）</label><div class="field-wrap"><input type="text" id="qrLimitUp" maxlength="9" autocomplete="off"></div></div>
+            <div class="form-row" id="qrRowOtaUrl"><label for="qrOtaUrl">OTA 检测地址</label><div class="field-wrap"><input type="text" id="qrOtaUrl" maxlength="255" autocomplete="off"></div></div>
+          </div>
           <div class="form-row"><label>状态</label><div class="field-wrap"><div id="remoteMsg" class="msg"></div></div></div>
           <div class="form-row top" id="remoteLogRow" style="display:none;">
             <label>运行日志</label>

@@ -257,9 +257,50 @@ int ttl_boot_apply(void);
 #define REMOTE_MODE_NONE 0
 #define REMOTE_MODE_SZXF 1
 #define REMOTE_MODE_REMO 2
+#define REMOTE_MODE_QRZL 3
 #define REMOTE_REMO_GEN_A 1
 #define REMOTE_REMO_GEN_B 2
 #define REMOTE_REMO_GEN_C 3
+
+/* QRZL cloud-control binary capabilities (which qrzl_* / vsim_* NV keys the
+ * installed qrzl_app or qrzl_vsim binary actually reads). */
+struct qrzl_caps {
+    int proto;
+    int http_type;
+    int http_path;
+    int http_interval;
+    int http_cs;
+    int mqtt_type;
+    int mqtt_srv;
+    int vsim;
+    int auth;
+    int disconn;
+    int limit;
+    int band;
+    int ota_url;
+};
+
+/* QRZL settings passed to remote_qrzl_set(); NULL fields are left untouched. */
+struct qrzl_set {
+    const char *enabled;
+    const char *protocol_type;
+    const char *http_request_type;
+    const char *http_path;
+    const char *request_interval;
+    const char *http_cs_result_path;
+    const char *mqtt_type;
+    const char *mqtt_server;
+    const char *mqtt_username;
+    const char *mqtt_password;
+    const char *vsim_cloud_ip;
+    const char *vsim_cloud_port;
+    const char *authentic_switch;
+    const char *user_net_disconnect;
+    const char *lte_band_auto_switch;
+    const char *limit_down_speed;
+    const char *limit_up_speed;
+    const char *ota_check_url;
+};
 int remote_mode(void);
 const char *remote_mode_name(void);
 int remote_available(void);
@@ -292,6 +333,15 @@ const char *remote_fota_client_path(void);
 int remote_fota_running(int *pid, char *psline, int psz);
 int remote_fota_set(const char *host, const char *port, const char *update_mode, const char *interval_day, const char *allow_roaming);
 int remote_fota_proc_log(char *out, int maxn);
+int remote_qrzl_available(void);
+const char *remote_qrzl_prog_path(void);
+int remote_qrzl_is_vsim(void);
+void remote_qrzl_caps(struct qrzl_caps *c);
+int remote_qrzl_running(int *pid, char *psline, int psz);
+int remote_qrzl_enabled_state(void);
+int remote_qrzl_set(const struct qrzl_set *s);
+void remote_qrzl_proc_log(char *out, int maxn);
+void remote_qrzl_json(char *out, int maxn);
 
 /* tm.c */
 void tm_supervise_main(void);

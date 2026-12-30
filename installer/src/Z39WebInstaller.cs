@@ -420,7 +420,7 @@ namespace Z39Web
         {
             if (Dev == null) { return; }
             if (Dev.IsSzxf) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
-            else if (Dev.IsQrzl) { Say("检测到 qrzl SDK (MZ805)：启动参数不附加 -o（使用基础 MZ805 功能）"); }
+            else if (Dev.IsQrzl) { Say("检测到 QRZL SDK：启动参数附加 -o qrzl（启用 QRZL 云控配置）"); }
             else if (Dev.IsRemo) { Say("检测到 REMO/UFI SDK：启动参数附加 -o remo（启用 REMO DM 远控配置）"); }
         }
 
@@ -813,7 +813,7 @@ namespace Z39Web
             bool remoHost = o.IndexOf("REMO_HOST_YES") >= 0;
             Dev.IsRemo = !Dev.IsSzxf && !Dev.IsQrzl && (remoSn.Length > 0 || remoWeb || remoHost);
             Dev.Sdk = Dev.IsSzxf ? "ZX297520 szxf SDK (zcgmi=SZXF)"
-                : (Dev.IsQrzl ? "ZX297520 qrzl SDK"
+                : (Dev.IsQrzl ? "ZX297520 QRZL SDK"
                 : (Dev.IsRemo ? "ZX297520 REMO/UFI SDK"
                 : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK")));
 
@@ -1107,7 +1107,7 @@ namespace Z39Web
                 }
             }
             string o;
-            string optArg = Dev.IsSzxf ? " -o szxf" : (Dev.IsRemo ? " -o remo" : "");
+            string optArg = Dev.IsSzxf ? " -o szxf" : (Dev.IsRemo ? " -o remo" : (Dev.IsQrzl ? " -o qrzl" : ""));
             Say("开始安装 zte_39_web(v" + Tools.Version + ")，请勿断开 USB 连接");
             if (Dev.RootFs == "squashfs") { return InstallSquashFs(S, payload, optArg, out err); }
             SayOptArg();

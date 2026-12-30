@@ -94,7 +94,40 @@
  *    device reboot (same as the stock OTA page). remo_fota_se_enable /
  *    fota_dm_enable / remo_fota_watchdog_enable are never touched: /etc/rc
  *    checks /mnt/userdata/bin/<service> when they are 1 and resets +
- *    reboots when missing, while the default branch always starts it. */
+ *    reboots when missing, while the default branch always starts it.
+ *
+ *  - qrzl (-o qrzl): the QRZL cloud-control client, either qrzl_app (normal
+ *    devices, e.g. MZ805 /mnt/oem/bin/qrzl_app, DL801 /mnt/oem/bin/qrzl_app,
+ *    DZ801 /bin/qrzl_app) or qrzl_vsim (cloud SIM devices, e.g. MZ804
+ *    /mnt/oem/bin/qrzl_vsim). Only the NV keys actually referenced by the
+ *    installed binary are exposed and written (capability scan); jh_* keys
+ *    and other non-QRZL components are never touched:
+ *      qrzl_cloud_protocol_type          cloud protocol (MZ805: NONE/MQTT;
+ *                                        DZ801: HTTP/MQTT/XLX/HMM_MQTT/
+ *                                        QC_HTTP_POST/CS_HTTP)
+ *      qrzl_cloud_http_request_type      DZ801 HTTP platform type
+ *      qrzl_cloud_http_path              DZ801 HTTP request path
+ *      qrzl_cloud_request_interval_time  DZ801 request interval (s, 0 -> 300)
+ *      qrzl_cloud_http_cs_result_path    DZ801 CS_HTTP result path
+ *      qrzl_cloud_mqtt_type              DZ801 MQTT_TYPE_1 / KY
+ *      qrzl_cloud_mqtt_server / username / password   DZ801 broker settings
+ *      vsim_cloud_ip / vsim_cloud_port   qrzl_vsim cloud SIM server
+ *                                        (default dmp.momi-iot.com:80)
+ *      qrzl_cloud_authentic_switch       secondary-auth / portal switch
+ *      qrzl_user_net_disconn             disconnect client network switch
+ *      qrzl_lte_band_auto_switch         automatic band switching
+ *      qrzl_limit_down_speed / qrzl_limit_up_speed    tc rate limits (Kbps)
+ *      qrzl_ota_check_update_status_url  OEM OTA check URL
+ *    The device control endpoint http://devcontrol.szqrzl.com/api/device_push/
+ *    status is hard-coded in every variant and cannot be changed through NV;
+ *    qrzl_cloud_protocol_type only controls the business cloud thread.
+ *    The programs read NV at startup. Because stock /etc/rc starts them
+ *    unconditionally on some variants (or not at all, e.g. MZ805) and there
+ *    is no stock enable key, the on/off choice lives in /etc_rw/z39_qrzl.conf
+ *    (enabled=1/0; file absent keeps the stock boot behaviour). Saving writes
+ *    NV + nv save, records the state, stops the running program and starts it
+ *    again when enabled; at boot the saved state is enforced after a delay
+ *    (kill when disabled, start when enabled and not running yet). */
 
 #define REMO_DM_MSG_KEY_OLD 5468
 #define REMO_DM_MSG_KEY_NEW 5469
@@ -163,6 +196,8 @@ static const char *const REMOTE_FOTA_PROCS[] = {
 };
 
 static int remote_mqtt_kill_all(void);
+static int remote_daemon_start(const char *path);
+static int remote_qrzl_kill_all(void);
 
 /* host binary markers, scanned in a single pass */
 #define REMO_SCAN_N 6
@@ -438,6 +473,7 @@ int remote_mode(void) {
         return REMOTE_MODE_REMO;
     }
     if (seq(p, "szxf") == 0) return REMOTE_MODE_SZXF;
+    if (seq(p, "qrzl") == 0) return REMOTE_MODE_QRZL;
     return REMOTE_MODE_NONE;
 }
 
@@ -445,6 +481,7 @@ const char *remote_mode_name(void) {
     int m = remote_mode();
     if (m == REMOTE_MODE_SZXF) return "szxf";
     if (m == REMOTE_MODE_REMO) return "remo";
+    if (m == REMOTE_MODE_QRZL) return "qrzl";
     return "";
 }
 
@@ -473,6 +510,29 @@ void remote_boot_adopt(void) {
             remote_mqtt_kill_all();
             sys_sleep_ms(2000);
             if (!remote_mqtt_enabled()) remote_mqtt_kill_all();
+        }
+        sys_exit(0);
+    }
+    if (mode == REMOTE_MODE_QRZL) {
+        /* Only act when the user saved the QRZL page before (state file set):
+         * enabled=0 kills the stock-started qrzl_app/qrzl_vsim after boot;
+         * enabled=1 starts it when the firmware does not (e.g. MZ805). */
+        int est = remote_qrzl_enabled_state();
+        if (est < 0) return;
+        pid = sc6(SYS_fork, 0, 0, 0, 0, 0, 0);
+        if (pid != 0) return;
+        if (g_listen_fd >= 0) sys_close(g_listen_fd);
+        if (g_lock_fd >= 0) sys_close(g_lock_fd);
+        sys_sleep_ms(est == 0 ? 6000 : 8000);
+        if (est == 0) {
+            if (remote_qrzl_enabled_state() == 0) {
+                remote_qrzl_kill_all();
+                sys_sleep_ms(2000);
+                if (remote_qrzl_enabled_state() == 0) remote_qrzl_kill_all();
+            }
+        } else if (remote_qrzl_enabled_state() == 1 && !remote_qrzl_running(0, 0, 0)) {
+            const char *prog = remote_qrzl_prog_path();
+            if (prog[0]) remote_daemon_start(prog);
         }
         sys_exit(0);
     }
@@ -1257,4 +1317,329 @@ int remote_fota_proc_log(char *out, int maxn) {
     argv[3] = 0;
     run_capture(argv, out, maxn);
     return 0;
+}
+
+/* --- QRZL cloud control (qrzl_app / qrzl_vsim) helpers --- */
+
+#define QRZL_STATE_PATH "/etc_rw/z39_qrzl.conf"
+
+/* qrzl_app = normal devices (MZ805/DL801 /mnt/oem/bin, DZ801 /bin);
+ * qrzl_vsim = cloud SIM devices (MZ804 /mnt/oem/bin). */
+static const char *const QRZL_APP_PATHS[] = {
+    "/mnt/oem/bin/qrzl_app", "/bin/qrzl_app", "/sbin/qrzl_app", "/usr/bin/qrzl_app", 0
+};
+static const char *const QRZL_VSIM_PATHS[] = {
+    "/mnt/oem/bin/qrzl_vsim", "/bin/qrzl_vsim", "/sbin/qrzl_vsim", "/usr/bin/qrzl_vsim", 0
+};
+static const char *const QRZL_PROCS[] = { "qrzl_app", "qrzl_vsim", 0 };
+
+struct qrzl_fw {
+    int ready;
+    int found;
+    int vsim;
+    const char *path;
+    struct qrzl_caps caps;
+};
+static struct qrzl_fw g_qrzl;
+
+static void remote_qrzl_load(void) {
+    int i;
+    if (g_qrzl.ready) return;
+    memset(&g_qrzl, 0, (unsigned)sizeof(g_qrzl));
+    g_qrzl.ready = 1;
+    for (i = 0; QRZL_APP_PATHS[i]; i++) {
+        if (remote_file_exists(QRZL_APP_PATHS[i])) {
+            g_qrzl.found = 1;
+            g_qrzl.path = QRZL_APP_PATHS[i];
+            break;
+        }
+    }
+    if (!g_qrzl.found) {
+        for (i = 0; QRZL_VSIM_PATHS[i]; i++) {
+            if (remote_file_exists(QRZL_VSIM_PATHS[i])) {
+                g_qrzl.found = 1;
+                g_qrzl.vsim = 1;
+                g_qrzl.path = QRZL_VSIM_PATHS[i];
+                break;
+            }
+        }
+    }
+    if (g_qrzl.found) {
+        const char *p = g_qrzl.path;
+        g_qrzl.caps.proto = remote_file_contains(p, "qrzl_cloud_protocol_type");
+        g_qrzl.caps.http_type = remote_file_contains(p, "qrzl_cloud_http_request_type");
+        g_qrzl.caps.http_path = remote_file_contains(p, "qrzl_cloud_http_path");
+        g_qrzl.caps.http_interval = remote_file_contains(p, "qrzl_cloud_request_interval_time");
+        g_qrzl.caps.http_cs = remote_file_contains(p, "qrzl_cloud_http_cs_result_path");
+        g_qrzl.caps.mqtt_type = remote_file_contains(p, "qrzl_cloud_mqtt_type");
+        g_qrzl.caps.mqtt_srv = remote_file_contains(p, "qrzl_cloud_mqtt_server");
+        g_qrzl.caps.vsim = remote_file_contains(p, "vsim_cloud_ip");
+        g_qrzl.caps.auth = remote_file_contains(p, "qrzl_cloud_authentic_switch");
+        g_qrzl.caps.disconn = remote_file_contains(p, "qrzl_user_net_disconn");
+        g_qrzl.caps.limit = remote_file_contains(p, "qrzl_limit_down_speed");
+        g_qrzl.caps.band = remote_file_contains(p, "qrzl_lte_band_auto_switch");
+        g_qrzl.caps.ota_url = remote_file_contains(p, "qrzl_ota_check_update_status_url");
+    }
+}
+
+int remote_qrzl_available(void) {
+    remote_qrzl_load();
+    return g_qrzl.found;
+}
+
+const char *remote_qrzl_prog_path(void) {
+    remote_qrzl_load();
+    return g_qrzl.found ? g_qrzl.path : "";
+}
+
+int remote_qrzl_is_vsim(void) {
+    remote_qrzl_load();
+    return g_qrzl.vsim;
+}
+
+void remote_qrzl_caps(struct qrzl_caps *c) {
+    remote_qrzl_load();
+    if (c) *c = g_qrzl.caps;
+}
+
+int remote_qrzl_running(int *pid, char *psline, int psz) {
+    char line[256];
+    int p = 0;
+    if (pid) *pid = 0;
+    if (psz > 0 && psline) psline[0] = 0;
+    if (remote_probe_any(QRZL_PROCS, line, (int)sizeof(line), &p)) {
+        remote_fill_proc(line, p, pid, psline, psz);
+        return 1;
+    }
+    return 0;
+}
+
+static int remote_qrzl_kill_all(void) {
+    int n = remote_ps_kill_grep("qrzl_app|qrzl_vsim", 15);
+    sys_sleep_ms(200);
+    n += remote_ps_kill_grep("qrzl_app|qrzl_vsim", 9);
+    return n;
+}
+
+/* -1: no state file (stock boot behaviour), 0: disabled, 1: enabled */
+int remote_qrzl_enabled_state(void) {
+    char buf[128];
+    int n = read_file_all(QRZL_STATE_PATH, buf, (int)sizeof(buf));
+    if (n <= 0) return -1;
+    if (sfind(buf, "enabled=0") >= 0) return 0;
+    if (sfind(buf, "enabled=1") >= 0) return 1;
+    return -1;
+}
+
+int remote_qrzl_set(const struct qrzl_set *s) {
+    int fails = 0, on;
+    const char *prog;
+    if (!s || (seq(s->enabled, "0") != 0 && seq(s->enabled, "1") != 0)) return -1;
+    remote_qrzl_load();
+    on = seq(s->enabled, "1") == 0;
+    if (s->protocol_type && g_qrzl.caps.proto) {
+        if (remote_nv_set("qrzl_cloud_protocol_type", s->protocol_type) != 0) fails++;
+    }
+    if (s->http_request_type && g_qrzl.caps.http_type) {
+        if (remote_nv_set("qrzl_cloud_http_request_type", s->http_request_type) != 0) fails++;
+    }
+    if (s->http_path && g_qrzl.caps.http_path) {
+        if (remote_nv_set("qrzl_cloud_http_path", s->http_path) != 0) fails++;
+    }
+    if (s->request_interval && g_qrzl.caps.http_interval) {
+        if (remote_nv_set("qrzl_cloud_request_interval_time", s->request_interval) != 0) fails++;
+    }
+    if (s->http_cs_result_path && g_qrzl.caps.http_cs) {
+        if (remote_nv_set("qrzl_cloud_http_cs_result_path", s->http_cs_result_path) != 0) fails++;
+    }
+    if (s->mqtt_type && g_qrzl.caps.mqtt_type) {
+        if (remote_nv_set("qrzl_cloud_mqtt_type", s->mqtt_type) != 0) fails++;
+    }
+    if (s->mqtt_server && g_qrzl.caps.mqtt_srv) {
+        if (remote_nv_set("qrzl_cloud_mqtt_server", s->mqtt_server) != 0) fails++;
+    }
+    if (s->mqtt_username && g_qrzl.caps.mqtt_srv) {
+        if (remote_nv_set("qrzl_cloud_mqtt_username", s->mqtt_username) != 0) fails++;
+    }
+    if (s->mqtt_password && g_qrzl.caps.mqtt_srv) {
+        if (remote_nv_set("qrzl_cloud_mqtt_password", s->mqtt_password) != 0) fails++;
+    }
+    if (s->vsim_cloud_ip && g_qrzl.caps.vsim) {
+        if (remote_nv_set("vsim_cloud_ip", s->vsim_cloud_ip) != 0) fails++;
+    }
+    if (s->vsim_cloud_port && g_qrzl.caps.vsim) {
+        if (remote_nv_set("vsim_cloud_port", s->vsim_cloud_port) != 0) fails++;
+    }
+    if (s->authentic_switch && g_qrzl.caps.auth) {
+        if (remote_nv_set("qrzl_cloud_authentic_switch", s->authentic_switch) != 0) fails++;
+    }
+    if (s->user_net_disconnect && g_qrzl.caps.disconn) {
+        if (remote_nv_set("qrzl_user_net_disconn", s->user_net_disconnect) != 0) fails++;
+    }
+    if (s->lte_band_auto_switch && g_qrzl.caps.band) {
+        if (remote_nv_set("qrzl_lte_band_auto_switch", s->lte_band_auto_switch) != 0) fails++;
+    }
+    if (s->limit_down_speed && g_qrzl.caps.limit) {
+        if (remote_nv_set("qrzl_limit_down_speed", s->limit_down_speed) != 0) fails++;
+    }
+    if (s->limit_up_speed && g_qrzl.caps.limit) {
+        if (remote_nv_set("qrzl_limit_up_speed", s->limit_up_speed) != 0) fails++;
+    }
+    if (s->ota_check_url && g_qrzl.caps.ota_url) {
+        if (remote_nv_set("qrzl_ota_check_update_status_url", s->ota_check_url) != 0) fails++;
+    }
+    if (remote_nv_save() != 0) fails++;
+    if (write_file_all(QRZL_STATE_PATH, on ? "enabled=1\n" : "enabled=0\n", 10) != 0) fails++;
+    if (fails != 0) return -1;
+    remote_qrzl_kill_all();
+    if (on) {
+        prog = remote_qrzl_prog_path();
+        if (prog[0]) {
+            sys_sleep_ms(50);
+            if (remote_daemon_start(prog) != 0) return -1;
+        }
+    }
+    return 0;
+}
+
+void remote_qrzl_proc_log(char *out, int maxn) {
+    static char cmd[4096];
+    char *cp = cmd, psline[256];
+    int pid = 0, running, est;
+    char *argv[4];
+    if (maxn <= 1) return;
+    out[0] = 0;
+    running = remote_qrzl_running(&pid, psline, (int)sizeof(psline));
+    est = remote_qrzl_enabled_state();
+    cp = append(cp, "echo '[qrzl] prog=");
+    cp = append(cp, remote_qrzl_prog_path());
+    cp = append(cp, " variant=");
+    cp = append(cp, remote_qrzl_is_vsim() ? "vsim" : "app");
+    cp = append(cp, " enabled=");
+    cp = append_int(cp, est);
+    cp = append(cp, " pid=");
+    cp = append_int(cp, running ? pid : 0);
+    cp = append(cp, "'\n");
+    if (running && pid > 0) {
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline =='\n");
+        cp = append(cp, "tr '\\0' ' ' < /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status =='\n");
+        cp = append(cp, "grep -E '^(Name|State|Tgid|Pid|PPid|Threads|VmRSS|VmSize):' /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status 2>/dev/null\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan =='\n");
+        cp = append(cp, "cat /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== threads (task/*/comm) =='\n");
+        cp = append(cp, "for t in /proc/"); cp = append_int(cp, pid); cp = append(cp, "/task/*; do printf '%s ' ${t##*/}; cat $t/comm 2>/dev/null; done\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd =='\n");
+        cp = append(cp, "ls -l /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd 2>/dev/null | head -40\n");
+    } else {
+        cp = append(cp, "echo '== process =='\necho '(not running)'\n");
+    }
+    cp = append(cp, "echo '== qrzl nv =='\n");
+    cp = append(cp, "for k in qrzl_cloud_protocol_type qrzl_cloud_http_request_type qrzl_cloud_http_path qrzl_cloud_request_interval_time qrzl_cloud_http_cs_result_path qrzl_cloud_mqtt_type qrzl_cloud_mqtt_server qrzl_cloud_mqtt_username qrzl_cloud_mqtt_password vsim_cloud_ip vsim_cloud_port qrzl_cloud_authentic_switch qrzl_user_net_disconn qrzl_lte_band_auto_switch qrzl_limit_down_speed qrzl_limit_up_speed qrzl_ota_check_update_status_url qrzl_version qrzl_ota; do printf '%s=' \"$k\"; nv get $k 2>/dev/null; echo; done\n");
+    *cp = 0;
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = cmd;
+    argv[3] = 0;
+    run_capture(argv, out, maxn);
+}
+
+void remote_qrzl_json(char *out, int maxn) {
+    char proto[32], htype[40], hpath[300], ival[24], hcs[300], mtype[32];
+    char msrv[160], muser[160], mpass[160], vip[80], vport[16];
+    char asw[16], dis[16], bsw[16], ldown[24], lup[24], ourl[300], ver[80];
+    struct qrzl_caps c;
+    char *p = out;
+    (void)maxn;
+    if (maxn <= 0) return;
+    proto[0] = htype[0] = hpath[0] = ival[0] = hcs[0] = mtype[0] = 0;
+    msrv[0] = muser[0] = mpass[0] = vip[0] = vport[0] = 0;
+    asw[0] = dis[0] = bsw[0] = ldown[0] = lup[0] = ourl[0] = ver[0] = 0;
+    nv_get("qrzl_cloud_protocol_type", proto, (int)sizeof(proto));
+    nv_get("qrzl_cloud_http_request_type", htype, (int)sizeof(htype));
+    nv_get("qrzl_cloud_http_path", hpath, (int)sizeof(hpath));
+    nv_get("qrzl_cloud_request_interval_time", ival, (int)sizeof(ival));
+    nv_get("qrzl_cloud_http_cs_result_path", hcs, (int)sizeof(hcs));
+    nv_get("qrzl_cloud_mqtt_type", mtype, (int)sizeof(mtype));
+    nv_get("qrzl_cloud_mqtt_server", msrv, (int)sizeof(msrv));
+    nv_get("qrzl_cloud_mqtt_username", muser, (int)sizeof(muser));
+    nv_get("qrzl_cloud_mqtt_password", mpass, (int)sizeof(mpass));
+    nv_get("vsim_cloud_ip", vip, (int)sizeof(vip));
+    nv_get("vsim_cloud_port", vport, (int)sizeof(vport));
+    nv_get("qrzl_cloud_authentic_switch", asw, (int)sizeof(asw));
+    nv_get("qrzl_user_net_disconn", dis, (int)sizeof(dis));
+    nv_get("qrzl_lte_band_auto_switch", bsw, (int)sizeof(bsw));
+    nv_get("qrzl_limit_down_speed", ldown, (int)sizeof(ldown));
+    nv_get("qrzl_limit_up_speed", lup, (int)sizeof(lup));
+    nv_get("qrzl_ota_check_update_status_url", ourl, (int)sizeof(ourl));
+    nv_get("qrzl_version", ver, (int)sizeof(ver));
+    remote_qrzl_caps(&c);
+    p = append(p, ",\"variant\":\"");
+    p = append(p, remote_qrzl_is_vsim() ? "vsim" : "app");
+    p = append(p, "\",\"client\":\"");
+    p = append_json_esc(p, remote_qrzl_prog_path());
+    p = append(p, "\",\"version\":\"");
+    p = append_json_esc(p, ver);
+    p = append(p, "\",\"caps\":{\"proto\":");
+    p = append(p, c.proto ? "true" : "false");
+    p = append(p, ",\"http_type\":");
+    p = append(p, c.http_type ? "true" : "false");
+    p = append(p, ",\"http_path\":");
+    p = append(p, c.http_path ? "true" : "false");
+    p = append(p, ",\"http_interval\":");
+    p = append(p, c.http_interval ? "true" : "false");
+    p = append(p, ",\"http_cs\":");
+    p = append(p, c.http_cs ? "true" : "false");
+    p = append(p, ",\"mqtt_type\":");
+    p = append(p, c.mqtt_type ? "true" : "false");
+    p = append(p, ",\"mqtt_srv\":");
+    p = append(p, c.mqtt_srv ? "true" : "false");
+    p = append(p, ",\"vsim\":");
+    p = append(p, c.vsim ? "true" : "false");
+    p = append(p, ",\"auth\":");
+    p = append(p, c.auth ? "true" : "false");
+    p = append(p, ",\"disconn\":");
+    p = append(p, c.disconn ? "true" : "false");
+    p = append(p, ",\"limit\":");
+    p = append(p, c.limit ? "true" : "false");
+    p = append(p, ",\"band\":");
+    p = append(p, c.band ? "true" : "false");
+    p = append(p, ",\"ota_url\":");
+    p = append(p, c.ota_url ? "true" : "false");
+    p = append(p, "},\"cfg\":{\"protocol_type\":\"");
+    p = append_json_esc(p, proto);
+    p = append(p, "\",\"http_request_type\":\"");
+    p = append_json_esc(p, htype);
+    p = append(p, "\",\"http_path\":\"");
+    p = append_json_esc(p, hpath);
+    p = append(p, "\",\"request_interval\":\"");
+    p = append_json_esc(p, ival);
+    p = append(p, "\",\"http_cs_result_path\":\"");
+    p = append_json_esc(p, hcs);
+    p = append(p, "\",\"mqtt_type\":\"");
+    p = append_json_esc(p, mtype);
+    p = append(p, "\",\"mqtt_server\":\"");
+    p = append_json_esc(p, msrv);
+    p = append(p, "\",\"mqtt_username\":\"");
+    p = append_json_esc(p, muser);
+    p = append(p, "\",\"mqtt_password\":\"");
+    p = append_json_esc(p, mpass);
+    p = append(p, "\",\"vsim_cloud_ip\":\"");
+    p = append_json_esc(p, vip);
+    p = append(p, "\",\"vsim_cloud_port\":\"");
+    p = append_json_esc(p, vport);
+    p = append(p, "\",\"authentic_switch\":\"");
+    p = append_json_esc(p, asw);
+    p = append(p, "\",\"user_net_disconnect\":\"");
+    p = append_json_esc(p, dis);
+    p = append(p, "\",\"lte_band_auto_switch\":\"");
+    p = append_json_esc(p, bsw);
+    p = append(p, "\",\"limit_down_speed\":\"");
+    p = append_json_esc(p, ldown);
+    p = append(p, "\",\"limit_up_speed\":\"");
+    p = append_json_esc(p, lup);
+    p = append(p, "\",\"ota_check_url\":\"");
+    p = append_json_esc(p, ourl);
+    p = append(p, "\"}");
+    *p = 0;
 }
