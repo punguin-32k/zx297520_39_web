@@ -307,6 +307,7 @@ void handle_client(int cfd, const char *client_ip) {
         char en[8], name[160], uri[200], port[16], psline[256];
         const char *state;
         const char *mode_name = "szxf";
+        const char *gen_name = "";
         int pid = 0, running, starting, avail, mode, enabled_bool;
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
         mode = remote_mode();
@@ -315,6 +316,7 @@ void handle_client(int cfd, const char *client_ip) {
         rlog[0] = 0;
         if (mode == REMOTE_MODE_REMO) {
             mode_name = "remo";
+            gen_name = remote_remo_gen_name();
             nv_get("remo_dm_request_host", name, (int)sizeof(name));
             nv_get("remo_dm_request_path", uri, (int)sizeof(uri));
             nv_get("remo_dm_request_port", port, (int)sizeof(port));
@@ -342,6 +344,10 @@ void handle_client(int cfd, const char *client_ip) {
         }
         jp = append(jp, "{\"result\":\"success\",\"mode\":\"");
         jp = append(jp, mode_name);
+        if (gen_name[0]) {
+            jp = append(jp, "\",\"gen\":\"");
+            jp = append(jp, gen_name);
+        }
         jp = append(jp, "\",\"available\":");
         jp = append(jp, avail ? "true" : "false");
         jp = append(jp, ",\"enabled\":");

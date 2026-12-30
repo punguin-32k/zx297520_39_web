@@ -71,7 +71,10 @@ static void show_help(void) {
     logmsg("  -o, --optimize <profile> Apply the runtime profile and web NV overrides\n");
     logmsg("                          (profiles: szxf: band_select_enable=0,\n");
     logmsg("                          cstm_webui_bandselect=0, cstm_webui_imei=0,\n");
-    logmsg("                          cstm_webui_ttl=0; remo: REMO DM remote)\n");
+    logmsg("                          cstm_webui_ttl=0; remo: REMO DM remote with\n");
+    logmsg("                          automatic generation detection; remo-a /\n");
+    logmsg("                          remo-b / remo-c: force early / middle / late\n");
+    logmsg("                          REMO DM generation)\n");
 }
 
 static void cli_error(const char *msg, const char *arg) {

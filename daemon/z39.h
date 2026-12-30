@@ -248,6 +248,9 @@ int ttl_boot_apply(void);
 #define REMOTE_MODE_NONE 0
 #define REMOTE_MODE_SZXF 1
 #define REMOTE_MODE_REMO 2
+#define REMOTE_REMO_GEN_A 1
+#define REMOTE_REMO_GEN_B 2
+#define REMOTE_REMO_GEN_C 3
 int remote_mode(void);
 const char *remote_mode_name(void);
 int remote_available(void);
@@ -255,6 +258,8 @@ void remote_boot_adopt(void);
 int remote_probe(char *psline, int psz, int *pid);
 int remote_set_all(const char *enabled, const char *name, const char *uri, const char *port);
 int remote_remo_available(void);
+int remote_remo_gen(void);
+const char *remote_remo_gen_name(void);
 int remote_remo_enabled(void);
 int remote_remo_dm_running(int *pid, char *psline, int psz);
 int remote_remo_set(const char *enabled, const char *name, const char *uri, const char *port);

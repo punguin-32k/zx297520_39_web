@@ -47,6 +47,9 @@ static const char *const remo_keys[] = { 0 };
 static const struct opt_profile g_opt_profiles[] = {
     { "szxf", szxf_keys },
     { "remo", remo_keys },
+    { "remo-a", remo_keys },
+    { "remo-b", remo_keys },
+    { "remo-c", remo_keys },
     { 0, 0 }
 };
 
