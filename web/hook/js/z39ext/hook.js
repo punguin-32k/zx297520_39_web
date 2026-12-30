@@ -51,6 +51,8 @@
   Z.remoteMode = "";
   Z.remoteSupported = false;
   Z.remoteChecked = false;
+  Z.fotaSupported = false;
+  Z.fotaChecked = false;
   Z.menuItems = [
     { href: "#baseband_setting", key: "baseband_setting" },
     { href: "#band_lock", key: "band_lock" },
@@ -147,6 +149,21 @@
   "remote_auth_enforce_off": "未开启（终端可正常上网）",
   "remote_invalid_whitelist": "白名单必须为空或以分号分隔的 MAC 地址（如 AA-BB-CC-DD-EE-FF）",
   "remote_note_auth": "保存后写入设备配置，并立即重启二次认证程序（重启设备后仍保留）。\n\n• 启用：未认证的终端需在认证页面完成短信认证后才能上网。\n• 禁用：立即停止认证程序，所有终端可正常上网。\n• 认证服务器地址为 http://服务器/路径；白名单填写可直接上网的 MAC 地址，多个地址用分号分隔（如 AA-BB-CC-DD-EE-FF）。\n\n注意：二次认证会连接外部服务器，并可能拦截未认证终端的网络访问，请谨慎配置。",
+  "fota_config": "升级控制",
+  "fota_prog_ok": "升级服务可用",
+  "fota_prog_missing": "未找到升级服务程序",
+  "fota_host": "升级服务器",
+  "fota_port": "升级服务器端口",
+  "fota_auto_update": "自动检测新版本",
+  "fota_interval_day": "自动检测周期（天）",
+  "fota_allow_roaming": "允许漫游时升级",
+  "fota_version": "当前版本",
+  "fota_invalid_auto": "自动检测设置无效",
+  "fota_invalid_interval": "自动检测周期必须为 1-365 的数字",
+  "fota_invalid_roaming": "漫游升级设置无效",
+  "fota_not_supported": "当前设备不支持升级控制",
+  "fota_note": "保存后写入设备配置；修改升级服务器或端口后需重启设备生效。\n• 自动检测：开启后设备定时检测新版本，关闭后不再自动检测；周期单位为天。\n• 允许漫游时升级：开启后漫游状态下也会检测和下载，可能产生漫游费用。\n\n注意：升级服务会连接服务器并下载安装程序，请仅使用可信服务器。",
+  "fota_saved_reboot": "保存成功，修改升级服务器或端口后需重启设备生效",
   "baseband_read_ok": "读取成功",
   "baseband_saving": "正在保存...",
   "baseband_saved": "保存成功，请重启设备生效",
@@ -362,6 +379,21 @@
   "remote_auth_enforce_off": "Inactive (clients can access the network)",
   "remote_invalid_whitelist": "Whitelist must be empty or semicolon-separated MAC addresses (e.g. AA-BB-CC-DD-EE-FF)",
   "remote_note_auth": "Saved to the device and the authentication program restarts immediately (the settings persist after reboot).\n\n• Enabled: unauthenticated clients must pass the SMS portal before getting internet access.\n• Disabled: stops the program immediately and all clients can access the network.\n• The auth server is http://<domain><path>; whitelist MACs go online directly, separated by semicolons (e.g. AA-BB-CC-DD-EE-FF).\n\nWarning: secondary authentication contacts an external server and may block unauthenticated clients. Configure with care.",
+  "fota_config": "Upgrade control",
+  "fota_prog_ok": "Upgrade service available",
+  "fota_prog_missing": "Upgrade service not found",
+  "fota_host": "Upgrade server",
+  "fota_port": "Upgrade server port",
+  "fota_auto_update": "Auto-check for updates",
+  "fota_interval_day": "Auto-check interval (days)",
+  "fota_allow_roaming": "Allow upgrade while roaming",
+  "fota_version": "Current version",
+  "fota_invalid_auto": "Invalid auto-check setting",
+  "fota_invalid_interval": "Auto-check interval must be between 1 and 365 days",
+  "fota_invalid_roaming": "Invalid roaming upgrade setting",
+  "fota_not_supported": "Upgrade control is not supported on this device",
+  "fota_note": "Saved to the device; rebooting is required after changing the upgrade server or port.\n• Auto-check: when enabled the device checks for new versions periodically; the interval is in days.\n• Roaming upgrade: allows checking and downloading while roaming, which may incur roaming charges.\n\nWarning: the upgrade service contacts a server and downloads installers. Use trusted servers only.",
+  "fota_saved_reboot": "Saved. Reboot the device after changing the upgrade server or port.",
   "baseband_read_ok": "Read OK",
   "baseband_saving": "Saving...",
   "baseband_saved": "Saved. Please reboot the device.",
@@ -631,6 +663,49 @@
    * explicit -o profile: "szxf" (terminal_mgmt) or "remo" (REMO DM service).
    * /optimize/status returns the active profile in "profile" (and the same
    * backend in "remote" for compatibility). */
+  function addPageRoute(hash, path, key) {
+    var has = false, i;
+    for (i = 0; i < Z.routes.length; i++) { if (Z.routes[i].hash === hash) { has = true; break; } }
+    if (!has) { Z.routes.push({ hash: hash, path: path, level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false }); }
+    has = false;
+    for (i = 0; i < Z.remoRoutes.length; i++) { if (Z.remoRoutes[i].hash === hash) { has = true; break; } }
+    if (!has) { Z.remoRoutes.push({ hash: hash, path: path, level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false }); }
+    has = false;
+    for (i = 0; i < Z.menuItems.length; i++) { if (Z.menuItems[i].href === hash) { has = true; break; } }
+    if (!has) {
+      var item = { href: hash, key: key };
+      /* 升级控制 is placed right before 远控配置 */
+      var at = -1;
+      if (hash === "#fota_config") {
+        for (i = 0; i < Z.menuItems.length; i++) { if (Z.menuItems[i].href === "#remote_config") { at = i; break; } }
+      }
+      if (at >= 0) { Z.menuItems.splice(at, 0, item); } else { Z.menuItems.push(item); }
+    }
+  }
+  function probeFota() {
+    try {
+      var x = new XMLHttpRequest();
+      x.open("GET", apiBase() + "/fota/status", true);
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4) { return; }
+        var r = null;
+        try { r = JSON.parse(x.responseText); } catch (e) {}
+        Z.fotaChecked = true;
+        Z.fotaSupported = !!(r && r.result === "success" && r.available);
+        if (Z.fotaSupported) {
+          addPageRoute("#fota_config", "z39ext/fota_config", "fota_config");
+          try { patchDefinedMenus(); } catch (e1) {}
+          try { Z.injectMenu(); } catch (e2) {}
+          if ((window.location.hash || "") === "#fota_config") {
+            try { window.location.replace("#more"); window.location.replace("#fota_config"); } catch (e3) {}
+          }
+        } else {
+          try { Z.injectMenu(); } catch (e4) {}
+        }
+      };
+      x.send();
+    } catch (e) {}
+  }
   function probeCapability() {
     try {
       var x = new XMLHttpRequest();
@@ -640,27 +715,41 @@
         var r = null;
         try { r = JSON.parse(x.responseText); } catch (e) {}
         Z.remoteChecked = true;
-        if (!r) { try { Z.injectMenu(); } catch (e0) {} return; }
+        if (!r) { Z.fotaChecked = true; try { Z.injectMenu(); } catch (e0) {} return; }
         Z.optimizeProfile = r.profile ? String(r.profile) : "";
         if (r.remote) { Z.remoteMode = String(r.remote); }
         else if (Z.optimizeProfile === "szxf" || Z.optimizeProfile === "remo") { Z.remoteMode = Z.optimizeProfile; }
         else { Z.remoteMode = ""; }
-        if (!Z.remoteMode) { try { Z.injectMenu(); } catch (e1) {} return; }
+        if (!Z.remoteMode) { Z.fotaChecked = true; try { Z.injectMenu(); } catch (e1) {} return; }
         Z.remoteSupported = true;
-        var hasR = false, i;
-        for (i = 0; i < Z.routes.length; i++) { if (Z.routes[i].hash === "#remote_config") { hasR = true; break; } }
-        if (!hasR) { Z.routes.push({ hash: "#remote_config", path: "z39ext/remote_config", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false }); }
-        var hasRR = false;
-        for (i = 0; i < Z.remoRoutes.length; i++) { if (Z.remoRoutes[i].hash === "#remote_config") { hasRR = true; break; } }
-        if (!hasRR) { Z.remoRoutes.push({ hash: "#remote_config", path: "z39ext/remote_config", level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false }); }
-        var hasM = false;
-        for (i = 0; i < Z.menuItems.length; i++) { if (Z.menuItems[i].href === "#remote_config") { hasM = true; break; } }
-        if (!hasM) { Z.menuItems.push({ href: "#remote_config", key: "remote_config" }); }
+        addPageRoute("#remote_config", "z39ext/remote_config", "remote_config");
         try { patchDefinedMenus(); } catch (e2) {}
         try { Z.injectMenu(); } catch (e3) {}
+        if (Z.remoteMode === "remo") {
+          if (r.fota === true) {
+            Z.fotaChecked = true;
+            Z.fotaSupported = true;
+            addPageRoute("#fota_config", "z39ext/fota_config", "fota_config");
+            try { patchDefinedMenus(); } catch (eF1) {}
+            try { Z.injectMenu(); } catch (eF2) {}
+            if ((window.location.hash || "") === "#fota_config") {
+              try { window.location.replace("#more"); window.location.replace("#fota_config"); } catch (eF3) {}
+            }
+          } else if (typeof r.fota === "undefined") {
+            probeFota();
+          } else {
+            Z.fotaChecked = true;
+            Z.fotaSupported = false;
+            try { Z.injectMenu(); } catch (eF4) {}
+          }
+        } else {
+          Z.fotaChecked = true;
+          Z.fotaSupported = false;
+          try { Z.injectMenu(); } catch (e4) {}
+        }
       };
       x.send();
-    } catch (e) {}
+    } catch (e) { Z.remoteChecked = true; Z.fotaChecked = true; try { Z.injectMenu(); } catch (e5) {} }
   }
   function i18nText(key, fallback) {
     try {
@@ -722,13 +811,20 @@
         stock = !!(ul.querySelector('a[href="#sleep_mode"]') && ul.querySelector('a[href="#others"]'));
       }
       if (!own && !stock) { continue; }
-      /* our own templates carry a static #remote_config <li>; hide it when the
-       * daemon was not started with -o szxf / -o remo */
+      /* our own templates carry static #remote_config / #fota_config <li>;
+       * hide them when the page is not available */
       if (own && Z.remoteChecked && !Z.remoteSupported) {
         var remLinks = ul.querySelectorAll ? ul.querySelectorAll('a[href="#remote_config"]') : [];
         for (var rl = 0; rl < remLinks.length; rl++) {
           var rli = remLinks[rl].parentNode;
           if (rli && rli.parentNode === ul) { rli.style.display = "none"; }
+        }
+      }
+      if (own) {
+        var fotaLinks = ul.querySelectorAll ? ul.querySelectorAll('a[href="#fota_config"]') : [];
+        for (var fl = 0; fl < fotaLinks.length; fl++) {
+          var fli = fotaLinks[fl].parentNode;
+          if (fli && fli.parentNode === ul) { fli.style.display = Z.fotaSupported ? "" : "none"; }
         }
       }
       /* hide stock OTA / USSD / DDNS entries; our pages provide the replacement features */
@@ -745,6 +841,7 @@
       for (var k = 0; k < Z.menuItems.length; k++) {
         var it = Z.menuItems[k];
         if (it.href === "#remote_config" && !Z.remoteSupported) { continue; }
+        if (it.href === "#fota_config" && !Z.fotaSupported) { continue; }
         if (remoLinkExists(ul, it.href)) { continue; }
         var li = document.createElement("li");
         li.setAttribute("data-z39ext", "1");
@@ -760,6 +857,7 @@
         for (n = k - 1; n >= 0; n--) {
           pv = Z.menuItems[n];
           if (pv.href === "#remote_config" && !Z.remoteSupported) { continue; }
+          if (pv.href === "#fota_config" && !Z.fotaSupported) { continue; }
           pa = ul.querySelector ? ul.querySelector('a[href="' + pv.href + '"]') : null;
           if (pa && pa.parentNode && pa.parentNode.parentNode === ul) { prevLi = pa.parentNode; break; }
         }
@@ -767,6 +865,7 @@
           for (n = k + 1; n < Z.menuItems.length; n++) {
             nx = Z.menuItems[n];
             if (nx.href === "#remote_config" && !Z.remoteSupported) { continue; }
+            if (nx.href === "#fota_config" && !Z.fotaSupported) { continue; }
             na = ul.querySelector ? ul.querySelector('a[href="' + nx.href + '"]') : null;
             if (na && na.parentNode && na.parentNode.parentNode === ul) { nextLi = na.parentNode; break; }
           }
@@ -822,7 +921,8 @@
 
   /* Inject the z39ext menu entries into the stock advanced-settings sidebar,
      keeping the order: firewall -> baseband -> band_lock -> cell_lock ->
-     cmd_debug -> nic_config -> remote_config -> stock items (fota/usat/ddns/more). */
+     cmd_debug -> nic_config -> fota_config -> remote_config -> stock items
+     (fota/usat/ddns/more). */
   Z.injectMenu = function () {
     if (!document.querySelectorAll) { return; }
     hideLockBand();
@@ -852,8 +952,16 @@
         var sli = shides[sh].parentNode;
         if (sli && sli.parentNode === ul) { sli.style.display = "none"; }
       }
+      {
+        var sf = ul.querySelectorAll('a[href="#fota_config"]');
+        for (var sfi = 0; sfi < sf.length; sfi++) {
+          var sfli = sf[sfi].parentNode;
+          if (sfli && sfli.parentNode === ul) { sfli.style.display = Z.fotaSupported ? "" : "none"; }
+        }
+      }
       for (var k = 0; k < Z.menuItems.length; k++) {
         var it = Z.menuItems[k];
+        if (it.href === "#fota_config" && !Z.fotaSupported) { continue; }
         if (findMenuLi(ul, it.href)) { continue; }
         var li = document.createElement("li");
         li.setAttribute("data-z39ext", "1");

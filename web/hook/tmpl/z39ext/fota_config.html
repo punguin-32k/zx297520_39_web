@@ -1,0 +1,115 @@
+<!--
+  zx297520_39_web z39ext web hook - web extension for the stock ZTE web UI
+  Copyright (C) punguin-32k 2010~2028
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published
+  by the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
+
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+  Contact us at punguin2023@163.com
+-->
+<div id="innerContainer" data-z39ext="1">
+  <div class="row header-row">
+    <div class="col-xs-1"><a href="#home"><img alt="" src="pic/arrow-back.png"></a></div>
+    <div class="col-xs-11"><div class="form-title"><h1 data-trans='advanced_settings'></h1></div></div>
+  </div>
+  <div class="row">
+    <div class="col-xs-2">
+      <div class="nav_right">
+        <ul data-z39ext-remo="1">
+          <li><a href="#sleep_mode" data-trans="sleep_mode"></a></li>
+          <li><a href="#router_setting" data-trans="router_setting"></a></li>
+          <li><a href="#firewall" data-trans="firewall"></a></li>
+          <li><a data-trans="baseband_setting" href="#baseband_setting"></a></li>
+          <li><a data-trans="band_lock" href="#band_lock"></a></li>
+          <li><a data-trans="cell_lock" href="#cell_lock"></a></li>
+          <li><a data-trans="cmd_debug" href="#cmd_debug"></a></li>
+          <li><a data-trans="nic_config" href="#nic_config"></a></li>
+          <li class="active"><a data-trans="fota_config" href="#fota_config"></a></li>
+          <li><a data-trans="remote_config" href="#remote_config"></a></li>
+          <li><a href="#load_file" data-trans="load_file"></a></li>
+          <li><a href="#others" data-trans="others"></a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="col-xs-10">
+      <form id="fotaForm" onsubmit="return false;">
+        <div class="form-body margin-top-20">
+          <h3 class="form-title" data-trans="fota_config"></h3>
+          <div class="content">
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="remote_program_status"></label>
+              <div class="col-xs-5" id="fotaProgram" style="min-height:20px;padding-top:6px;"></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="remote_status"></label>
+              <div class="col-xs-5" style="padding-top:6px;">
+                <div id="fotaState" style="min-height:20px;"></div>
+                <pre id="fotaPs" style="margin:4px 0 0;padding:6px 8px;background:#f4f8f8;border:1px solid #d6e4e2;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5;display:none;"></pre>
+              </div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="fota_version"></label>
+              <div class="col-xs-7" id="fotaVersion" style="min-height:20px;padding-top:6px;word-break:break-all;"></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="fotaHost" data-trans="fota_host"></label>
+              <div class="col-xs-5"><input id="fotaHost" type="text" maxlength="127" autocomplete="off" class="form-control"/></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="fotaPort" data-trans="fota_port"></label>
+              <div class="col-xs-3"><input id="fotaPort" type="text" maxlength="5" autocomplete="off" class="form-control"/></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="fotaAuto" data-trans="fota_auto_update"></label>
+              <div class="col-xs-3">
+                <select id="fotaAuto" class="form-control">
+                  <option value="1" data-trans="remote_enabled_yes"></option>
+                  <option value="0" data-trans="remote_enabled_no"></option>
+                </select>
+              </div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="fotaInterval" data-trans="fota_interval_day"></label>
+              <div class="col-xs-3"><input id="fotaInterval" type="text" maxlength="3" autocomplete="off" class="form-control"/></div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" for="fotaRoaming" data-trans="fota_allow_roaming"></label>
+              <div class="col-xs-3">
+                <select id="fotaRoaming" class="form-control">
+                  <option value="1" data-trans="remote_enabled_yes"></option>
+                  <option value="0" data-trans="remote_enabled_no"></option>
+                </select>
+              </div>
+            </div>
+            <div class="row form-group">
+              <label class="col-xs-4 side-right" data-trans="baseband_status"></label>
+              <div class="col-xs-5" id="fotaMsg" style="min-height:20px;"></div>
+            </div>
+            <div class="row form-group" id="fotaLogRow" style="display:none;">
+              <label class="col-xs-4 side-right" data-trans="remote_log"></label>
+              <div class="col-xs-7"><pre id="fotaLog" style="margin:0;padding:8px 10px;background:#f4f8f8;border:1px solid #d6e4e2;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5;min-height:40px;"></pre></div>
+            </div>
+          </div>
+          <div class="form-buttons">
+            <input id="btnFotaRefresh" data-trans="remote_read" type="button" class="btn btn-primary margin-right-20"/>
+            <input id="btnFotaSave" data-trans="remote_save" type="button" class="btn btn-primary margin-right-20"/>
+          </div>
+          <div class="form-note">
+            <div class="notes-title">&nbsp;</div>
+            <ul class="notes-content"><li id="fotaNote" data-trans="fota_note"></li></ul>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

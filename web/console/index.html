@@ -72,6 +72,7 @@
       <button type="button" class="tab" data-tab="cell">小区锁定</button>
       <button type="button" class="tab" data-tab="debug">命令调试</button>
       <button type="button" class="tab" data-tab="nic">网卡配置</button>
+      <button type="button" class="tab" data-tab="fota" id="tabFota" style="display:none;">升级控制</button>
       <button type="button" class="tab" data-tab="remote" id="tabRemote" style="display:none;">远控配置</button>
       <button type="button" class="tab" data-tab="loginpage">登录页管理</button>
       <button type="button" class="tab" data-tab="about">关于</button>
@@ -279,6 +280,53 @@
             <button type="button" class="btn primary" id="nicApply">提交</button>
           </div>
           <div class="form-note"><span class="help-icon">?</span><div>修改网卡模式或功能后会立即重新枚举 USB。<br>• RNDIS：通用，Windows / Linux / macOS 均可用。<br>• ECM：主要用于 Linux / macOS（Windows 需驱动）。<br>• MBIM：当前固件在 Windows 下不可用。<br>• RNDIS / MBIM 写入配置，重启后保持；ECM 仅当前生效，重启恢复 RNDIS。</div></div>
+        </div>
+      </section>
+
+      <!-- 升级控制（-o remo 且检测到 REMO FOTA 服务时显示） -->
+      <section class="panel" id="panel-fota">
+        <div class="card">
+          <div class="card-head"><h2>升级控制</h2></div>
+          <div class="form-row"><label>程序状态</label><div class="val" id="fotaProgram">--</div></div>
+          <div class="form-row top">
+            <label>运行状态</label>
+            <div class="val" style="flex:1;min-width:0;">
+              <div id="fotaState">--</div>
+              <pre id="fotaPs" class="remote-ps" style="margin:4px 0 0;display:none;"></pre>
+            </div>
+          </div>
+          <div class="form-row"><label>当前版本</label><div class="val" id="fotaVersion">--</div></div>
+          <div class="form-row"><label for="fotaHost">升级服务器</label><div class="field-wrap"><input type="text" id="fotaHost" maxlength="127" autocomplete="off"></div></div>
+          <div class="form-row"><label for="fotaPort">升级服务器端口</label><div class="field-wrap"><input type="text" id="fotaPort" maxlength="5" autocomplete="off"></div></div>
+          <div class="form-row">
+            <label for="fotaAuto">自动检测新版本</label>
+            <div class="inline">
+              <select id="fotaAuto">
+                <option value="1">启用</option>
+                <option value="0">禁用</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row"><label for="fotaInterval">自动检测周期（天）</label><div class="field-wrap"><input type="text" id="fotaInterval" maxlength="3" autocomplete="off"></div></div>
+          <div class="form-row">
+            <label for="fotaRoaming">允许漫游时升级</label>
+            <div class="inline">
+              <select id="fotaRoaming">
+                <option value="1">启用</option>
+                <option value="0">禁用</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row"><label>状态</label><div class="field-wrap"><div id="fotaMsg" class="msg"></div></div></div>
+          <div class="form-row top" id="fotaLogRow" style="display:none;">
+            <label>运行日志</label>
+            <div class="field-wrap wide"><pre id="fotaLog" class="remote-log"></pre></div>
+          </div>
+          <div class="form-actions right">
+            <button type="button" class="btn" id="btnFotaRefresh">刷新</button>
+            <button type="button" class="btn primary" id="btnFotaSave">保存</button>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div id="fotaNote">保存后写入设备配置；修改升级服务器或端口后需重启设备生效。<br>• 自动检测：开启后设备定时检测新版本，关闭后不再自动检测；周期单位为天。<br>• 允许漫游时升级：开启后漫游状态下也会检测和下载，可能产生漫游费用。<br><br>注意：升级服务会连接服务器并下载安装程序，请仅使用可信服务器。</div></div>
         </div>
       </section>
 

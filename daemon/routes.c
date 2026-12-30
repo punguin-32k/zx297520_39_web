@@ -366,12 +366,15 @@ void handle_client(int cfd, const char *client_ip) {
     }
 
     if (seq(method, "GET") == 0 && seq(path, "/optimize/status") == 0) {
-        char json[96], *jp = json;
+        char json[128], *jp = json;
+        int fota = (remote_mode() == REMOTE_MODE_REMO && remote_fota_available());
         jp = append(jp, "{\"result\":\"success\",\"profile\":\"");
         jp = append_json_esc(jp, optimize_active());
         jp = append(jp, "\",\"remote\":\"");
         jp = append_json_esc(jp, remote_mode_name());
-        jp = append(jp, "\"}");
+        jp = append(jp, "\",\"fota\":");
+        jp = append(jp, fota ? "true" : "false");
+        jp = append(jp, "}");
         *jp = 0;
         send_json(cfd, 200, json);
         sys_close(cfd); return;
@@ -704,6 +707,106 @@ void handle_client(int cfd, const char *client_ip) {
             send_err(cfd, "write_failed"); sys_close(cfd); return;
         }
         logmsg("[z39webd] remote auth set ok\n");
+        send_json(cfd, 200, "{\"result\":\"success\"}");
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/fota/status") == 0) {
+        static char flog[4097];
+        static char fjson[32768];
+        char *jp = fjson;
+        char host[256], port[16], auto_update[16], interval_day[16], roaming[16];
+        char cur_state[64], new_state[64], version[160], psline[256];
+        int pid = 0, running = 0, avail = 0, mode;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        mode = remote_mode();
+        if (mode == REMOTE_MODE_NONE) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        if (mode == REMOTE_MODE_REMO) avail = remote_fota_available();
+        if (!avail) {
+            send_json(cfd, 200, "{\"result\":\"success\",\"available\":false}");
+            sys_close(cfd); return;
+        }
+        host[0] = port[0] = auto_update[0] = interval_day[0] = roaming[0] = 0;
+        cur_state[0] = new_state[0] = version[0] = psline[0] = 0;
+        nv_get("fota_request_host", host, (int)sizeof(host));
+        nv_get("fota_request_port", port, (int)sizeof(port));
+        nv_get("fota_updateMode", auto_update, (int)sizeof(auto_update));
+        nv_get("fota_updateIntervalDay", interval_day, (int)sizeof(interval_day));
+        nv_get("fota_allowRoamingUpdate", roaming, (int)sizeof(roaming));
+        nv_get("fota_current_upgrade_state", cur_state, (int)sizeof(cur_state));
+        nv_get("fota_new_version_state", new_state, (int)sizeof(new_state));
+        nv_get("cr_inner_version", version, (int)sizeof(version));
+        running = remote_fota_running(&pid, psline, (int)sizeof(psline));
+        flog[0] = 0;
+        remote_fota_proc_log(flog, (int)sizeof(flog));
+        jp = append(jp, "{\"result\":\"success\",\"available\":true,\"client\":\"");
+        jp = append_json_esc(jp, remote_fota_client_path());
+        jp = append(jp, "\",\"state\":\"");
+        jp = append(jp, running ? "running" : "stopped");
+        jp = append(jp, "\",\"pid\":");
+        jp = append_int(jp, running ? pid : 0);
+        jp = append(jp, ",\"ps\":\"");
+        jp = append_json_esc(jp, running ? psline : "");
+        jp = append(jp, "\",\"host\":\"");
+        jp = append_json_esc(jp, host);
+        jp = append(jp, "\",\"port\":\"");
+        jp = append_json_esc(jp, port);
+        jp = append(jp, "\",\"auto_update\":\"");
+        jp = append_json_esc(jp, auto_update);
+        jp = append(jp, "\",\"interval_day\":\"");
+        jp = append_json_esc(jp, interval_day);
+        jp = append(jp, "\",\"allow_roaming\":\"");
+        jp = append_json_esc(jp, roaming);
+        jp = append(jp, "\",\"current_state\":\"");
+        jp = append_json_esc(jp, cur_state);
+        jp = append(jp, "\",\"new_version_state\":\"");
+        jp = append_json_esc(jp, new_state);
+        jp = append(jp, "\",\"version\":\"");
+        jp = append_json_esc(jp, version);
+        jp = append(jp, "\",\"log\":\"");
+        jp = append_json_esc(jp, flog);
+        jp = append(jp, "\"}");
+        *jp = 0;
+        send_json(cfd, 200, fjson);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/fota/set") == 0) {
+        char host[160], port[16], auto_update[8], interval_day[16], roaming[8];
+        long pv, iv;
+        int mode;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        mode = remote_mode();
+        if (mode == REMOTE_MODE_NONE) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        if (mode != REMOTE_MODE_REMO || !remote_fota_available()) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        host[0] = port[0] = auto_update[0] = interval_day[0] = roaming[0] = 0;
+        if (query) {
+            get_param(query, "server_name", host, (int)sizeof(host));
+            get_param(query, "server_port", port, (int)sizeof(port));
+            get_param(query, "auto_update", auto_update, (int)sizeof(auto_update));
+            get_param(query, "interval_day", interval_day, (int)sizeof(interval_day));
+            get_param(query, "allow_roaming", roaming, (int)sizeof(roaming));
+        }
+        if (body) {
+            if (!host[0]) get_param(body, "server_name", host, (int)sizeof(host));
+            if (!port[0]) get_param(body, "server_port", port, (int)sizeof(port));
+            if (!auto_update[0]) get_param(body, "auto_update", auto_update, (int)sizeof(auto_update));
+            if (!interval_day[0]) get_param(body, "interval_day", interval_day, (int)sizeof(interval_day));
+            if (!roaming[0]) get_param(body, "allow_roaming", roaming, (int)sizeof(roaming));
+        }
+        if (!mqtt_ident_valid(host, 127) || sfind(host, "/") >= 0) { send_err(cfd, "invalid_server_name"); sys_close(cfd); return; }
+        if (!digits_only(port, 1, 5)) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+        pv = parse_dec(port);
+        if (pv < 1 || pv > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+        if (seq(auto_update, "0") != 0 && seq(auto_update, "1") != 0) { send_err(cfd, "invalid_auto_update"); sys_close(cfd); return; }
+        if (!digits_only(interval_day, 1, 3)) { send_err(cfd, "invalid_interval_day"); sys_close(cfd); return; }
+        iv = parse_dec(interval_day);
+        if (iv < 1 || iv > 365) { send_err(cfd, "invalid_interval_day"); sys_close(cfd); return; }
+        if (seq(roaming, "0") != 0 && seq(roaming, "1") != 0) { send_err(cfd, "invalid_allow_roaming"); sys_close(cfd); return; }
+        if (remote_fota_set(host, port, auto_update, interval_day, roaming) != 0) {
+            send_err(cfd, "write_failed"); sys_close(cfd); return;
+        }
+        logmsg("[z39webd] remote fota set ok\n");
         send_json(cfd, 200, "{\"result\":\"success\"}");
         sys_close(cfd); return;
     }

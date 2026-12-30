@@ -36,6 +36,7 @@
     debug: { type: "at" },
     remoteAvailable: false,
     remoteMode: "",
+    fotaAvailable: false,
     remote: { timer: null }
   };
 
@@ -423,6 +424,7 @@
     loginView.classList.add("hidden");
     appView.classList.remove("hidden");
     switchTab(state.tab || "baseband", true);
+    probeCapability();
   }
 
   $("loginForm").addEventListener("submit", function (e) {
@@ -474,12 +476,13 @@
     }
     var pt = $("pageTitle");
     if (pt) {
-      pt.textContent = { baseband: "模组设置", band: "频段锁定", cell: "小区锁定", debug: "命令调试", nic: "网卡配置", remote: "远控配置", loginpage: "登录页管理", about: "关于" }[name] || "";
+      pt.textContent = { baseband: "模组设置", band: "频段锁定", cell: "小区锁定", debug: "命令调试", nic: "网卡配置", fota: "升级控制", remote: "远控配置", loginpage: "登录页管理", about: "关于" }[name] || "";
     }
     if (name === "baseband") { refreshBaseband(); }
     if (name === "band") { refreshBand(); }
     if (name === "cell") { refreshCell(); loadNeighbors(false); }
     if (name === "nic") { refreshNic(); }
+    if (name === "fota") { refreshFota(); }
     if (name === "remote") { refreshRemote(); }
     if (name === "loginpage") { loadLoginCfg(); }
     if (name === "about") { loadLatestVersion(false); }
@@ -493,6 +496,7 @@
     else if (state.tab === "band") { refreshBand(); }
     else if (state.tab === "cell") { refreshCell(); loadNeighbors(false); }
     else if (state.tab === "nic") { refreshNic(); }
+    else if (state.tab === "fota") { refreshFota(true); }
     else if (state.tab === "remote") { refreshRemote(true); }
     else if (state.tab === "debug") { toast("命令调试页无需刷新"); }
     else if (state.tab === "loginpage") { loadLoginCfg().then(function () { toast("已刷新"); }); }
@@ -1639,6 +1643,97 @@
       } else { authMsg(remoteErrText(r), false); }
     }).catch(function (e) { if (!e.authLost) { authMsg("操作失败", false); } });
   }
+  /* ---------- upgrade control (REMO FOTA service, -o remo) ---------- */
+  function fotaErrText(r) {
+    var code = r && r.error ? String(r.error) : "";
+    if (code === "invalid_auto_update") { return "自动检测设置无效"; }
+    if (code === "invalid_interval_day") { return "自动检测周期必须为 1-365 的数字"; }
+    if (code === "invalid_allow_roaming") { return "漫游升级设置无效"; }
+    if (code === "not_supported") { return "当前设备不支持升级控制"; }
+    return remoteErrText(r);
+  }
+  function fotaMsg(text, ok) {
+    var el = $("fotaMsg");
+    if (!el) { return; }
+    el.textContent = text || "";
+    el.className = "msg" + (text ? (ok ? " ok" : " err") : "");
+  }
+  function renderFota(f) {
+    if (!f || !f.available) {
+      var prog = $("fotaProgram");
+      if (prog) { prog.textContent = "未找到升级服务程序"; prog.style.color = "#9b3d2e"; }
+      return;
+    }
+    $("fotaProgram").textContent = "升级服务可用" + (f.client ? "（" + f.client + "）" : "");
+    $("fotaProgram").style.color = "#3f6b32";
+    $("fotaHost").value = f.host || "";
+    $("fotaPort").value = f.port || "";
+    $("fotaAuto").value = f.auto_update === "0" ? "0" : "1";
+    $("fotaInterval").value = f.interval_day || "15";
+    $("fotaRoaming").value = f.allow_roaming === "1" ? "1" : "0";
+    $("fotaVersion").textContent = f.version || "-";
+    var elState = $("fotaState"), elPs = $("fotaPs");
+    if ((f.state || "stopped") === "running") {
+      elState.textContent = "运行中|PID " + (f.pid || 0);
+      elState.style.color = "#9b3d2e";
+    } else {
+      elState.textContent = "未运行";
+      elState.style.color = "#3f6b32";
+    }
+    if (f.ps) {
+      elPs.textContent = f.ps;
+      elPs.style.display = "block";
+    } else {
+      elPs.textContent = "";
+      elPs.style.display = "none";
+    }
+    var fotaRow = $("fotaLogRow");
+    if ((f.state || "stopped") === "running") {
+      $("fotaLog").textContent = f.log ? f.log : "暂无输出";
+      if (fotaRow) { fotaRow.style.display = ""; }
+    } else {
+      $("fotaLog").textContent = "";
+      if (fotaRow) { fotaRow.style.display = "none"; }
+    }
+    var note = $("fotaNote");
+    if (note) {
+      note.textContent = "保存后写入设备配置；修改升级服务器或端口后需重启设备生效。\n• 自动检测：开启后设备定时检测新版本，关闭后不再自动检测；周期单位为天。\n• 允许漫游时升级：开启后漫游状态下也会检测和下载，可能产生漫游费用。\n\n注意：升级服务会连接服务器并下载安装程序，请仅使用可信服务器。";
+    }
+  }
+  function refreshFota(showOk) {
+    if (!$("panel-fota")) { return Promise.resolve(); }
+    if (showOk !== false) { fotaMsg("正在读取...", true); }
+    return api("/fota/status").then(function (f) {
+      if (f && f.result === "success") {
+        if (f.available) {
+          renderFota(f);
+          if (showOk !== false) { fotaMsg("读取成功", true); }
+        } else {
+          renderFota(f);
+          if (showOk !== false) { fotaMsg(fotaErrText({ error: "not_supported" }), false); }
+        }
+      } else { fotaMsg(fotaErrText(f), false); }
+      if (showOk) { toast("已刷新"); }
+    }).catch(function (e) { if (!e.authLost) { fotaMsg("操作失败", false); } });
+  }
+  function saveFota() {
+    var host = String($("fotaHost").value || "").replace(/^\s+|\s+$/g, "");
+    var port = String($("fotaPort").value || "").replace(/^\s+|\s+$/g, "");
+    var auto = $("fotaAuto").value === "0" ? "0" : "1";
+    var interval = String($("fotaInterval").value || "").replace(/^\s+|\s+$/g, "");
+    var roaming = $("fotaRoaming").value === "1" ? "1" : "0";
+    if (!host || host.length > 127 || /\s/.test(host) || host.indexOf("/") >= 0) { fotaMsg("请输入服务器域名", false); return; }
+    if (!/^[0-9]{1,5}$/.test(port) || parseInt(port, 10) < 1 || parseInt(port, 10) > 65535) { fotaMsg("端口必须为 1-65535 的数字", false); return; }
+    if (!/^[0-9]{1,3}$/.test(interval) || parseInt(interval, 10) < 1 || parseInt(interval, 10) > 365) { fotaMsg("自动检测周期必须为 1-365 的数字", false); return; }
+    fotaMsg("正在保存...", true);
+    api("/fota/set", { server_name: host, server_port: port, auto_update: auto, interval_day: interval, allow_roaming: roaming }).then(function (r) {
+      if (r && r.result === "success") {
+        fotaMsg("保存成功，修改升级服务器或端口后需重启设备生效", true);
+        refreshFota(false);
+      } else { fotaMsg(fotaErrText(r), false); }
+    }).catch(function (e) { if (!e.authLost) { fotaMsg("操作失败", false); } });
+  }
+
   function probeCapability() {
     return fetch("/optimize/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
       var mode = (r && r.remote) ? String(r.remote) : ((r && (r.profile === "szxf" || r.profile === "remo")) ? String(r.profile) : "");
@@ -1647,6 +1742,29 @@
       var tab = $("tabRemote");
       if (tab) { tab.style.display = state.remoteAvailable ? "" : "none"; }
       if (!state.remoteAvailable && state.tab === "remote") { switchTab("baseband"); }
+      var ft = $("tabFota");
+      if (mode === "remo" && r && typeof r.fota !== "undefined") {
+        var fotaOk = r.fota === true;
+        state.fotaAvailable = fotaOk;
+        if (ft) { ft.style.display = fotaOk ? "" : "none"; }
+        if (!fotaOk && state.tab === "fota") { switchTab("baseband"); }
+        return null;
+      }
+      if (mode === "remo") {
+        return fetch("/fota/status", { cache: "no-store" }).then(function (res2) { return res2.json(); }).then(function (fr) {
+          var ok = !!(fr && fr.result === "success" && fr.available);
+          state.fotaAvailable = ok;
+          if (ft) { ft.style.display = ok ? "" : "none"; }
+          if (!ok && state.tab === "fota") { switchTab("baseband"); }
+        }).catch(function () {
+          state.fotaAvailable = false;
+          if (ft) { ft.style.display = "none"; }
+          if (state.tab === "fota") { switchTab("baseband"); }
+        });
+      }
+      state.fotaAvailable = false;
+      if (ft) { ft.style.display = "none"; }
+      if (state.tab === "fota") { switchTab("baseband"); }
     }).catch(function () {});
   }
   $("btnRemoteRefresh").addEventListener("click", function () { refreshRemote(true); });
@@ -1655,6 +1773,8 @@
   if ($("btnMqttSave")) { $("btnMqttSave").addEventListener("click", saveMqtt); }
   if ($("btnAuthRefresh")) { $("btnAuthRefresh").addEventListener("click", function () { refreshAuth(true); }); }
   if ($("btnAuthSave")) { $("btnAuthSave").addEventListener("click", saveAuth); }
+  if ($("btnFotaRefresh")) { $("btnFotaRefresh").addEventListener("click", function () { refreshFota(true); }); }
+  if ($("btnFotaSave")) { $("btnFotaSave").addEventListener("click", saveFota); }
 
   /* Collapse all help notes by default; click the "?" bar to expand. */
   function setupHelpCollapse() {

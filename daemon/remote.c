@@ -76,10 +76,29 @@
  *    xinxun_auth_zk_enable are never touched: /etc/rc checks
  *    /mnt/userdata/bin/xinxun_auth when they are 1 and resets + reboots when
  *    the file is missing, while the default branch always starts the client
- *    and the client itself exits on xinxun_auth_switch=0. */
+ *    and the client itself exits on xinxun_auth_switch=0.
+ *
+ *  - REMO FOTA (optional, only with -o remo; detected by service files such
+ *    as /bin/remo_fota_se on middle firmware and /bin/guanghetong_ftse on
+ *    late firmware, where /etc/rc renamed the service but kept the old
+ *    remo_fota_se_enable key; ght_* / guanghetong_* service names are also
+ *    accepted). The service reads fota_request_host / fota_request_port at
+ *    startup (either empty falls back to the built-in server) and reacts to
+ *    SysV queue 5463 commands, updating fota_current_upgrade_state /
+ *    fota_new_version_state / fota_upgrade_selector. Upgrade settings live
+ *    in fota_updateMode (1 auto-check on / 0 off), fota_updateIntervalDay
+ *    (days) and fota_allowRoamingUpdate (0/1). Saving writes the NV keys and
+ *    nv save; because the service reads host/port only at startup and
+ *    zte_mifi watches its process every 60s (rebooting when it disappears),
+ *    the service is never killed here and server changes apply after a
+ *    device reboot (same as the stock OTA page). remo_fota_se_enable /
+ *    fota_dm_enable / remo_fota_watchdog_enable are never touched: /etc/rc
+ *    checks /mnt/userdata/bin/<service> when they are 1 and resets +
+ *    reboots when missing, while the default branch always starts it. */
 
 #define REMO_DM_MSG_KEY_OLD 5468
 #define REMO_DM_MSG_KEY_NEW 5469
+#define REMO_FOTA_MSG_KEY 5463
 #define REMO_MQTT_STATE_PATH "/etc_rw/z39_mqtt.conf"
 
 static const char *const REMO_HOST_BIN_PATHS[] = {
@@ -126,6 +145,23 @@ static const char *const REMOTE_AUTH_PATHS[] = {
     0
 };
 
+/* REMO FOTA service candidates (middle: remo_fota_se, late: renamed to
+ * guanghetong_ftse in /etc/rc; also accept ght_* variants). */
+static const char *const REMOTE_FOTA_PATHS[] = {
+    "/bin/guanghetong_ftse", "/mnt/userdata/bin/guanghetong_ftse",
+    "/sbin/guanghetong_ftse", "/usr/bin/guanghetong_ftse",
+    "/bin/remo_fota_se", "/mnt/userdata/bin/remo_fota_se",
+    "/sbin/remo_fota_se", "/usr/bin/remo_fota_se",
+    "/bin/ght_ftse", "/mnt/userdata/bin/ght_ftse",
+    "/bin/guanghetong_fota_se", "/mnt/userdata/bin/guanghetong_fota_se",
+    "/bin/ght_fota_se", "/mnt/userdata/bin/ght_fota_se",
+    0
+};
+static const char *const REMOTE_FOTA_PROCS[] = {
+    "guanghetong_ftse", "remo_fota_se", "ght_ftse", "guanghetong_fota_se",
+    "ght_fota_se", 0
+};
+
 static int remote_mqtt_kill_all(void);
 
 /* host binary markers, scanned in a single pass */
@@ -153,6 +189,8 @@ struct remo_fw {
     int mqtt_client;    /* 1-based index into REMOTE_MQTT_PATHS, 0 none */
     int auth_found;     /* secondary-auth client present */
     int auth_client;    /* 1-based index into REMOTE_AUTH_PATHS, 0 none */
+    int fota_found;     /* FOTA service present */
+    int fota_client;    /* 1-based index into REMOTE_FOTA_PATHS, 0 none */
 };
 static struct remo_fw g_fw;
 
@@ -260,6 +298,11 @@ static void remote_fw_load(void) {
         if (!remote_file_exists(REMOTE_AUTH_PATHS[i])) continue;
         g_fw.auth_found = 1;
         if (!g_fw.auth_client) g_fw.auth_client = i + 1;
+    }
+    for (i = 0; REMOTE_FOTA_PATHS[i]; i++) {
+        if (!remote_file_exists(REMOTE_FOTA_PATHS[i])) continue;
+        g_fw.fota_found = 1;
+        if (!g_fw.fota_client) g_fw.fota_client = i + 1;
     }
 }
 
@@ -1103,6 +1146,110 @@ int remote_auth_proc_log(char *out, int maxn) {
     cp = append(cp, "iptables -S FORWARD 2>/dev/null | grep 'mac-source' | grep 'DROP' | head -20\n");
     cp = append(cp, "echo '== ip6tables mangle PREROUTING (mac DROP) =='\n");
     cp = append(cp, "ip6tables -t mangle -S PREROUTING 2>/dev/null | grep 'mac-source' | grep 'DROP' | head -20\n");
+    *cp = 0;
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = cmd;
+    argv[3] = 0;
+    run_capture(argv, out, maxn);
+    return 0;
+}
+
+/* --- REMO FOTA service (remo_fota_se / guanghetong_ftse) helpers --- */
+
+int remote_fota_available(void) {
+    remote_fw_load();
+    return g_fw.fota_found;
+}
+
+const char *remote_fota_client_path(void) {
+    char en[8];
+    int i;
+    remote_fw_load();
+    en[0] = 0;
+    nv_get("remo_fota_se_enable", en, (int)sizeof(en));
+    if (seq(en, "1") == 0) {
+        for (i = 0; REMOTE_FOTA_PATHS[i]; i++) {
+            if (sstarts(REMOTE_FOTA_PATHS[i], "/mnt/userdata/bin/") &&
+                remote_file_exists(REMOTE_FOTA_PATHS[i])) {
+                return REMOTE_FOTA_PATHS[i];
+            }
+        }
+    }
+    if (g_fw.fota_client > 0) return REMOTE_FOTA_PATHS[g_fw.fota_client - 1];
+    return "";
+}
+
+int remote_fota_running(int *pid, char *psline, int psz) {
+    char line[256];
+    int p = 0;
+    if (pid) *pid = 0;
+    if (psz > 0 && psline) psline[0] = 0;
+    if (remote_probe_any(REMOTE_FOTA_PROCS, line, (int)sizeof(line), &p)) {
+        remote_fill_proc(line, p, pid, psline, psz);
+        return 1;
+    }
+    return 0;
+}
+
+int remote_fota_set(const char *host, const char *port, const char *update_mode, const char *interval_day, const char *allow_roaming) {
+    int fails = 0;
+    if (remote_nv_set("fota_request_host", host) != 0) fails++;
+    if (remote_nv_set("fota_request_port", port) != 0) fails++;
+    if (remote_nv_set("fota_updateMode", update_mode) != 0) fails++;
+    if (remote_nv_set("fota_updateIntervalDay", interval_day) != 0) fails++;
+    if (remote_nv_set("fota_allowRoamingUpdate", allow_roaming) != 0) fails++;
+    if (remote_nv_save() != 0) fails++;
+    return fails == 0 ? 0 : -1;
+}
+
+int remote_fota_proc_log(char *out, int maxn) {
+    char cmd[2600], *cp = cmd, psline[256];
+    int pid = 0, running;
+    char *argv[4];
+    if (maxn <= 1) return -1;
+    out[0] = 0;
+    running = remote_fota_running(&pid, psline, (int)sizeof(psline));
+    cp = append(cp, "echo '[fota] client=");
+    cp = append(cp, remote_fota_client_path());
+    cp = append(cp, " pid=");
+    cp = append_int(cp, running ? pid : 0);
+    cp = append(cp, "'\n");
+    if (running && pid > 0) {
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline =='\n");
+        cp = append(cp, "tr '\\0' ' ' < /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status =='\n");
+        cp = append(cp, "grep -E '^(Name|State|Tgid|Pid|PPid|Threads|VmRSS|VmSize):' /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status 2>/dev/null\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan =='\n");
+        cp = append(cp, "cat /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== threads (task/*/comm) =='\n");
+        cp = append(cp, "for t in /proc/"); cp = append_int(cp, pid); cp = append(cp, "/task/*; do printf '%s ' ${t##*/}; cat $t/comm 2>/dev/null; done\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd =='\n");
+        cp = append(cp, "ls -l /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd 2>/dev/null | head -40\n");
+    } else {
+        cp = append(cp, "echo '== process =='\necho '(not running)'\n");
+    }
+    cp = append(cp, "echo '== fota nv =='\n");
+    cp = append(cp, "printf 'fota_request_host=%s\\n' \"$(nv get fota_request_host 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_request_port=%s\\n' \"$(nv get fota_request_port 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_updateMode=%s\\n' \"$(nv get fota_updateMode 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_updateIntervalDay=%s\\n' \"$(nv get fota_updateIntervalDay 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_allowRoamingUpdate=%s\\n' \"$(nv get fota_allowRoamingUpdate 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_current_upgrade_state=%s\\n' \"$(nv get fota_current_upgrade_state 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_new_version_state=%s\\n' \"$(nv get fota_new_version_state 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_upgrade_selector=%s\\n' \"$(nv get fota_upgrade_selector 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_upgrade_result=%s\\n' \"$(nv get fota_upgrade_result 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_shell_name=%s\\n' \"$(nv get fota_shell_name 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'fota_version_name=%s\\n' \"$(nv get fota_version_name 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'cr_inner_version=%s\\n' \"$(nv get cr_inner_version 2>/dev/null)\"\n");
+    cp = append(cp, "printf 'remo_fota_dev_type=%s\\n' \"$(nv get remo_fota_dev_type 2>/dev/null)\"\n");
+    cp = append(cp, "echo '== /proc/sysvipc/msg (key ");
+    cp = append_int(cp, REMO_FOTA_MSG_KEY);
+    cp = append(cp, ") =='\n");
+    cp = append(cp, "head -1 /proc/sysvipc/msg 2>/dev/null\n");
+    cp = append(cp, "grep '^ *");
+    cp = append_int(cp, REMO_FOTA_MSG_KEY);
+    cp = append(cp, " ' /proc/sysvipc/msg 2>/dev/null\n");
     *cp = 0;
     argv[0] = "/bin/sh";
     argv[1] = "-c";
