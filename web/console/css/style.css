@@ -335,6 +335,7 @@ textarea {
   color: #4f6f6b;
   line-height: 20px;
 }
+.form-note > div { white-space: pre-line; }
 .help-icon {
   flex: none;
   width: 18px;

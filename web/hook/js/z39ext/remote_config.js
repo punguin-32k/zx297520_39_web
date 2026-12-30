@@ -133,8 +133,8 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     }
     $("#remoteLog").text(r.log ? r.log : ti("remote_log_empty", "暂无输出"));
     $("#remoteLogRow").show();
-    $("#remoteNoteSzxf").text(ti("remote_note", "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。注意：设备连接外部服务器存在安全与隐私风险——服务方可能下发自定义限速指令、远程 shell，甚至获取位置信息（把随身 WiFi 变成定位器），请仅连接可信服务器并谨慎启用。")).toggle(!remo);
-    $("#remoteNoteRemo").text(ti("remote_note_remo", "保存后写入 NV 并持久化，重启后生效；早期（REMO-A，zte_ufi）与中期（REMO-B，zte_mifi + remo_fota_se）同步设置 remo_dm_switch / remo_dm_main_enable / host / path / port；晚期（REMO-C，zte_mifi + guanghetong_ftse）忽略 remo_dm_switch，禁用时写入 remo_dm_disable=1 阻断上报（无外部启动项时同时跳过内置 DM 线程），并在三项均非空时写入由 host/path/port 计算的 zte_wifi_pwd 校验值（否则固件会回退内置服务器）。运行状态下方的运行日志为 /proc 快照（进程 cmdline/status/wchan/线程与 /proc/sysvipc/msg 队列信息）。注意：设备连接外部服务器存在安全与隐私风险——服务方可能下发自定义限速指令、远程 shell，甚至获取位置信息（把随身 WiFi 变成定位器），请仅连接可信服务器并谨慎启用。")).toggle(remo);
+    $("#remoteNoteSzxf").text(ti("remote_note", "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。")).toggle(!remo);
+    $("#remoteNoteRemo").text(ti("remote_note_remo", "保存后写入设备配置并持久化，重启后生效。\n\n• 启用：设备按下方填写的服务器信息连接 DM 服务器。\n• 禁用：停止 DM 上报；晚期固件还会阻止其回退到内置服务器。\n• 服务器域名 / 路径 / 端口可留空，修改后请重启设备生效。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息。请仅使用可信服务器。")).toggle(remo);
     scheduleStartPoll(state);
   }
 
@@ -233,7 +233,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       $("#mqttPs").text("").hide();
     }
     $("#mqttLog").text(m.log ? m.log : ti("remote_log_empty", "暂无输出"));
-    $("#remoteNoteMqtt").text(ti("remote_note_mqtt", "保存后写入 NV（remo_mqtt_request_host / port / username / password / report_time / table_first / table_loop）并持久化；MQTT 客户端只在启动时读取 NV，保存后由 z39webd 重启客户端使配置生效。该系列固件的 /etc/rc 会无条件启动 /bin/remo_mqtt_dev（把 remo_mqtt_dev_enable / remo_mqtt_enable 写成 1 时 rc 会检查 /mnt/userdata/bin 下的同名文件，缺失会复位该键并重启设备，因此不使用这两个键作为开关）；禁用由 z39webd 结束客户端进程并在开机后阻止其运行。运行日志为 /proc 快照（进程 cmdline/status/wchan/线程/fd 与 /proc/net/tcp 对应端口连接、/dev/logcat_printf 日志设备）。注意：MQTT 通道可被服务端用于下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅连接可信服务器并谨慎启用。"));
+    $("#remoteNoteMqtt").text(ti("remote_note_mqtt", "保存后写入设备配置，并立即重启 MQTT 客户端（重启设备后仍保留）。\n\n• 启用：客户端连接下方填写的 MQTT 服务器并定期上报。\n• 禁用：立即停止客户端，开机后也不会运行。\n• 上报间隔单位为秒；上报表为 1-45 的编号，用英文逗号分隔。\n\n注意：MQTT 服务器可下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅使用可信服务器。"));
   }
 
   function refreshMqtt(showOk) {
@@ -340,7 +340,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       $("#authEnforce").text(ti("remote_auth_enforce_off", "未开启（终端可正常上网）")).css("color", "#3f6b32");
     }
     $("#authLog").text(m.log ? m.log : ti("remote_log_empty", "暂无输出"));
-    $("#remoteNoteAuth").text(ti("remote_note_auth", "保存后写入 NV（xinxun_auth_switch / auth_custom_host / auth_custom_path / auth_whitelist<卡槽>）并持久化；xinxun_auth 仅在启动时读取 NV，保存后由 z39webd 结束并重新拉起客户端使配置生效。原厂 /etc/rc 会无条件启动 /bin/xinxun_auth（把 xinxun_auth_enable 写成 1 时 rc 会检查 /mnt/userdata/bin/xinxun_auth，缺失会复位该键并重启设备，因此不使用该键作为开关）；禁用时写入 xinxun_auth_switch=0、auth_local_switch=0，清除本客户端插入的 MAC DROP 规则并立即结束进程（重启后原厂 rc 虽会拉起，但客户端读到 switch=0 会自行退出）。白名单键按当前 SIM 卡槽 remo_uicc_sim 选择（当前为 auth_whitelist<槽位>），内容为分号分隔的 MAC 地址；客户端取得 token 后会把 auth_local_switch 置 1，并用 iptables/ip6tables 对白名单外的终端插入 DROP 规则拦截上网。运行日志为 /proc 快照（进程/fd、认证状态 NV、当前 MAC DROP 规则）。注意：认证服务器走 HTTP http://<host><path>，可能连接外部服务器并拦截终端网络，存在安全与隐私风险，请谨慎配置。"));
+    $("#remoteNoteAuth").text(ti("remote_note_auth", "保存后写入设备配置，并立即重启二次认证程序（重启设备后仍保留）。\n\n• 启用：未认证的终端需在认证页面完成短信认证后才能上网。\n• 禁用：立即停止认证程序，所有终端可正常上网。\n• 认证服务器地址为 http://服务器/路径；白名单填写可直接上网的 MAC 地址，多个地址用分号分隔（如 AA-BB-CC-DD-EE-FF）。\n\n注意：二次认证会连接外部服务器，并可能拦截未认证终端的网络访问，请谨慎配置。"));
   }
 
   function refreshAuth(showOk) {

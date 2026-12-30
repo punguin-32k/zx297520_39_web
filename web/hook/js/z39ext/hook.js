@@ -75,7 +75,7 @@
   "baseband_mac_invalid": "MAC地址必须为12位十六进制",
   "baseband_read": "读取",
   "baseband_save": "保存",
-  "baseband_note": "修改SN/IMEI/MAC后需重启设备生效（SN为14-32位字母或数字，IMEI为15位数字，MAC为12位十六进制）。",
+  "baseband_note": "修改 SN / IMEI / MAC 后需重启设备生效。\n• SN：14-32 位字母或数字；IMEI：15 位数字；MAC：12 位十六进制。",
   "baseband_loading": "正在读取...",
   "baseband_ttl": "TTL",
   "baseband_ttl_apply": "应用",
@@ -116,8 +116,8 @@
   "remote_gen_b": "中期 REMO-B",
   "remote_gen_c": "晚期 REMO-C",
   "remote_server_path": "服务器路径",
-  "remote_note": "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。注意：设备连接外部服务器存在安全与隐私风险——服务方可能下发自定义限速指令、远程 shell，甚至获取位置信息（把随身 WiFi 变成定位器），请仅连接可信服务器并谨慎启用。",
-  "remote_note_remo": "保存后写入 NV 并持久化，重启后生效；早期（REMO-A，zte_ufi）与中期（REMO-B，zte_mifi + remo_fota_se）同步设置 remo_dm_switch / remo_dm_main_enable / host / path / port；晚期（REMO-C，zte_mifi + guanghetong_ftse）忽略 remo_dm_switch，禁用时写入 remo_dm_disable=1 阻断上报（无外部启动项时同时跳过内置 DM 线程），并在三项均非空时写入由 host/path/port 计算的 zte_wifi_pwd 校验值（否则固件会回退内置服务器）。运行状态下方的运行日志为 /proc 快照（进程 cmdline/status/wchan/线程与 /proc/sysvipc/msg 队列信息）。注意：设备连接外部服务器存在安全与隐私风险——服务方可能下发自定义限速指令、远程 shell，甚至获取位置信息（把随身 WiFi 变成定位器），请仅连接可信服务器并谨慎启用。",
+  "remote_note": "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。",
+  "remote_note_remo": "保存后写入设备配置并持久化，重启后生效。\n\n• 启用：设备按下方填写的服务器信息连接 DM 服务器。\n• 禁用：停止 DM 上报；晚期固件还会阻止其回退到内置服务器。\n• 服务器域名 / 路径 / 端口可留空，修改后请重启设备生效。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息。请仅使用可信服务器。",
   "remote_dm_config": "DM连接配置",
   "remote_mqtt_config": "MQTT连接配置",
   "remote_mqtt_program_status": "客户端状态",
@@ -135,7 +135,7 @@
   "remote_invalid_password": "请输入密码",
   "remote_invalid_report_time": "上报间隔必须为 10-29999999 之间的数字",
   "remote_invalid_table": "上报表必须为 1-45 的逗号分隔数字，最长 127 字符",
-  "remote_note_mqtt": "保存后写入 NV（remo_mqtt_request_host / port / username / password / report_time / table_first / table_loop）并持久化；MQTT 客户端只在启动时读取 NV，保存后由 z39webd 重启客户端使配置生效。该系列固件的 /etc/rc 会无条件启动 /bin/remo_mqtt_dev（把 remo_mqtt_dev_enable / remo_mqtt_enable 写成 1 时 rc 会检查 /mnt/userdata/bin 下的同名文件，缺失会复位该键并重启设备，因此不使用这两个键作为开关）；禁用由 z39webd 结束客户端进程并在开机后阻止其运行。运行日志为 /proc 快照（进程 cmdline/status/wchan/线程/fd 与 /proc/net/tcp 对应端口连接、/dev/logcat_printf 日志设备）。注意：MQTT 通道可被服务端用于下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅连接可信服务器并谨慎启用。",
+  "remote_note_mqtt": "保存后写入设备配置，并立即重启 MQTT 客户端（重启设备后仍保留）。\n\n• 启用：客户端连接下方填写的 MQTT 服务器并定期上报。\n• 禁用：立即停止客户端，开机后也不会运行。\n• 上报间隔单位为秒；上报表为 1-45 的编号，用英文逗号分隔。\n\n注意：MQTT 服务器可下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅使用可信服务器。",
   "remote_auth_config": "二次认证配置",
   "remote_auth_program_status": "客户端状态",
   "remote_auth_prog_ok": "二次认证客户端可用",
@@ -146,7 +146,7 @@
   "remote_auth_enforce_on": "已开启（白名单外的终端会被拦截）",
   "remote_auth_enforce_off": "未开启（终端可正常上网）",
   "remote_invalid_whitelist": "白名单必须为空或以分号分隔的 MAC 地址（如 AA-BB-CC-DD-EE-FF）",
-  "remote_note_auth": "保存后写入 NV（xinxun_auth_switch / auth_custom_host / auth_custom_path / auth_whitelist<卡槽>）并持久化；xinxun_auth 仅在启动时读取 NV，保存后由 z39webd 结束并重新拉起客户端使配置生效。原厂 /etc/rc 会无条件启动 /bin/xinxun_auth（把 xinxun_auth_enable 写成 1 时 rc 会检查 /mnt/userdata/bin/xinxun_auth，缺失会复位该键并重启设备，因此不使用该键作为开关）；禁用时写入 xinxun_auth_switch=0、auth_local_switch=0，清除本客户端插入的 MAC DROP 规则并立即结束进程（重启后原厂 rc 虽会拉起，但客户端读到 switch=0 会自行退出）。白名单键按当前 SIM 卡槽 remo_uicc_sim 选择（当前为 auth_whitelist<槽位>），内容为分号分隔的 MAC 地址；客户端取得 token 后会把 auth_local_switch 置 1，并用 iptables/ip6tables 对白名单外的终端插入 DROP 规则拦截上网。运行日志为 /proc 快照（进程/fd、认证状态 NV、当前 MAC DROP 规则）。注意：认证服务器走 HTTP http://<host><path>，可能连接外部服务器并拦截终端网络，存在安全与隐私风险，请谨慎配置。",
+  "remote_note_auth": "保存后写入设备配置，并立即重启二次认证程序（重启设备后仍保留）。\n\n• 启用：未认证的终端需在认证页面完成短信认证后才能上网。\n• 禁用：立即停止认证程序，所有终端可正常上网。\n• 认证服务器地址为 http://服务器/路径；白名单填写可直接上网的 MAC 地址，多个地址用分号分隔（如 AA-BB-CC-DD-EE-FF）。\n\n注意：二次认证会连接外部服务器，并可能拦截未认证终端的网络访问，请谨慎配置。",
   "baseband_read_ok": "读取成功",
   "baseband_saving": "正在保存...",
   "baseband_saved": "保存成功，请重启设备生效",
@@ -210,7 +210,7 @@
   "neighbor_idle": "点击“刷新”搜索附近小区",
   "neighbor_read_failed": "获取附近小区信息失败",
   "neighbor_selected": "已填入锁定频点与小区",
-  "cell_neighbors_note": "点击“选择”快速填入锁定频点与小区，然后点击“提交”生效；附近小区搜索通常需要 1~2 分钟，可点击下方“刷新”重新搜索。",
+  "cell_neighbors_note": "点击“选择”可快速填入频点与小区，再点“提交”生效。\n附近小区搜索通常需要 1~2 分钟，可点“刷新”重新搜索。",
   "cmd_debug": "命令调试",
   "cmd_debug_mode": "执行方式",
   "cmd_debug_mode_at": "AT 命令",
@@ -229,8 +229,8 @@
   "cmd_debug_fail": "执行失败",
   "cmd_debug_timeout": "执行超时，已终止",
   "cmd_debug_truncated": "输出过长，已截断",
-  "cmd_debug_note_at": "AT 模式：命令需以 AT 开头（最长 60 字符），由 z39webd 内置 AT 通道发送到模组并显示原始应答；「常用命令」包含圈内常用指令（CGEQOSRDP=1、BOARDNUM?、ZCARDSWITCH?）与标准 3GPP 指令，「独占命令」为 libatext 逆向得到的 ZTE 扩展指令（ZFLAG?、PLATFORM?、READIMEI?、SSID?、WIFIKEY?、USBMAC?、BATDET?、PHONEMODE?、ZMODE?、ZLANENABLE?、WDT?、WDTP?、ZCATMODE?、GPIO_DETECT?、IPR? 等）。",
-  "cmd_debug_note_shell": "Shell 模式：通过 /bin/sh -c 执行（最长 1024 字符），单次最长 15 秒，输出上限约 8KB；点击“清空”可清除输出。",
+  "cmd_debug_note_at": "AT 模式：向模组发送原始 AT 指令并显示应答。\n• 命令需以 AT 开头，最长 60 字符。\n• “常用命令”为常用 3GPP 指令，可在下拉框搜索；“独占命令”为 ZTE 扩展指令。",
+  "cmd_debug_note_shell": "Shell 模式：通过设备 /bin/sh 执行命令。\n• 单次最长 15 秒，输出上限约 8KB。\n• 点击“清空”可清除显示内容。",
   "nic_config": "网卡配置",
   "nic_current_mode": "当前模式",
   "nic_mode": "模式",
@@ -248,7 +248,7 @@
   "nic_apply": "提交",
   "nic_confirm_factory": "切换到仅 AT 模式后 USB 网卡与 ADB 会断开，当前 USB 网络将不可用（可通过设备 WiFi 或重启设备恢复）。是否继续？",
   "nic_confirm_amt": "AMT 模式有风险：切换后 USB 网卡与 ADB 会断开，可能无法通过当前连接返回（可通过设备 WiFi 或重启设备恢复）。是否继续？",
-  "nic_config_note": "模式或功能修改后立即重新枚举 USB。网卡类型：RNDIS 通用；ECM 仅供 Linux/macOS（Windows 无驱动）；MBIM 当前固件在 Windows 下不可用（设备报代码 43）；不提供 NDIS（内核未注册 f_ndis）。RNDIS/MBIM 写入 NV select_type，重启保持；ECM 仅当前生效，重启回到 RNDIS。",
+  "nic_config_note": "修改网卡模式或功能后会立即重新枚举 USB。\n• RNDIS：通用，Windows / Linux / macOS 均可用。\n• ECM：主要用于 Linux / macOS（Windows 需驱动）。\n• MBIM：当前固件在 Windows 下不可用。\n• RNDIS / MBIM 写入配置，重启后保持；ECM 仅当前生效，重启恢复 RNDIS。",
   "nic_funcs": "配置对应串口功能",
   "nic_func_adb": "ADB 调试",
   "nic_func_rndis": "网卡（RNDIS）",
@@ -290,7 +290,7 @@
   "baseband_mac_invalid": "MAC must be 12 hex digits",
   "baseband_read": "Read",
   "baseband_save": "Save",
-  "baseband_note": "Reboot is required after changing SN/IMEI/MAC (SN: 14-32 letters or digits, IMEI: 15 digits, MAC: 12 hex digits).",
+  "baseband_note": "Reboot is required after changing SN / IMEI / MAC.\n• SN: 14-32 letters or digits; IMEI: 15 digits; MAC: 12 hex digits.",
   "baseband_loading": "Reading...",
   "baseband_ttl": "TTL",
   "baseband_ttl_apply": "Apply",
@@ -331,8 +331,8 @@
   "remote_gen_b": "middle REMO-B",
   "remote_gen_c": "late REMO-C",
   "remote_server_path": "Server path",
-  "remote_note": "Saved to NV; the remote control daemon (/bin/terminal_mgmt) is started or stopped immediately and its output is shown on this page. At boot it still starts automatically according to the enable setting. Warning: connecting the device to an external server carries security and privacy risks — the operator may issue custom rate-limit commands, remote shell, or obtain location data (turning the MiFi into a tracker); only use trusted servers and enable with care.",
-  "remote_note_remo": "Saved to NV and persisted; changes take effect after a reboot. Early (REMO-A, zte_ufi) and middle (REMO-B, zte_mifi + remo_fota_se) firmware sync remo_dm_switch / remo_dm_main_enable / host / path / port; late firmware (REMO-C, zte_mifi + guanghetong_ftse) ignores remo_dm_switch and blocks reporting with remo_dm_disable=1 when disabled (and skips the built-in DM thread when /etc/rc has no external launcher), and writes the zte_wifi_pwd token computed from host/path/port when all three are non-empty (otherwise the firmware falls back to its built-in server). The runtime log under the status is a /proc snapshot (process cmdline/status/wchan/threads and /proc/sysvipc/msg queue). Warning: connecting the device to an external server carries security and privacy risks — the operator may issue custom rate-limit commands, remote shell, or obtain location data (turning the MiFi into a tracker); only use trusted servers and enable with care.",
+  "remote_note": "Saved and the remote-control program starts/stops immediately; after reboot it follows the enable setting.\n\n• Enabled: connects to the remote-control server below.\n• Disabled: stops the remote-control program immediately.\n\nWarning: connecting to an external server carries security and privacy risks — the operator may send rate-limit or remote commands, or obtain location data (turning the MiFi into a tracker). Use trusted servers only.",
+  "remote_note_remo": "Saved to the device and kept after reboot.\n\n• Enabled: the device connects to the DM server below.\n• Disabled: stops DM reporting; late firmware also blocks its built-in server fallback.\n• Server domain / path / port may be left empty; reboot after changing them.\n\nWarning: connecting to an external server carries security and privacy risks — the operator may send rate-limit or remote commands, or obtain location data. Use trusted servers only.",
   "remote_dm_config": "DM connection",
   "remote_mqtt_config": "MQTT connection",
   "remote_mqtt_program_status": "Client status",
@@ -350,7 +350,7 @@
   "remote_invalid_password": "Enter the password",
   "remote_invalid_report_time": "Report interval must be a number between 10 and 29999999",
   "remote_invalid_table": "Report table must be comma-separated numbers 1-45, up to 127 characters",
-  "remote_note_mqtt": "Saved to NV (remo_mqtt_request_host / port / username / password / report_time / table_first / table_loop) and persisted. The MQTT client reads NV only at startup, so z39webd restarts it after saving to apply the change. On these firmwares /etc/rc starts /bin/remo_mqtt_dev unconditionally (writing 1 to remo_mqtt_dev_enable / remo_mqtt_enable makes rc look for a matching file under /mnt/userdata/bin and reset the key and reboot when it is missing, so those keys are not used as a switch); disabling stops the client and prevents it from running after boot via z39webd. The runtime log is a /proc snapshot (process cmdline/status/wchan/threads/fds, TCP connections on the configured port, /dev/logcat_printf log device). Warning: the MQTT channel lets the server issue rate-limit, SMS, VPN, whitelist, reboot/shutdown and factory-reset commands; only use trusted servers and enable with care.",
+  "remote_note_mqtt": "Saved to the device and the MQTT client restarts immediately (the settings persist after reboot).\n\n• Enabled: connects to the MQTT server below and reports periodically.\n• Disabled: stops the client immediately and keeps it stopped after boot.\n• Report interval is in seconds; report tables are IDs 1-45 separated by commas.\n\nWarning: the MQTT server can send rate-limit, SMS, VPN, whitelist, reboot/shutdown and factory-reset commands. Use trusted servers only.",
   "remote_auth_config": "Secondary authentication",
   "remote_auth_program_status": "Client status",
   "remote_auth_prog_ok": "Secondary authentication client available",
@@ -361,7 +361,7 @@
   "remote_auth_enforce_on": "Active (non-whitelisted clients are blocked)",
   "remote_auth_enforce_off": "Inactive (clients can access the network)",
   "remote_invalid_whitelist": "Whitelist must be empty or semicolon-separated MAC addresses (e.g. AA-BB-CC-DD-EE-FF)",
-  "remote_note_auth": "Saved to NV (xinxun_auth_switch / auth_custom_host / auth_custom_path / auth_whitelist<slot>) and persisted; xinxun_auth reads NV only at startup, so z39webd stops and restarts the client after saving to apply the change. The stock /etc/rc starts /bin/xinxun_auth unconditionally (writing 1 to xinxun_auth_enable makes rc check /mnt/userdata/bin/xinxun_auth and reset the key and reboot when missing, so that key is not used as a switch); disabling writes xinxun_auth_switch=0 and auth_local_switch=0, removes the MAC DROP rules inserted by this client and stops it immediately (after a reboot rc still launches it, but the client exits by itself on switch=0). The whitelist key follows the current SIM slot remo_uicc_sim (auth_whitelist<slot>) and contains semicolon-separated MAC addresses; once a token is obtained the client sets auth_local_switch=1 and inserts iptables/ip6tables DROP rules for non-whitelisted clients. The runtime log is a /proc snapshot (process/fds, auth state NV, active MAC DROP rules). Warning: the authentication server is contacted over HTTP http://<host><path>, may be an external server and can block client traffic; configure with care.",
+  "remote_note_auth": "Saved to the device and the authentication program restarts immediately (the settings persist after reboot).\n\n• Enabled: unauthenticated clients must pass the SMS portal before getting internet access.\n• Disabled: stops the program immediately and all clients can access the network.\n• The auth server is http://<domain><path>; whitelist MACs go online directly, separated by semicolons (e.g. AA-BB-CC-DD-EE-FF).\n\nWarning: secondary authentication contacts an external server and may block unauthenticated clients. Configure with care.",
   "baseband_read_ok": "Read OK",
   "baseband_saving": "Saving...",
   "baseband_saved": "Saved. Please reboot the device.",
@@ -425,7 +425,7 @@
   "neighbor_idle": "Click \"Refresh\" to search nearby cells",
   "neighbor_read_failed": "Failed to get nearby cell information",
   "neighbor_selected": "ARFCN and Cell filled",
-  "cell_neighbors_note": "Click \"Select\" to fill ARFCN and Cell, then click Submit; the nearby cell search usually takes 1-2 minutes; click \"Refresh\" below to search again.",
+  "cell_neighbors_note": "Click \"Select\" to fill ARFCN and Cell, then click Submit.\nThe nearby cell search usually takes 1-2 minutes; click \"Refresh\" to search again.",
   "cmd_debug": "Command Debug",
   "cmd_debug_mode": "Execution Mode",
   "cmd_debug_mode_at": "AT Command",
@@ -444,8 +444,8 @@
   "cmd_debug_fail": "Execution failed",
   "cmd_debug_timeout": "Timed out and terminated",
   "cmd_debug_truncated": "Output truncated",
-  "cmd_debug_note_at": "AT mode: command must start with AT (max 60 chars), sent to the modem through z39webd's built-in AT bridge; \"Common Commands\" contains the popular commands (CGEQOSRDP=1, BOARDNUM?, ZCARDSWITCH?) and standard 3GPP commands; \"Exclusive Commands\" are ZTE extension commands recovered from libatext (ZFLAG?, PLATFORM?, READIMEI?, SSID?, WIFIKEY?, USBMAC?, BATDET?, PHONEMODE?, ZMODE?, ZLANENABLE?, WDT?, WDTP?, ZCATMODE?, GPIO_DETECT?, IPR?, etc).",
-  "cmd_debug_note_shell": "Shell mode: executed via /bin/sh -c (max 1024 chars); 15 seconds timeout per command, about 8KB output limit. Click \"Clear\" to clear the output.",
+  "cmd_debug_note_at": "AT mode: sends raw AT commands to the modem and shows the reply.\n• Commands must start with AT, up to 60 characters.\n• \"Common Commands\" lists common 3GPP commands (searchable); \"Exclusive Commands\" lists ZTE extension commands.",
+  "cmd_debug_note_shell": "Shell mode: runs commands through the device /bin/sh.\n• 15 seconds timeout per command, about 8KB output limit.\n• Click \"Clear\" to clear the output.",
   "nic_config": "NIC Configuration",
   "nic_current_mode": "Current Mode",
   "nic_mode": "Mode",
@@ -463,7 +463,7 @@
   "nic_apply": "Submit",
   "nic_confirm_factory": "After switching to AT Only mode, the USB network and ADB will disconnect and the current USB network will be unavailable (recover via device WiFi or reboot). Continue?",
   "nic_confirm_amt": "AMT mode is risky: the USB network and ADB will disconnect after switching and you may not be able to return through the current connection (recover via device WiFi or reboot). Continue?",
-  "nic_config_note": "Mode or function changes re-enumerate USB immediately. NIC type: RNDIS is universal; ECM is for Linux/macOS only (no Windows driver); MBIM is unusable on this firmware under Windows (device reports Code 43); NDIS is not offered (no f_ndis in kernel). RNDIS/MBIM are stored in NV select_type and persist across reboots; ECM is runtime-only and returns to RNDIS after reboot.",
+  "nic_config_note": "Mode or function changes re-enumerate USB immediately.\n• RNDIS: universal, works on Windows / Linux / macOS.\n• ECM: mainly for Linux / macOS (needs a driver on Windows).\n• MBIM: not usable on this firmware under Windows.\n• RNDIS / MBIM are saved and persist across reboots; ECM is runtime-only and returns to RNDIS after reboot.",
   "nic_funcs": "Configure port functions",
   "nic_func_adb": "ADB debugging",
   "nic_func_rndis": "Network (RNDIS)",
@@ -559,8 +559,19 @@
     }
     return false;
   }
+  /* Remove stock routes that duplicate / conflict with z39ext pages:
+     #lock_band ("频段设置") is a xinxun-series stock band page replaced by
+     our #band_lock tool page. Entries must be spliced in place because the
+     stock menu module keeps the same array reference. */
+  function removeBlockedRoutes(arr) {
+    if (!arr || typeof arr.length !== "number") { return; }
+    for (var i = arr.length - 1; i >= 0; i--) {
+      if (arr[i] && arr[i].hash === "#lock_band") { arr.splice(i, 1); }
+    }
+  }
   function addRoutes(arr) {
     if (!arr || typeof arr.length !== "number") { return; }
+    removeBlockedRoutes(arr);
     noteMenuSdk(arr);
     var remo = isRemoMenu(arr);
     if (remo) { Z.remo = true; }
@@ -606,6 +617,7 @@
   var patchTries = 0;
   var patchTimer = setInterval(function () {
     patchDefinedMenus();
+    try { hideLockBand(); } catch (eH) {}
     if (Z.remo) { try { Z.injectMenu(); } catch (eR) {} }
     patchTries++;
     if (patchTries > 600) { clearInterval(patchTimer); }
@@ -767,11 +779,53 @@
     }
   }
 
+  /* Hide stock xinxun-series entries that are replaced by z39ext pages:
+     the "频段设置" link (<a data-trans="band_info" href="#lock_band">) is
+     hard-coded in several stock subpg templates (adm_lan, adm_others,
+     firewall, wifi_sleep_mode, ota_update, lock_band). */
+  function hideLockBand() {
+    if (!document.querySelectorAll) { return; }
+    var links = document.querySelectorAll('a[href="#lock_band"], a[data-trans="band_info"]');
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      var href = a.getAttribute("href");
+      var tr = a.getAttribute("data-trans");
+      if (href !== "#lock_band" && tr !== "band_info") { continue; }
+      var li = a.parentNode;
+      if (li && li.tagName === "LI") {
+        if (li.style.display !== "none") { li.style.display = "none"; }
+      }
+      if (a.style.display !== "none") { a.style.display = "none"; }
+    }
+  }
+  function guardBlockedHash() {
+    var h = window.location.hash || "";
+    if (h === "#lock_band" || h.indexOf("#lock_band?") === 0 || h.indexOf("#lock_band&") === 0) {
+      window.location.replace("#more");
+      return true;
+    }
+    return false;
+  }
+  function ensureExtraCss() {
+    if (document.getElementById("z39ext-extra-css")) { return; }
+    try {
+      var st = document.createElement("style");
+      st.id = "z39ext-extra-css";
+      st.type = "text/css";
+      st.appendChild(document.createTextNode(
+        'a[href="#lock_band"]{display:none !important;}' +
+        '.form-body .form-note .notes-content li,.form-note .notes-content li{white-space:pre-line;line-height:1.8;padding-top:3px;padding-bottom:3px;background-position:0 8px;}'
+      ));
+      (document.head || document.getElementsByTagName("head")[0]).appendChild(st);
+    } catch (e) {}
+  }
+
   /* Inject the z39ext menu entries into the stock advanced-settings sidebar,
      keeping the order: firewall -> baseband -> band_lock -> cell_lock ->
      cmd_debug -> nic_config -> remote_config -> stock items (fota/usat/ddns/more). */
   Z.injectMenu = function () {
     if (!document.querySelectorAll) { return; }
+    hideLockBand();
     if (Z.remo) { injectRemoMenu(); }
     var zuls = document.querySelectorAll('#innerContainer[data-z39ext="1"] .nav_right ul');
     for (var zi = 0; zi < zuls.length; zi++) { adaptSidebar(zuls[zi]); }
@@ -835,6 +889,8 @@
     } catch (e) {}
   }
   function boot() {
+    try { guardBlockedHash(); } catch (eGB) {}
+    ensureExtraCss();
     Z.ensureI18n();
     Z.applyOverrides();
     Z.injectMenu();
@@ -845,12 +901,31 @@
       (function (ms) { setTimeout(function () { Z.ensureI18n(); Z.applyOverrides(); Z.injectMenu(); }, ms); })(delays[di]);
     }
   }
+  try { guardBlockedHash(); } catch (eGH) {}
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);
   } else {
     boot();
   }
-  document.addEventListener("hashchange", function () { setTimeout(Z.injectMenu, 0); });
+  document.addEventListener("hashchange", function () {
+    if (guardBlockedHash()) { return; }
+    setTimeout(function () { hideLockBand(); Z.injectMenu(); }, 0);
+  }, true);
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    while (t && t !== document) {
+      if (t.tagName === "A") {
+        var href = t.getAttribute("href");
+        if (href === "#lock_band") {
+          e.preventDefault();
+          if (e.stopImmediatePropagation) { e.stopImmediatePropagation(); } else { e.stopPropagation(); }
+          hideLockBand();
+          return false;
+        }
+      }
+      t = t.parentNode;
+    }
+  }, true);
 
   var i18nTries = 0;
   var i18nTimer = setInterval(function () {
