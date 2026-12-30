@@ -626,8 +626,14 @@
         stock = !!(ul.querySelector('a[href="#sleep_mode"]') && ul.querySelector('a[href="#others"]'));
       }
       if (!own && !stock) { continue; }
+      /* hide stock OTA / USSD / DDNS entries; our pages provide the replacement features */
+      var hides = ul.querySelectorAll ? ul.querySelectorAll('a[href="#ota_update"], a[href="#ussd"], a[href="#ddns"]') : [];
+      for (var h = 0; h < hides.length; h++) {
+        var hli = hides[h].parentNode;
+        if (hli && hli.parentNode === ul) { hli.style.display = "none"; }
+      }
       /* insert after the 防火墙/NAT entry (same position as the standard ZTE hook),
-       * keeping 省电 / 路由 / 防火墙 / z39ext / 升级 / ... order */
+       * keeping 省电 / 路由 / 防火墙 / z39ext / 导入导出配置 / 其他 order */
       var anchor = ul.querySelector ? ul.querySelector('a[href="#firewall"]') : null;
       var afterLi = anchor ? anchor.parentNode : null;
       if (afterLi && afterLi.parentNode !== ul) { afterLi = null; }
@@ -655,11 +661,9 @@
   Z.injectMenu = function () {
     if (!document.querySelectorAll) { return; }
     if (Z.remo) { injectRemoMenu(); }
-    if (Z.hasBandSelection) {
-      var zuls = document.querySelectorAll('#innerContainer[data-z39ext="1"] .nav_right ul');
-      for (var zi = 0; zi < zuls.length; zi++) { adaptSidebar(zuls[zi]); }
-      hideConflicts();
-    }
+    var zuls = document.querySelectorAll('#innerContainer[data-z39ext="1"] .nav_right ul');
+    for (var zi = 0; zi < zuls.length; zi++) { adaptSidebar(zuls[zi]); }
+    if (Z.hasBandSelection) { hideConflicts(); }
     function findMenuLi(ul, href) {
       var a = ul.querySelector('a[href="' + href + '"]');
       if (!a) { return null; }
@@ -676,6 +680,12 @@
         if (a) { fw = lis[j]; break; }
       }
       if (!fw) { continue; }
+      /* our pages replace OTA / USSD / DDNS: hide the stock entries as well */
+      var shides = ul.querySelectorAll('a[href="#fota"], a[href="#usat"], a[href="#dynamic_dns"]');
+      for (var sh = 0; sh < shides.length; sh++) {
+        var sli = shides[sh].parentNode;
+        if (sli && sli.parentNode === ul) { sli.style.display = "none"; }
+      }
       for (var k = 0; k < Z.menuItems.length; k++) {
         var it = Z.menuItems[k];
         if (findMenuLi(ul, it.href)) { continue; }
