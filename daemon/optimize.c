@@ -40,8 +40,13 @@ static const char *const szxf_keys[] = {
     0
 };
 
+/* REMO profile carries no stock NV overrides: it selects the REMO DM remote
+ * backend (and its web page rendering) via optimize_active(). */
+static const char *const remo_keys[] = { 0 };
+
 static const struct opt_profile g_opt_profiles[] = {
     { "szxf", szxf_keys },
+    { "remo", remo_keys },
     { 0, 0 }
 };
 
@@ -83,6 +88,11 @@ int optimize_apply(const char *profile) {
     int i, fails = 0;
     if (!pr) return -1;
     g_active_profile = pr->name;
+    if (!pr->keys[0]) {
+        logmsg("[z39webd] optimize ");
+        logmsg(pr->name);
+        logmsg(": active\n");
+    }
     for (i = 0; pr->keys[i]; i++) {
         int rc = nv_set_zero(pr->keys[i]);
         if (rc != 0) fails++;

@@ -50,6 +50,7 @@
   Z.optimizeProfile = "";
   Z.remoteMode = "";
   Z.remoteSupported = false;
+  Z.remoteChecked = false;
   Z.menuItems = [
     { href: "#baseband_setting", key: "baseband_setting" },
     { href: "#band_lock", key: "band_lock" },
@@ -550,9 +551,10 @@
     var host = window.location.hostname || "192.168.100.1";
     return window.location.protocol + "//" + host + ":39";
   }
-  /* The remote-control page is offered when z39webd runs with -o szxf (szxf
-   * profile) or on REMO devices whose zte_ufi provides the DM service; the
-   * daemon reports the active backend in /optimize/status "remote". */
+  /* The remote-control page is offered only when z39webd runs with an
+   * explicit -o profile: "szxf" (terminal_mgmt) or "remo" (REMO DM service).
+   * /optimize/status returns the active profile in "profile" (and the same
+   * backend in "remote" for compatibility). */
   function probeCapability() {
     try {
       var x = new XMLHttpRequest();
@@ -561,10 +563,13 @@
         if (x.readyState !== 4) { return; }
         var r = null;
         try { r = JSON.parse(x.responseText); } catch (e) {}
-        if (!r) { return; }
+        Z.remoteChecked = true;
+        if (!r) { try { Z.injectMenu(); } catch (e0) {} return; }
         Z.optimizeProfile = r.profile ? String(r.profile) : "";
-        Z.remoteMode = r.remote ? String(r.remote) : (Z.optimizeProfile === "szxf" ? "szxf" : "");
-        if (!Z.remoteMode) { return; }
+        if (r.remote) { Z.remoteMode = String(r.remote); }
+        else if (Z.optimizeProfile === "szxf" || Z.optimizeProfile === "remo") { Z.remoteMode = Z.optimizeProfile; }
+        else { Z.remoteMode = ""; }
+        if (!Z.remoteMode) { try { Z.injectMenu(); } catch (e1) {} return; }
         Z.remoteSupported = true;
         var hasR = false, i;
         for (i = 0; i < Z.routes.length; i++) { if (Z.routes[i].hash === "#remote_config") { hasR = true; break; } }
@@ -575,8 +580,8 @@
         var hasM = false;
         for (i = 0; i < Z.menuItems.length; i++) { if (Z.menuItems[i].href === "#remote_config") { hasM = true; break; } }
         if (!hasM) { Z.menuItems.push({ href: "#remote_config", key: "remote_config" }); }
-        try { patchDefinedMenus(); } catch (e1) {}
-        try { Z.injectMenu(); } catch (e2) {}
+        try { patchDefinedMenus(); } catch (e2) {}
+        try { Z.injectMenu(); } catch (e3) {}
       };
       x.send();
     } catch (e) {}
@@ -641,6 +646,15 @@
         stock = !!(ul.querySelector('a[href="#sleep_mode"]') && ul.querySelector('a[href="#others"]'));
       }
       if (!own && !stock) { continue; }
+      /* our own templates carry a static #remote_config <li>; hide it when the
+       * daemon was not started with -o szxf / -o remo */
+      if (own && Z.remoteChecked && !Z.remoteSupported) {
+        var remLinks = ul.querySelectorAll ? ul.querySelectorAll('a[href="#remote_config"]') : [];
+        for (var rl = 0; rl < remLinks.length; rl++) {
+          var rli = remLinks[rl].parentNode;
+          if (rli && rli.parentNode === ul) { rli.style.display = "none"; }
+        }
+      }
       /* hide stock OTA / USSD / DDNS entries; our pages provide the replacement features */
       var hides = ul.querySelectorAll ? ul.querySelectorAll('a[href="#ota_update"], a[href="#ussd"], a[href="#ddns"]') : [];
       for (var h = 0; h < hides.length; h++) {
@@ -664,8 +678,8 @@
         aa.textContent = Z.text(it.key);
         li.appendChild(aa);
         /* keep Z.menuItems order also when some entries are already present
-           in the page sidebar (e.g. our own templates contain the 5 base pages
-           and only get #remote_config injected later by probeCapability) */
+           in the page sidebar (own templates include all entries statically;
+           stock REMO pages receive the z39ext items here) */
         var prevLi = null, nextLi = null, n, pa, na, pv, nx;
         for (n = k - 1; n >= 0; n--) {
           pv = Z.menuItems[n];

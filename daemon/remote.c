@@ -21,11 +21,11 @@
 
 /* Remote-control configuration helpers.
  *
- * Two backends are supported:
- *  - szxf optimization profile (-o szxf): /bin/terminal_mgmt driven by
+ * The backend is selected by the -o/--optimize profile:
+ *  - szxf (-o szxf): /bin/terminal_mgmt driven by
  *      terminal_mgmt_enable, TM_SERVER_NAME, URI_FIELD, TM_SERVER_PORT
  *    (started by /etc/rc when enabled; adopted by the pty supervisor).
- *  - REMO DM service (built into zte_ufi):
+ *  - remo (-o remo): the DM service built into zte_ufi:
  *      remo_dm_switch        documented DM switch (1=on, 0=off)
  *      remo_dm_main_enable   checked by the zte_ufi DM thread at boot:
  *                            anything other than "1" starts the DM main loop,
@@ -45,20 +45,12 @@ static int remote_file_exists(const char *path) {
     return 1;
 }
 
-static int remote_has_remo_nv(void) {
-    static const char *const keys[] = { "remo_dm_main_enable", "remo_dm_switch", 0 };
-    char v[64];
-    int i;
-    for (i = 0; keys[i]; i++) {
-        v[0] = 0;
-        if (nv_get(keys[i], v, (int)sizeof(v)) == 0 && v[0]) return 1;
-    }
-    return 0;
-}
-
+/* Backend selection follows the explicit -o profile; no profile means the
+ * remote control feature (endpoints and pages) is disabled. */
 int remote_mode(void) {
-    if (seq(optimize_active(), "szxf") == 0) return REMOTE_MODE_SZXF;
-    if (is_remo() || remote_has_remo_nv()) return REMOTE_MODE_REMO;
+    const char *p = optimize_active();
+    if (seq(p, "remo") == 0) return REMOTE_MODE_REMO;
+    if (seq(p, "szxf") == 0) return REMOTE_MODE_SZXF;
     return REMOTE_MODE_NONE;
 }
 

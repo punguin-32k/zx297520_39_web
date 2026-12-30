@@ -190,6 +190,7 @@ namespace Z39Web
         public string CrVersion = "";
         public string Zcgmi = "";
         public bool IsSzxf = false;
+        public bool IsRemo = false;
         public string RootFs = "";
         public string RootMount = "";
         public string Sdk = "";
@@ -217,6 +218,13 @@ namespace Z39Web
             Log.Add(s);
             Action<string> cb = OnLog;
             if (cb != null) { cb(s); }
+        }
+
+        public void SayOptArg()
+        {
+            if (Dev == null) { return; }
+            if (Dev.IsSzxf) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
+            else if (Dev.IsRemo) { Say("检测到 REMO/UFI SDK：启动参数附加 -o remo（启用 REMO DM 远控配置）"); }
         }
 
         public int Adb(string args, out string output, int timeoutMs)
@@ -326,8 +334,13 @@ namespace Z39Web
             Shell(Dev.Serial, "grep band_selection /etc_ro/web/js/ext/menu.js", out o);
             Dev.BandSelectionSdk = o.IndexOf("band_selection") >= 0;
             Dev.IsSzxf = Dev.Zcgmi.ToUpperInvariant() == "SZXF";
+            Shell(Dev.Serial, "nv get remo_board_sn", out o);
+            string remoSn = FirstLine(o);
+            Shell(Dev.Serial, "[ -d /etc_ro/web/tmpl ] && echo REMO_WEB_YES || echo REMO_WEB_NO", out o);
+            Dev.IsRemo = !Dev.IsSzxf && (remoSn.Length > 0 || o.IndexOf("REMO_WEB_YES") >= 0);
             Dev.Sdk = Dev.IsSzxf ? "ZX297520 szxf SDK (zcgmi=SZXF)"
-                : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK");
+                : (Dev.IsRemo ? "ZX297520 REMO/UFI SDK"
+                : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK"));
 
             // installed state: z39webd binary + boot hook
             bool bootHook = false;
@@ -404,10 +417,10 @@ namespace Z39Web
                 return false;
             }
             string o;
-            string optArg = Dev.IsSzxf ? " -o szxf" : "";
+            string optArg = Dev.IsSzxf ? " -o szxf" : (Dev.IsRemo ? " -o remo" : "");
             Say("开始安装 zte_39_web(v" + Tools.Version + ")，请勿断开 USB 连接");
             if (Dev.RootFs == "squashfs") { return InstallSquashFs(S, payload, optArg, out err); }
-            if (optArg.Length > 0) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
+            SayOptArg();
             // 1. remount rw
             Shell(S, "mount -o remount,rw /", out o, 20000);
             Shell(S, "cat /proc/mounts", out o);
@@ -538,7 +551,7 @@ namespace Z39Web
                 }
                 else
                 {
-                    // upgrade older startup line: add -s /etc_ro/z39_web and (on F231 SDK) -o szxf
+                    // upgrade older startup line: add -s /etc_ro/z39_web and the -o profile
                     string localRm = Path.Combine(tmp, "rm_dev.sh");
                     bool upgraded = false;
                     if (Pull(S, "/sbin/rm_dev.sh", localRm, out o))
@@ -550,9 +563,15 @@ namespace Z39Web
                         {
                             rm2b = rm2b.Replace("/usr/bin/z39webd >/tmp/z39webd.log", "/usr/bin/z39webd -s /etc_ro/z39_web >/tmp/z39webd.log");
                         }
-                        if (optArg.Length > 0 && rm2b.IndexOf("-o szxf") < 0 && rm2b.IndexOf(" -s /etc_ro/z39_web >/tmp/z39webd.log") >= 0)
+                        if (optArg.Length > 0)
                         {
-                            rm2b = rm2b.Replace(" -s /etc_ro/z39_web >/tmp/z39webd.log", " -s /etc_ro/z39_web -o szxf >/tmp/z39webd.log");
+                            string ao = optArg.Trim();
+                            if (ao != "-o szxf" && rm2b.IndexOf("-o szxf") >= 0) { rm2b = rm2b.Replace("-o szxf", ao); }
+                            if (ao != "-o remo" && rm2b.IndexOf("-o remo") >= 0) { rm2b = rm2b.Replace("-o remo", ao); }
+                            if (rm2b.IndexOf(ao) < 0 && rm2b.IndexOf(" -s /etc_ro/z39_web >/tmp/z39webd.log") >= 0)
+                            {
+                                rm2b = rm2b.Replace(" -s /etc_ro/z39_web >/tmp/z39webd.log", " -s /etc_ro/z39_web" + optArg + " >/tmp/z39webd.log");
+                            }
                         }
                         if (rm2b != rm2)
                         {
@@ -684,7 +703,7 @@ namespace Z39Web
         {
             err = "";
             string o;
-            if (optArg.Length > 0) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
+            SayOptArg();
             Say("检测到 SquashFS rootfs：通过 NV path_sh/path_ro 重定向到 /etc_rw（jffs2 空间），原文件以软链接引用，仅复制需修改的文件");
             Shell(S, "[ -d /etc_rw ] && touch /etc_rw/.z39_rw && rm -f /etc_rw/.z39_rw && echo RW_OK", out o);
             if (o.IndexOf("RW_OK") < 0) { err = "设备 /etc_rw 不可写，无法在 squashfs 设备上安装"; return false; }

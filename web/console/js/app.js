@@ -1411,7 +1411,7 @@
   }
   function probeCapability() {
     return fetch("/optimize/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
-      var mode = (r && r.remote) ? String(r.remote) : ((r && r.profile === "szxf") ? "szxf" : "");
+      var mode = (r && r.remote) ? String(r.remote) : ((r && (r.profile === "szxf" || r.profile === "remo")) ? String(r.profile) : "");
       state.remoteAvailable = (mode === "szxf" || mode === "remo");
       state.remoteMode = state.remoteAvailable ? mode : "";
       var tab = $("tabRemote");

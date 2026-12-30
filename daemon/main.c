@@ -68,10 +68,10 @@ static void show_help(void) {
     logmsg("                          alias: --serve)\n");
     logmsg("  -i, --ignore-lock       Ignore the single-instance lock\n");
     logmsg("  -f, --lock-file <path>  Lock file path (default: /tmp/z39webd.lock)\n");
-    logmsg("  -o, --optimize <profile> Apply runtime web NV optimizations\n");
+    logmsg("  -o, --optimize <profile> Apply the runtime profile and web NV overrides\n");
     logmsg("                          (profiles: szxf: band_select_enable=0,\n");
     logmsg("                          cstm_webui_bandselect=0, cstm_webui_imei=0,\n");
-    logmsg("                          cstm_webui_ttl=0)\n");
+    logmsg("                          cstm_webui_ttl=0; remo: REMO DM remote)\n");
 }
 
 static void cli_error(const char *msg, const char *arg) {
