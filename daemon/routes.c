@@ -394,9 +394,13 @@ void handle_client(int cfd, const char *client_ip) {
             if (!lp_text_valid(name, 128, 0) || sfind(name, " ") >= 0) { send_err(cfd, "invalid_server_name"); sys_close(cfd); return; }
             if (!lp_text_valid(uri, 160, 0) || sfind(uri, " ") >= 0) { send_err(cfd, "invalid_uri"); sys_close(cfd); return; }
         }
-        if (!digits_only(port, 1, 5)) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
-        pv = parse_dec(port);
-        if (pv < 1 || pv > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+        if (mode == REMOTE_MODE_REMO && !port[0]) {
+            /* REMO allows an empty port (kept empty in NV, e.g. while disabling DM) */
+        } else {
+            if (!digits_only(port, 1, 5)) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+            pv = parse_dec(port);
+            if (pv < 1 || pv > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+        }
         if (mode == REMOTE_MODE_REMO) {
             if (remote_remo_set(en, name, uri, port) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
             logmsg("[z39webd] remote remo set ok\n");

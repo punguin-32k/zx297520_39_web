@@ -68,6 +68,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
   }
 
   var startTimer = null;
+  var curMode = "";
   function stopStartTimer() {
     if (startTimer) { clearTimeout(startTimer); startTimer = null; }
   }
@@ -84,6 +85,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
   function render(r) {
     var state = r.state || "stopped";
     var remo = r.mode === "remo";
+    curMode = r.mode ? String(r.mode) : "";
     if (r.available) {
       $("#remoteProgram").text(remo ? ti("remote_prog_remo", "DM 服务可用（由 zte_ufi 提供）") : ti("remote_prog_ok", "远控程序可用，当前远控受到支持")).css("color", "#3f6b32");
     } else {
@@ -136,7 +138,11 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     var port = $.trim($("#remotePort").val());
     if (!name) { showMsg(ti("remote_invalid_name", "请输入服务器域名"), false); return; }
     if (!uri) { showMsg(ti("remote_invalid_uri", "请输入服务器地址"), false); return; }
-    if (!/^[0-9]{1,5}$/.test(port) || parseInt(port, 10) < 1 || parseInt(port, 10) > 65535) {
+    if (port) {
+      if (!/^[0-9]{1,5}$/.test(port) || parseInt(port, 10) < 1 || parseInt(port, 10) > 65535) {
+        showMsg(ti("remote_invalid_port", "端口必须为 1-65535 的数字"), false); return;
+      }
+    } else if (curMode !== "remo") {
       showMsg(ti("remote_invalid_port", "端口必须为 1-65535 的数字"), false); return;
     }
     showMsg(ti("remote_saving", "正在保存..."), true);
