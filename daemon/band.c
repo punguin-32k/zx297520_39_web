@@ -21,14 +21,10 @@
 
 /* ---------- band lock (AT+ZLTEAMTBAND? / AT+ZLTEBAND? / AT+ZBAND?) ---------- */
 int read_at_value(const char *cmd, const char *prefix, char *out, int outsz) {
-    char *argv[3];
     static char buf[2048];
     char *p;
     int i, n = 0, plen = (int)slen(prefix);
-    argv[0] = (char *)gsmtty_bin();
-    argv[1] = (char *)cmd;
-    argv[2] = 0;
-    if (run_capture(argv, buf, (int)sizeof(buf)) < 0) return -1;
+    if (at_request(cmd, buf, (int)sizeof(buf), CMD_TIMEOUT_SEC) < 0) return -1;
     i = sfind(buf, prefix);
     if (i < 0) return -1;
     p = buf + i + plen;
@@ -124,9 +120,7 @@ int read_band_all(char *support, int ssz, char *locked, int lsz, char *reside, i
 
 static int send_at_cmd(const char *cmd) {
     char out[1024];
-    char *a[3];
-    a[0] = (char *)gsmtty_bin(); a[1] = (char *)cmd; a[2] = 0;
-    if (run_capture(a, out, (int)sizeof(out)) < 0) return -1;
+    if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) < 0) return -1;
     if (sfind(out, "ERROR") >= 0) return -1;
     if (sfind(out, "OK") < 0) return -1;
     return 0;
@@ -170,14 +164,12 @@ int reset_modem(void) {
 int write_band_lock(const int *w, int nw) {
     char words[128], cmd[160], out[1024], val[128], *p;
     int rw[9];
-    char *argv[3];
     format_band_words(w, nw, words);
     p = cmd;
     p = append(p, "AT+ZLTEBAND=");
     p = append(p, words);
     *p = 0;
-    argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
-    if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
+    if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) < 0) return -1;
     if (sfind(out, "ERROR") >= 0) return -1;
     if (sfind(out, "OK") < 0) return -1;
     if (read_at_value("AT+ZLTEBAND?", "+ZLTEBAND:", val, (int)sizeof(val)) < 0) return -1;

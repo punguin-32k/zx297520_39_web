@@ -26,11 +26,19 @@
     <div class="col-xs-2">
       <div class="nav_right">
         <ul data-z39ext-remo="1">
+          <li><a href="#sleep_mode" data-trans="sleep_mode"></a></li>
+          <li><a href="#router_setting" data-trans="router_setting"></a></li>
+          <li><a href="#firewall" data-trans="firewall"></a></li>
           <li><a data-trans="baseband_setting" href="#baseband_setting"></a></li>
           <li><a data-trans="band_lock" href="#band_lock"></a></li>
           <li><a data-trans="cell_lock" href="#cell_lock"></a></li>
           <li><a data-trans="cmd_debug" href="#cmd_debug"></a></li>
           <li><a data-trans="nic_config" href="#nic_config"></a></li>
+          <li data-bind="visible:hasUpdateCheck"><a href="#ota_update" data-trans="update_settings"></a></li>
+          <li data-bind="visible:hasUssd"><a href="#ussd" data-trans="USSD"></a></li>
+          <li data-bind="visible:hasDdns"><a href="#ddns" data-trans="DDNS"></a></li>
+          <li><a href="#load_file" data-trans="load_file"></a></li>
+          <li><a href="#others" data-trans="others"></a></li>
         </ul>
       </div>
     </div>

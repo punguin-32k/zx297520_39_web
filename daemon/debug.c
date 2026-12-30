@@ -21,8 +21,7 @@
 
 char g_dbg_out[DBG_OUT_MAX];
 char g_dbg_json[DBG_JSON_MAX];
-/* strip libatutils debug lines, blank lines and the duplicated parsed value that
- * gsmtty prints after the raw response; keep the AT transcript up to final OK */
+/* strip helper debug lines and blank lines; keep the AT transcript up to final OK */
 void clean_at_output(char *buf) {
     char *r = buf, *w = buf;
     while (*r) {

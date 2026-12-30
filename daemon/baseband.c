@@ -46,15 +46,11 @@ static int mac_is_usable(const char *mac) {
 }
 
 int read_mac(int idx, char *out, int outsz) {
-    char *argv[3];
     char buf[1024], *p;
     const char *key = idx ? "+MAC2:" : "+MAC:";
     int i, klen = idx ? 6 : 5;
-    argv[0] = (char *)gsmtty_bin();
-    argv[1] = idx ? "AT+MAC2?" : "AT+MAC?";
-    argv[2] = 0;
     out[0] = 0;
-    if (run_capture(argv, buf, (int)sizeof(buf)) >= 0) {
+    if (at_request(idx ? "AT+MAC2?" : "AT+MAC?", buf, (int)sizeof(buf), CMD_TIMEOUT_SEC) == 0) {
         i = sfind(buf, key);
         if (i >= 0) {
             p = buf + i + klen;
@@ -82,24 +78,20 @@ int read_mac(int idx, char *out, int outsz) {
 
 int write_mac(int idx, const char *mac) {
     char cmd[64];
-    char *argv[3];
     char out[1024], *p = cmd, *res;
     p = append(p, idx ? "AT+MAC2=" : "AT+MAC=");
     p = append(p, mac);
     *p = 0;
-    argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
-    if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
+    if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) < 0) return -1;
     res = out;
     if (sfind(res, "ERROR") >= 0) return -1;
     if (sfind(res, "OK") < 0) return -1;
     return 0;
 }
 int read_sn(char *out, int outsz) {
-    char *argv[3];
     char buf[1024], *p;
     int i;
-    argv[0] = (char *)gsmtty_bin(); argv[1] = "AT+BOARDNUM?"; argv[2] = 0;
-    if (run_capture(argv, buf, (int)sizeof(buf)) < 0) return -1;
+    if (at_request("AT+BOARDNUM?", buf, (int)sizeof(buf), CMD_TIMEOUT_SEC) < 0) return -1;
     i = sfind(buf, "+BOARDNUM:");
     if (i < 0) return -1;
     p = buf + i + 10;
@@ -111,22 +103,21 @@ int read_sn(char *out, int outsz) {
 }
 
 int read_imei(char *out, int outsz) {
-    char *argv[3];
     char buf[1024];
     /* prefer CP CGSN */
-    argv[0] = (char *)gsmtty_bin(); argv[1] = "AT+CGSN"; argv[2] = 0;
-    if (run_capture(argv, buf, (int)sizeof(buf)) >= 0) {
+    if (at_request("AT+CGSN", buf, (int)sizeof(buf), CMD_TIMEOUT_SEC) == 0) {
         char *line = buf;
         while (*line) {
             char *eol = line;
-            int n = 0;
+            int n, k, j;
             while (*eol && *eol != '\r' && *eol != '\n') eol++;
             n = (int)(eol - line);
-            if (n >= 15) {
-                int ok = 1, k;
-                for (k = 0; k < 15; k++) if (!is_digit(line[k])) { ok = 0; break; }
-                if (ok && (n == 15 || line[15] == ' ' || line[15] == '\0')) {
-                    memcpy(out, line, 15);
+            for (k = 0; k + 15 <= n; k++) {
+                int ok = 1;
+                if (k > 0 && is_digit(line[k - 1])) continue;
+                for (j = 0; j < 15; j++) if (!is_digit(line[k + j])) { ok = 0; break; }
+                if (ok && (k + 15 == n || !is_digit(line[k + 15]))) {
+                    memcpy(out, line + k, 15);
                     out[15] = 0;
                     return 0;
                 }
@@ -142,15 +133,13 @@ int read_imei(char *out, int outsz) {
 
 int write_sn(const char *sn) {
     char cmd[64];
-    char *argv[3];
     char out[1024];
     char *p = cmd, *res;
     p = append(p, "AT+BOARDNUM=\"");
     p = append(p, sn);
     p = append(p, "\"");
     *p = 0;
-    argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
-    if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
+    if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) < 0) return -1;
     res = out;
     if (sfind(res, "ERROR") >= 0) return -1;
     if (sfind(res, "OK") < 0) return -1;

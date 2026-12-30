@@ -11,8 +11,7 @@ Z39WebInstaller.exe.config
 LICENSE                     # GNU Affero General Public License v3.0 完整协议文本（随包分发）
 payload/
   bin/
-    z39webd                 # build/z39webd 交叉编译产物
-    gsmtty                  # build/gsmtty 兼容 AT 助手（helper/ 编译；设备缺 /bin/gsmtty 时部署）
+    z39webd                 # build/z39webd 交叉编译产物（内置 AT 通道，无需 gsmtty）
   web/
     hook/
       js/z39ext/*.js        # web/hook/js/z39ext/*
@@ -32,7 +31,7 @@ adb/                        # 自备 Android platform-tools（不入库）
 ## 构建
 
 ```sh
-cd .. && ./build.sh            # 先编译 build/z39webd 与 build/gsmtty（helper/）
+cd .. && ./build.sh            # 先编译 build/z39webd
 cd installer && ./build.sh     # 编译安装器 + 组装 dist/（可用 ADB_SRC=... 指定 platform-tools 目录）
 ```
 
@@ -61,14 +60,13 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
    - `mount -o remount,rw /` 把可写的 jffs2 / ubifs rootfs 临时改为可写（仅 jffs2 / ubifs 设备执行此流程；squashfs 设备使用下方 NV 重定向流程）。
    - 备份原文件到 `/mnt/userdata/z39_bak/`（`index.html.stock`、`rm_dev.sh.stock`，只在首次备份）。
    - 推送 `payload/bin/z39webd` → `/usr/bin/z39webd`（chmod 755）。
-   - 若设备没有 `gsmtty`（`/bin/gsmtty`、`/sbin/gsmtty`、`/usr/bin/gsmtty` 均不存在），推送 `payload/bin/gsmtty` → `/sbin/gsmtty`（chmod 755），供 z39webd 的 AT 相关功能使用。
    - 清理旧版安装器遗留的 `/sbin/terminal_mgmt` 包装脚本（若存在）；设备自带的 `/bin/terminal_mgmt` 为 ZTE SDK 组件，安装器不打包、不推送也不替换。
    - 推送 `payload/web/hook/js/z39ext/*`、`payload/web/hook/subpg/z39ext/*` → `/etc_ro/web/` 对应目录；设备存在 `/etc_ro/web/tmpl/`（REMO/UFI 原版 Web）时额外推送 `payload/web/hook/tmpl/z39ext/*` → `/etc_ro/web/tmpl/z39ext/`。
    - 推送 `payload/web/console/*`（源目录 `web/console/`）→ `/etc_ro/z39_web/`（独立 Web 控制台「ZX297520 控制台」，直接访问 `http://设备:39/`；未安装时 39 根路径返回 `not_found`）。
    - `index.html` 在 `</body>` 前注入 `<script src="js/z39ext/hook.js"></script>`（已存在则跳过）。
    - `/sbin/rm_dev.sh` 末尾追加 z39webd 开机自启段（已存在则跳过）并 `chmod 755 /sbin/rm_dev.sh`（adb push 会覆盖执行位）。原版 `/etc/rc` 中有 `sh /sbin/rm_dev.sh` 调用，改它不动 `/etc/rc`，即使脚本出问题也只会导致 z39webd 不自启，不会影响系统启动；若检测到旧版安装器写进 `/etc/rc` 的 z39webd 段会自动从 `rc.stock` 还原。
    - 以 `/usr/bin/z39webd -s /etc_ro/z39_web` 启动（服务独立控制台；旧版安装器写的不带 `-s` 的启动行会自动升级）；检测到 szxf SDK（`nv get zcgmi` 返回 `SZXF`）时自动附加 `-o szxf`（启动时把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0，关闭原版频段选择 / IMEI 设置 / TTL 设置，并启用「远控配置」功能；旧启动行会自动补上 `-o szxf`），通过 `adb forward` 请求 `/auth/status` 校验版本与控制台首页，然后恢复 `mount -o remount,ro /`。
-   - **SquashFS 设备（rootfs 只读）**：不执行 remount / 直接写 `/etc_ro` 流程，而是执行 `nv set path_sh=/etc_rw/sbin/`、`nv set path_ro=/etc_rw/etc_ro/` 并 `nv save`，把 `/sbin`、`/etc_ro` 重定向到 `/etc_rw`（jffs2 空间）。`/etc_rw/sbin` 与 `/etc_rw/etc_ro` 中除需修改的 `global.sh`、`rm_dev.sh`、`index.html` 与 z39ext/控制台等新增文件外，全部用软链接指回原 squashfs 文件以节省空间；`z39webd` 放 `/etc_rw/sbin/z39webd`，设备缺少 `/bin/gsmtty` 时把 `payload/bin/gsmtty` 放 `/etc_rw/sbin/gsmtty`（755），控制台放 `/etc_rw/etc_ro/z39_web/`；`/etc_rw/etc_ro/web/tmpl/` 同样为真实目录（原条目软链接到 `/etc_rw/orig_web/tmpl/*`），原版 Web 存在 `tmpl/` 时推送 `tmpl/z39ext/*.html`。启动段追加到 `/etc_rw/sbin/global.sh`（开机被 `$path_sh` 加载）和 `/etc_rw/sbin/rm_dev.sh`：先 bind 挂载 `/etc_ro/web` → `/etc_rw/orig_web`（保留原文件路径，避免软链接指回被覆盖的 `/etc_ro/web` 形成循环）与 `/etc_rw/etc_ro/web` → `/etc_ro/web`（让 Web 根硬编码为 `/etc_ro/web` 的原版 goahead 提供重定向后的目录），再启动 `/etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web`（szxf SDK 自动加 `-o szxf`）。安装后立即重定向并启动，校验 39 端口 `/auth/status`、控制台首页以及 80 端口 `/index.html` 与 `/js/z39ext/hook.js`。
+   - **SquashFS 设备（rootfs 只读）**：不执行 remount / 直接写 `/etc_ro` 流程，而是执行 `nv set path_sh=/etc_rw/sbin/`、`nv set path_ro=/etc_rw/etc_ro/` 并 `nv save`，把 `/sbin`、`/etc_ro` 重定向到 `/etc_rw`（jffs2 空间）。`/etc_rw/sbin` 与 `/etc_rw/etc_ro` 中除需修改的 `global.sh`、`rm_dev.sh`、`index.html` 与 z39ext/控制台等新增文件外，全部用软链接指回原 squashfs 文件以节省空间；`z39webd` 放 `/etc_rw/sbin/z39webd`（AT 收发内置于进程内，不需要 gsmtty 助手），控制台放 `/etc_rw/etc_ro/z39_web/`；`/etc_rw/etc_ro/web/tmpl/` 同样为真实目录（原条目软链接到 `/etc_rw/orig_web/tmpl/*`），原版 Web 存在 `tmpl/` 时推送 `tmpl/z39ext/*.html`。启动段追加到 `/etc_rw/sbin/global.sh`（开机被 `$path_sh` 加载）和 `/etc_rw/sbin/rm_dev.sh`：先 bind 挂载 `/etc_ro/web` → `/etc_rw/orig_web`（保留原文件路径，避免软链接指回被覆盖的 `/etc_ro/web` 形成循环）与 `/etc_rw/etc_ro/web` → `/etc_ro/web`（让 Web 根硬编码为 `/etc_ro/web` 的原版 goahead 提供重定向后的目录），再启动 `/etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web`（szxf SDK 自动加 `-o szxf`）。安装后立即重定向并启动，校验 39 端口 `/auth/status`、控制台首页以及 80 端口 `/index.html` 与 `/js/z39ext/hook.js`。
 4. 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除 `/usr/bin/z39webd`、旧版 `/sbin/terminal_mgmt`（若存在）、`/etc_ro/web/{js,subpg}/z39ext`、`/etc_ro/z39_web` 以及 `/tmp/terminal_mgmt.log`、`/tmp/terminal_mgmt.time`，并用 `/mnt/userdata/z39_bak/` 的备份还原 `index.html` 与 `/sbin/rm_dev.sh`（存在旧的 `rc.stock` 时也一并还原 `/etc/rc`）。SquashFS 设备卸载：取消两处 bind 挂载、停止 z39webd、从 `/etc_rw/z39_bak` 的备份恢复原 `path_sh`/`path_ro` 并 `nv save`，删除 `/etc_rw/{sbin,etc_ro,orig_web,z39_bak}`，squashfs 原始文件保持未改动。
 
 ## 界面与版本
@@ -82,7 +80,7 @@ Z39WebInstaller.exe --auto-uninstall  # 卸载 / 恢复
 - **MZ805 SDK**（如 qrzl 固件）：侧栏 = 省电/路由/防火墙/5 个扩展页/FOTA/USSD/DDNS/其他。
 - **szxf SDK**（`nv get zcgmi` = `SZXF`，如 F231）：侧栏 = 省电/路由/防火墙/5 个扩展页/远控配置/其他；TTL 设置改由 z39web 的「模组设置」页提供（`/ttl/status`、`/ttl/set`，持久化到 `/etc_rw/z39web_ttl`）；「远控配置」页仅在 z39webd 以 `-o szxf` 运行时出现（原版 Web 外挂在探测到 `GET :39/optimize/status` 返回 `profile=szxf` 后动态注册 `#remote_config` 路由与菜单，独立控制台显示「远控配置」标签页），页面上方“程序状态”按 `/bin/terminal_mgmt` 是否存在显示“远控程序可用，当前远控受到支持”或“远控文件不存在”（`/remote/status` 的 `available` 字段）；运行状态分“未运行 / 启动中（启动后 3 秒宽限期）/ 运行中|PID xxxx”，`ps` 结果直接显示在运行状态区域内；保存 NV `terminal_mgmt_enable`（是否启用远程控制程序）、`TM_SERVER_NAME`（服务器域名）、`URI_FIELD`（服务器地址）、`TM_SERVER_PORT`（服务器端口）后立即启动/停止 `/bin/terminal_mgmt`（`enabled=1` 先停旧进程再起新进程使新配置生效，`enabled=0` 立即停止），无需重启；通过 `daemon/tm.c` 的 pty supervisor（`z39webd --tm-supervise`/`tm_start`）在 pty 中启动设备自带的 `/bin/terminal_mgmt` 并捕获 stdout/stderr 到 `/tmp/terminal_mgmt.log`（64KB 上限），页面“运行输出”展示末尾 4KB（`/remote/status` 的 `log` 字段），开机时原厂 `/etc/rc` 直接启动的 `/bin/terminal_mgmt` 会在 z39webd 启动约 3 秒后被 `remote_boot_adopt` 接管（停止后以 pty supervisor 重启）以继续捕获；未带 `-o szxf` 时接口返回 `not_supported` 且页面不显示入口。
   `hook.js` 检测原版路由表是否含 `#band_selection` 后，在 z39ext 工具页自动去掉 USSD/FOTA/DDNS 项，并隐藏原版重复入口（`#frmAtCmd` AT 命令框、`.setImei` IMEI 设置、`.setTTLForm` TTL 设置、「基带调试」标题、各页面侧栏的「频段选择」链接）；安装器同时给 z39webd 加 `-o szxf` 把 `band_select_enable`、`cstm_webui_bandselect`、`cstm_webui_imei`、`cstm_webui_ttl` 置 0 并启用远控配置。
-- **REMO / UFI SDK**（如 R1869X，squashfs）：原版 Web 使用 `js/config/ufi/menu.js`（父级 `#device_setting`）与 `tmpl/*.html` 页面，侧栏 `.nav_right` 写在各模板里。`hook.js` 识别到路由表含 `#device_setting` 后切换为 REMO 路由在「高级设置」侧栏追加菜单，并使用 `tmpl/z39ext/*.html` 页面模板；固件没有 `/bin/gsmtty` 时安装器部署 `/etc_rw/sbin/gsmtty`（`helper/` 编译的动态 AT 助手，经设备 `/lib/libatutils.so` 收发 AT），恢复 AT / 频段 / 小区 / 调试 / 网卡接口；`AT+MAC?` 返回 `FFFFFFFFFFFF` 时 `read_mac` 回退读取 NV `wifi_mac`/`lan_mac`。
+- **REMO / UFI SDK**（如 R1869X，squashfs）：原版 Web 使用 `js/config/ufi/menu.js`（父级 `#device_setting`）与 `tmpl/*.html` 页面，侧栏 `.nav_right` 写在各模板里。`hook.js` 识别到路由表含 `#device_setting` 后切换为 REMO 路由在「高级设置」侧栏追加菜单，并使用 `tmpl/z39ext/*.html` 页面模板；`z39webd` 内置 AT 通道（`daemon/at.c` 按 SysV 消息队列协议直连 farps，不依赖 `/bin/gsmtty` 或 `libatutils.so`），AT / 频段 / 小区 / 调试 / 网卡接口全部可用；`AT+MAC?` 返回 `FFFFFFFFFFFF` 时 `read_mac` 回退读取 NV `wifi_mac`/`lan_mac`。
 - 设备 SN（`AT+BOARDNUM?`）在 F231 上为 14 位字母数字（如 `XF251402003292`），z39webd 与页面的 SN 校验已从纯数字放宽为 `[0-9A-Za-z]{14}`。
 
 ## 已知限制

@@ -19,7 +19,6 @@
 ```text
 .
 ├─ daemon/                    # z39webd 后端源码（C）
-├─ helper/                    # gsmtty：兼容 AT 助手（动态链接设备 libatutils.so，缺 /bin/gsmtty 的固件用）
 ├─ web/
 │  ├─ console/                # 独立 Web 控制台「ZX297520 控制台」
 │  └─ hook/                   # 原版 ZTE Web 外挂包（js/z39ext、subpg/z39ext、tmpl/z39ext、install_hook.py）
@@ -43,12 +42,12 @@
 - **频段锁定**：读取支持/已锁/驻留频段，写入 `AT+ZLTEBAND` 并回读校验 + `CFUN=0/1` 复位
 - **小区锁定**：读取当前小区与锁定状态，`AT+ZLTELC` 锁定/解锁 + 回读校验
 - **附近小区**：单次触发 `AT+ZSCISCAN=?`、低频轮询 `AT+ZNCELLINFO?`（2 秒/最长 60 秒）、结果缓存与平滑耗时估计
-- **命令调试**：`/debug/at`（自动探测 `gsmtty` 助手：`/bin/gsmtty` → `/etc_rw/sbin/gsmtty` → `/sbin/gsmtty` → `/etc_ro/sbin/gsmtty` → `/usr/bin/gsmtty`）与 `/debug/shell`（`/bin/sh -c`，输出上限与超时控制）
+- **命令调试**：`/debug/at`（由 z39webd 内置 AT 通道直接经 SysV 消息队列与 farps 通信，不依赖 `/bin/gsmtty` 或 `libatutils.so`）与 `/debug/shell`（`/bin/sh -c`，输出上限与超时控制）
 - **网卡配置**：USB 模式（user/debug/factory/amt）、functions 组合（网卡/DIAG/ADB/SERIAL/ACM）、网卡类型（RNDIS/ECM/MBIM，写 NV `select_type` + 立即重枚举）
 - **独立 Web 控制台**：`web/console/`（原生 HTML/CSS/JS，无外部依赖，方案 F 深青侧栏布局，主色 `#39C5BB` 可配置），由 `z39webd` 在 39 端口直接静态提供；首次访问需使用设备管理密码登录（登录页与原厂 Web 共用登录态，含可配置欢迎语/提示/头像与登录页背景，图片在浏览器端自动压缩后上传），包含模组设置、频段锁定、小区锁定/邻区搜索、命令调试、网卡配置、远控配置（仅 `-o szxf` 时显示）、登录页管理与关于页面（各功能字段顺序与帮助文案与改造版原厂 Web 页面一致）
 - **运行时 Web 优化（`-o/--optimize <profile>`）**：启动时通过 `/bin/nv set` 把指定 SDK 原版 Web 的重复功能开关置 0（`szxf`：`band_select_enable=0`、`cstm_webui_bandselect=0`、`cstm_webui_imei=0`、`cstm_webui_ttl=0`，关闭原版频段选择 / IMEI 设置 / TTL 设置）；配合 `web/hook/` 外挂时原版 AT 命令框与残留的「频段选择」侧栏入口也会被隐藏
 - **CLI 扩展**：GNU 风格短/长选项（`--help`、`--version`、`--port`、`--s/--serve`、`--optimize`、`--ignore-lock`、`--lock-file`）、单实例文件锁
-- 所有外部命令带 5 秒超时并杀掉进程组，避免单线程服务被挂死的 `gsmtty` 阻塞
+- 所有外部命令带 5 秒超时并杀掉进程组，AT 请求带超时并回收消息队列，避免单线程服务被挂死的子进程阻塞
 
 ## 模块说明
 
@@ -82,7 +81,6 @@
 |---|---|
 | `web/console/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg`、`assets/head_cyan.png`（默认头像，第三方同人插画，仅作界面装饰，版权归原作者）；含“远控配置”页（仅 `-o szxf` 时显示）；「关于」页显示当前版本（`/auth/status` 的 `version`）与最新版本（读取仓库根目录 `version` 文件），仅展示版本号，不做升级提示，是否更新由用户自行决定；另提供开源协议文档地址（`LICENSE`）与 issues 反馈链接 |
 | `web/hook/` | 原版 ZTE Web 外挂包：`js/z39ext/hook.js`、6 个功能模块（含 szxf 远控配置 `remote_config`）、`subpg/z39ext/*.html` 标准 ZTE 页面片段、`tmpl/z39ext/*.html` REMO/UFI 页面模板与 `install_hook.py`（不修改原版基础文件，仅向 `index.html` 注入一行脚本） |
-| `helper/` | `gsmtty` 动态 uClibc AT 助手源码（`gsmtty.c`、`crt0.S`）：经 `/lib/libatutils.so` 的 `get_modem_info` 收发 AT，行为与设备自带 `/bin/gsmtty` 一致；链接时仅用桩库声明 `DT_NEEDED`（`libatutils.so`/`libsoftap.so`/`libsoft_timer.so`/`libnvram.so`/`libc.so.0`），由设备 `/lib` 在运行时解析 |
 
 ### 安装器与文档
 
@@ -160,7 +158,7 @@ squashfs 设备（如部分 MZ805 / UZ901 机型，`/dev/root on / type squashfs
 
 - 设备 NV 提供 `path_sh`（默认 `/sbin`）与 `path_ro`（默认 `/etc_ro`）。`nv set path_sh=/etc_rw/sbin/`、`nv set path_ro=/etc_rw/etc_ro/` 后执行 `nv save` 可让固件脚本/组件从可写的 `/etc_rw`（→ `/mnt/userdata/etc_rw`，jffs2 空间）读取对应目录（不是真正的挂载，只是路径重定向，跨重启生效）。
 - 重定向后设备不再读取原目录内容，安装器因此在 `/etc_rw/sbin` 与 `/etc_rw/etc_ro` 建立镜像：原文件/目录全部 `ln -s` 软链接回原位置（`/etc_rw/sbin/xxx -> /sbin/xxx`、`/etc_rw/etc_ro/xxx -> /etc_ro/xxx`），只有需要修改的文件才复制并注入，节省 jffs2 空间：
-  - `/etc_rw/sbin/`：除 `global.sh`、`rm_dev.sh` 是“原文件 + 追加 z39webd 启动段”的副本外，其余条目均软链接到 `/sbin/*`；`z39webd` 放在 `/etc_rw/sbin/z39webd`（`/usr/bin` 在 squashfs 上不可写）。设备缺少 `gsmtty`（如 REMO / R1869X 没有 `/bin/gsmtty`）时，安装器把 `payload/bin/gsmtty`（由 `helper/` 编译的兼容 AT 助手）部署到 `/etc_rw/sbin/gsmtty`（755），`z39webd` 自动探测并使用它恢复全部 AT 相关功能。
+  - `/etc_rw/sbin/`：除 `global.sh`、`rm_dev.sh` 是“原文件 + 追加 z39webd 启动段”的副本外，其余条目均软链接到 `/sbin/*`；`z39webd` 放在 `/etc_rw/sbin/z39webd`（`/usr/bin` 在 squashfs 上不可写）。`z39webd` 的 AT 收发直接内置于守护进程（`daemon/at.c`，按 SysV 消息队列协议与 farps 通信，不依赖固件是否存在 `/bin/gsmtty` 或 `libatutils.so`），因此 REMO / R1869X 等缺少 `gsmtty` 的固件同样具备完整 AT / 频段 / 小区 / 调试 / 网卡功能。
   - `/etc_rw/etc_ro/`：原 `/etc_ro` 顶层条目软链接到 `/etc_ro/*`（`web` 除外）；`/etc_rw/etc_ro/web/` 为真实目录，`index.html` 为复制并注入 `hook.js` 的副本，其余条目软链接到 `/etc_rw/orig_web/*`；`js/`、`subpg/`、`tmpl/` 为真实目录（原有条目逐个软链接到 `/etc_rw/orig_web/{js,subpg,tmpl}/*`，并放入 `z39ext/` 外挂文件）；原版 Web 为 REMO/UFI 结构（存在 `tmpl/`）时额外推送 `tmpl/z39ext/*.html` 页面模板；独立控制台放在 `/etc_rw/etc_ro/z39_web/`。
 - 开机启动：安装器把启动段追加到 `/etc_rw/sbin/global.sh`（固件脚本通过 `$path_sh` 在开机时加载）以及 `/etc_rw/sbin/rm_dev.sh`（兼容通过 `$path_sh/rm_dev.sh` 启动的固件），由 `/tmp/z39webd.boot.done` 保证只执行一次：先 `mount -o bind /etc_ro/web /etc_rw/orig_web` 保留原始 squashfs Web 文件路径（避免软链接指回被覆盖的 `/etc_ro/web` 形成循环），再 `mount -o bind /etc_rw/etc_ro/web /etc_ro/web` 让原版 goahead（Web 根硬编码 `/etc_ro/web`，不读取 `path_ro`）提供重定向后的 Web 目录，最后启动 `/etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web`（szxf SDK 自动加 `-o szxf`）。
 - 安装器安装后会立即挂载并启动 z39webd，校验 39 端口 `/auth/status`、控制台首页及 80 端口原版 Web 的 `hook.js` 注入；卸载时取消 bind 挂载、停止 z39webd、从 `/etc_rw/z39_bak` 恢复原 `path_sh`/`path_ro` 并 `nv save`，删除 `/etc_rw/{sbin,etc_ro,orig_web,z39_bak}`，squashfs 原始文件不变。
@@ -242,7 +240,7 @@ python web/hook/install_hook.py <原版 web 根目录>
 - 未修改原版 `index.html`、`js/main.js`、`js/ext/menu*.js`、`js/com.js`、`subpg/*.html`、`i18n/*.properties` 等任何基础内容（仅 `index.html` 增加一行外挂脚本标签）。
 - **多 SDK 适配**：szxf SDK 以 `nv get zcgmi` 返回 `SZXF` 识别（不绑定具体机型），`z39webd -o szxf` 把原版频段选择 / IMEI 设置 / TTL 设置的 NV 开关置 0。`hook.js` 检测原版路由表是否含 `#band_selection`（szxf/F231 SDK）：是则 z39ext 工具页侧栏隐藏 FOTA/USSD/DDNS 项，并隐藏原版 Web 上与 z39ext 重复的功能入口——`#frmAtCmd`（AT 命令框，无 NV 开关）、`.setImei`（IMEI 设置）、`.setTTLForm`（TTL 设置）、「基带调试」标题及各页面侧栏指向 `#band_selection` 的「频段选择」链接（原版多数页面未绑定 NV 开关）。MZ805 SDK 保持原版侧栏（FOTA/USSD/DDNS 项）。`z39webd` 读取模组 SN（`AT+BOARDNUM?`）接受 14 位字母数字（szxf 的 SN 形如 `XF251402003292`），页面 SN 校验同步放宽为 `[0-9A-Za-z]{14}`。
 
-**REMO / UFI SDK**（如 R1869X，squashfs）：原版 Web 为 UFI/REMO 风格（RequireJS 配置在 `js/main.js`，菜单在 `js/config/ufi/menu.js`，页面模板在 `tmpl/*.html`，侧栏为模板内 `.nav_right`）。`hook.js` 检测到路由表含 `#device_setting` 后改用 REMO 路由（父级 `#device_setting`），在「高级设置」侧栏追加 z39ext 项，页面模板使用 `tmpl/z39ext/*.html`；固件没有 `/bin/gsmtty` 时安装器部署 `/etc_rw/sbin/gsmtty` 兼容 AT 助手（经 `/lib/libatutils.so`），AT / 频段 / 小区 / 调试 / 网卡接口全部恢复；REMO 的 `AT+MAC?` 返回 `FFFFFFFFFFFF` 时 `read_mac` 回退读取 NV `wifi_mac`/`lan_mac`。
+**REMO / UFI SDK**（如 R1869X，squashfs）：原版 Web 为 UFI/REMO 风格（RequireJS 配置在 `js/main.js`，菜单在 `js/config/ufi/menu.js`，页面模板在 `tmpl/*.html`，侧栏为模板内 `.nav_right`）。`hook.js` 检测到路由表含 `#device_setting` 后改用 REMO 路由（父级 `#device_setting`），在「高级设置」侧栏追加 z39ext 项，页面模板使用 `tmpl/z39ext/*.html`；`z39webd` 内置 AT 通道（SysV 消息队列直连 farps，无需 `/bin/gsmtty`），AT / 频段 / 小区 / 调试 / 网卡接口全部可用；REMO 的 `AT+MAC?` 返回 `FFFFFFFFFFFF` 时 `read_mac` 回退读取 NV `wifi_mac`/`lan_mac`。
 
 ## Windows 安装器（installer/）
 
@@ -290,7 +288,7 @@ python web/hook/install_hook.py <原版 web 根目录>
 | `GET /cell/status` | — | `band`、`arfcn`、`pci`、`ci`、`cell_lock_set`、`cell_lock_state`、`network_type`、`cpin` |
 | `POST /cell/set_lock` | `lc=0/1&arfcn=<1-6 位>&pci=<0-3 位可选>` | 解锁 `lc=0` 或锁定 `AT+ZLTELC=1,arfcn[,pci]`，回读校验后复位；`invalid_cell_lock`/`write_failed` |
 | `GET /cell/neighbors` | `force=1` 可选 | 有缓存直接返回 `{"result":"success","cells":[...]}`；无缓存且未扫描返回 `cells:[],scanning:false`；扫描中 `cells:[],scanning:true,elapsed:N,avg:N`；`force=1` 清缓存并触发后台扫描 |
-| `POST /debug/at` | `cmd=<以 AT 开头，≤60 字符>` | 运行 `/bin/gsmtty <cmd>`，返回 `output`/`timeout`/`truncated`；`invalid_at_cmd`/`cmd_too_long` |
+| `POST /debug/at` | `cmd=<以 AT 开头，≤60 字符>` | 通过内置 AT 通道（SysV 消息队列 → farps）发送 `<cmd>\r\n` 并回传原始 AT 应答，返回 `output`/`timeout`/`truncated`；`invalid_at_cmd`/`cmd_too_long` |
 | `POST /debug/shell` | `cmd=<≤1024 字符>` | 运行 `/bin/sh -c <cmd>`，最长 15 秒、输出上限 8192 字节；`invalid_cmd`/`cmd_too_long` |
 | `GET /nic/adb`、`GET /nic/mode` | — | `mode`(0 user/1 debug/2 factory/3 amt)、`mode_name`、`adb`、`adbd`、`custom`、`usb_enum_mode`、`functions`、`net_type`(rndis/ecm/mbim)、`net_nv`(NV `select_type` 原值)、`serial_num`、`acm_num` |
 | `POST /nic/set_mode` | `mode=0..3` | 兼容接口；运行时切换（按 NV `select_type` 选网卡类型），不写 NV；`invalid_mode` |
@@ -310,7 +308,7 @@ python web/hook/install_hook.py <原版 web 根目录>
 
 ### 关键行为说明
 
-- **超时保护**：所有 `/bin/gsmtty`、`/bin/nv`、`/bin/sh` 捕获默认 5 秒超时（`/debug/shell` 15 秒、`/debug/at` 10 秒），超时杀死子进程组并记录 `[z39webd] timeout:`，防止单线程服务阻塞。
+- **超时保护**：AT 请求默认 5 秒超时（`/debug/at` 10 秒，超时后回收消息队列并返回 `timeout:true`）；`/bin/nv`、`/bin/sh` 等外部命令捕获默认 5 秒超时（`/debug/shell` 15 秒），超时杀死子进程组并记录 `[z39webd] timeout:`，防止单线程服务阻塞。
 - **频段/小区锁定**：写入后回读校验，再 `AT+CFUN=0` → 1 秒 → `AT+CFUN=1`，等待 `+CFUN: 1` 后恢复 `AT+ZEMSCI=1`。
 - **邻区扫描**：`AT+ZSCISCAN=?` 只触发一次，随后每 2 秒轮询 `AT+ZNCELLINFO?`，最长 60 秒；成功结果原子写入 `/tmp/zte39_nb.json`，耗时平滑值存 `/tmp/zte39_nb.hist`。高频轮询/重复触发曾导致设备重启，故保持低频。
 - **网卡模式**：0=user（`usb_enum_mode=1`、默认 PID 1557）、1=debug（0、0581）、2=factory（2、0534）、3=amt（3、0201）；写 `functions` 顺序 `<网卡>[,diag][,adb][,serial][,acm]`、`f_serial/instances_serial=2`、`f_acm/instances=1`、`idVendor=19d2`。含 `mbim` 时 `idProduct=ff00`、`bmAttributes=224`，否则 `bmAttributes=192`。含 `adb` 则确保 `adbd` 运行，否则 `killall adbd`。

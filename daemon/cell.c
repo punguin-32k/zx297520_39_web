@@ -256,13 +256,11 @@ int nb_scan_active(long now, long *start_ts) {
 /* Runs in a forked child: trigger CP neighbor scan once, poll AT+ZNCELLINFO?
  * slowly (every 2 s, max 60 s) until data shows up, then atomically publish
  * the JSON cache for /cell/neighbors. Kept low-rate on purpose: frequent
- * gsmtty/AT polling during the scan put too much load on the modem. */
+ * AT polling during the scan put too much load on the modem. */
 static void nb_worker(void) {
     char out[512];
-    char *argv[3];
     long start = sys_time();
-    argv[0] = (char *)gsmtty_bin(); argv[1] = "AT+ZSCISCAN=?"; argv[2] = 0;
-    run_capture(argv, out, (int)sizeof(out));
+    at_request("AT+ZSCISCAN=?", out, (int)sizeof(out), CMD_TIMEOUT_SEC);
     while (sys_time() - start <= 60) {
         if (read_file_all(NB_CACHE_PATH, out, (int)sizeof(out)) > 0) sys_exit(0);
         g_nb_raw[0] = 0;
@@ -299,13 +297,11 @@ void nb_start_scan(long now, int cfd) {
 }
 int write_cell_control(const char *lc, const char *arfcn, const char *pci) {
     char cmd[96], out[1024], val[128], expected[64], *p;
-    char *argv[3];
     if (seq(lc, "0") == 0) {
         p = cmd;
         p = append(p, "AT+ZLTELC=0");
         *p = 0;
-        argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
-        if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
+        if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) < 0) return -1;
         if (sfind(out, "ERROR") >= 0) return -1;
         return reset_modem();
     }
@@ -318,8 +314,7 @@ int write_cell_control(const char *lc, const char *arfcn, const char *pci) {
     *p++ = ',';
     if (pci && *pci) p = append(p, pci);
     *p = 0;
-    argv[0] = (char *)gsmtty_bin(); argv[1] = cmd; argv[2] = 0;
-    if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
+    if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) < 0) return -1;
     if (sfind(out, "ERROR") >= 0) return -1;
     if (sfind(out, "OK") < 0) return -1;
     if (read_at_value("AT+ZLTELC?", "+ZLTELC:", val, (int)sizeof(val)) < 0) return -1;

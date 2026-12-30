@@ -189,7 +189,7 @@
   "cmd_debug_fail": "执行失败",
   "cmd_debug_timeout": "执行超时，已终止",
   "cmd_debug_truncated": "输出过长，已截断",
-  "cmd_debug_note_at": "AT 模式：命令需以 AT 开头（最长 60 字符），通过 /bin/gsmtty 发送到模组并显示原始应答；「常用命令」包含圈内常用指令（CGEQOSRDP=1、BOARDNUM?、ZCARDSWITCH?）与标准 3GPP 指令，「独占命令」为 libatext 逆向得到的 ZTE 扩展指令（ZFLAG?、PLATFORM?、READIMEI?、SSID?、WIFIKEY?、USBMAC?、BATDET?、PHONEMODE?、ZMODE?、ZLANENABLE?、WDT?、WDTP?、ZCATMODE?、GPIO_DETECT?、IPR? 等）。",
+  "cmd_debug_note_at": "AT 模式：命令需以 AT 开头（最长 60 字符），由 z39webd 内置 AT 通道发送到模组并显示原始应答；「常用命令」包含圈内常用指令（CGEQOSRDP=1、BOARDNUM?、ZCARDSWITCH?）与标准 3GPP 指令，「独占命令」为 libatext 逆向得到的 ZTE 扩展指令（ZFLAG?、PLATFORM?、READIMEI?、SSID?、WIFIKEY?、USBMAC?、BATDET?、PHONEMODE?、ZMODE?、ZLANENABLE?、WDT?、WDTP?、ZCATMODE?、GPIO_DETECT?、IPR? 等）。",
   "cmd_debug_note_shell": "Shell 模式：通过 /bin/sh -c 执行（最长 1024 字符），单次最长 15 秒，输出上限约 8KB；点击“清空”可清除输出。",
   "nic_config": "网卡配置",
   "nic_current_mode": "当前模式",
@@ -367,7 +367,7 @@
   "cmd_debug_fail": "Execution failed",
   "cmd_debug_timeout": "Timed out and terminated",
   "cmd_debug_truncated": "Output truncated",
-  "cmd_debug_note_at": "AT mode: command must start with AT (max 60 chars), sent to the modem via /bin/gsmtty; \"Common Commands\" contains the popular commands (CGEQOSRDP=1, BOARDNUM?, ZCARDSWITCH?) and standard 3GPP commands; \"Exclusive Commands\" are ZTE extension commands recovered from libatext (ZFLAG?, PLATFORM?, READIMEI?, SSID?, WIFIKEY?, USBMAC?, BATDET?, PHONEMODE?, ZMODE?, ZLANENABLE?, WDT?, WDTP?, ZCATMODE?, GPIO_DETECT?, IPR?, etc).",
+  "cmd_debug_note_at": "AT mode: command must start with AT (max 60 chars), sent to the modem through z39webd's built-in AT bridge; \"Common Commands\" contains the popular commands (CGEQOSRDP=1, BOARDNUM?, ZCARDSWITCH?) and standard 3GPP commands; \"Exclusive Commands\" are ZTE extension commands recovered from libatext (ZFLAG?, PLATFORM?, READIMEI?, SSID?, WIFIKEY?, USBMAC?, BATDET?, PHONEMODE?, ZMODE?, ZLANENABLE?, WDT?, WDTP?, ZCATMODE?, GPIO_DETECT?, IPR?, etc).",
   "cmd_debug_note_shell": "Shell mode: executed via /bin/sh -c (max 1024 chars); 15 seconds timeout per command, about 8KB output limit. Click \"Clear\" to clear the output.",
   "nic_config": "NIC Configuration",
   "nic_current_mode": "Current Mode",
@@ -626,6 +626,12 @@
         stock = !!(ul.querySelector('a[href="#sleep_mode"]') && ul.querySelector('a[href="#others"]'));
       }
       if (!own && !stock) { continue; }
+      /* insert after the 防火墙/NAT entry (same position as the standard ZTE hook),
+       * keeping 省电 / 路由 / 防火墙 / z39ext / 升级 / ... order */
+      var anchor = ul.querySelector ? ul.querySelector('a[href="#firewall"]') : null;
+      var afterLi = anchor ? anchor.parentNode : null;
+      if (afterLi && afterLi.parentNode !== ul) { afterLi = null; }
+      var refNext = afterLi ? afterLi.nextSibling : null;
       for (var k = 0; k < Z.menuItems.length; k++) {
         var it = Z.menuItems[k];
         if (it.href === "#remote_config" && Z.optimizeProfile !== "szxf") { continue; }
@@ -637,7 +643,8 @@
         aa.setAttribute("data-trans", it.key);
         aa.textContent = Z.text(it.key);
         li.appendChild(aa);
-        ul.appendChild(li);
+        if (afterLi) { ul.insertBefore(li, refNext); }
+        else { ul.appendChild(li); }
       }
     }
   }

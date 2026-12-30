@@ -437,19 +437,6 @@ namespace Z39Web
             Shell(S, "if [ -f /sbin/terminal_mgmt ]; then rm -f /sbin/terminal_mgmt; echo Z39_TMWRAP_CLEANED; fi", out o);
             if (o.IndexOf("Z39_TMWRAP_CLEANED") >= 0) { Say("已移除旧版 /sbin/terminal_mgmt 包装脚本（保留设备自带 /bin/terminal_mgmt）"); }
 
-            // 3b. device may lack /bin/gsmtty (REMO / R1869X): deploy our AT helper
-            Shell(S, "if [ -x /bin/gsmtty ] || [ -x /sbin/gsmtty ] || [ -x /usr/bin/gsmtty ]; then echo HAS_GSMTTY; else echo NO_GSMTTY; fi", out o);
-            if (o.IndexOf("NO_GSMTTY") >= 0)
-            {
-                string gsSrc = Path.Combine(Path.Combine(payload, "bin"), "gsmtty");
-                if (!File.Exists(gsSrc)) { err = "设备缺少 /bin/gsmtty，但安装包缺少 gsmtty 助手"; return false; }
-                Say("设备缺少 /bin/gsmtty，正在部署兼容 AT 助手 gsmtty...");
-                if (!Push(S, gsSrc, "/sbin/gsmtty", out o)) { err = "推送 gsmtty 失败: " + o; return false; }
-                Shell(S, "chmod 755 /sbin/gsmtty", out o);
-                Say("gsmtty 助手已部署 (/sbin/gsmtty)");
-            }
-            else { Say("设备已有 gsmtty，无需部署 AT 助手"); }
-
             // 4. push web hook files
             string jsDir = Path.Combine(Path.Combine(Path.Combine(payload, "web"), "hook"), "js");
             if (Directory.Exists(Path.Combine(jsDir, "z39ext")))
@@ -647,7 +634,7 @@ namespace Z39Web
                 "killall z39webd 2>/dev/null\n" +
                 "killall terminal_mgmt 2>/dev/null\n" +
                 "sleep 1\n" +
-                "rm -f /usr/bin/z39webd /sbin/terminal_mgmt /tmp/terminal_mgmt.log /tmp/terminal_mgmt.time /sbin/gsmtty\n" +
+                "rm -f /usr/bin/z39webd /sbin/terminal_mgmt /tmp/terminal_mgmt.log /tmp/terminal_mgmt.time\n" +
                 "rm -rf /etc_ro/web/js/z39ext /etc_ro/web/subpg/z39ext /etc_ro/web/tmpl/z39ext /etc_ro/z39_web\n" +
                 "if [ -f /mnt/userdata/z39_bak/index.html.stock ]; then cp /mnt/userdata/z39_bak/index.html.stock /etc_ro/web/index.html; chmod 644 /etc_ro/web/index.html; fi\n" +
                 "if [ -f /mnt/userdata/z39_bak/rm_dev.sh.stock ]; then cp /mnt/userdata/z39_bak/rm_dev.sh.stock /sbin/rm_dev.sh; chmod 755 /sbin/rm_dev.sh; fi\n" +
@@ -751,17 +738,6 @@ namespace Z39Web
             if (!Push(S, Path.Combine(Path.Combine(payload, "bin"), "z39webd"), "/etc_rw/sbin/z39webd", out o)) { err = "推送 z39webd 失败: " + o; return false; }
             Shell(S, "chmod 755 /etc_rw/sbin/z39webd", out o);
             Say("z39webd 已推送 (/etc_rw/sbin/z39webd)");
-            Shell(S, "if [ -x /bin/gsmtty ] || [ -x /sbin/gsmtty ] || [ -x /usr/bin/gsmtty ]; then echo HAS_GSMTTY; else echo NO_GSMTTY; fi", out o);
-            if (o.IndexOf("NO_GSMTTY") >= 0)
-            {
-                string gsSrc = Path.Combine(Path.Combine(payload, "bin"), "gsmtty");
-                if (!File.Exists(gsSrc)) { err = "设备缺少 /bin/gsmtty，但安装包缺少 gsmtty 助手"; return false; }
-                Say("设备缺少 /bin/gsmtty，正在部署兼容 AT 助手 gsmtty...");
-                if (!Push(S, gsSrc, "/etc_rw/sbin/gsmtty", out o)) { err = "推送 gsmtty 失败: " + o; return false; }
-                Shell(S, "chmod 755 /etc_rw/sbin/gsmtty", out o);
-                Say("gsmtty 助手已部署 (/etc_rw/sbin/gsmtty)");
-            }
-            else { Say("设备已有 gsmtty，无需部署 AT 助手"); }
             Shell(S, "if [ -f /etc_rw/sbin/terminal_mgmt ]; then rm -f /etc_rw/sbin/terminal_mgmt; echo Z39_TMWRAP_CLEANED; fi", out o);
             if (o.IndexOf("Z39_TMWRAP_CLEANED") >= 0) { Say("已移除旧版 terminal_mgmt 包装脚本（保留设备自带 /bin/terminal_mgmt）"); }
 
@@ -822,7 +798,7 @@ namespace Z39Web
             if (!InjectIndexHook(S, "/etc_rw/etc_ro/web/index.html", out err)) { return false; }
 
             // 5b. final permissions
-            Shell(S, "chmod 644 /etc_rw/etc_ro/web/js/z39ext/* /etc_rw/etc_ro/web/subpg/z39ext/* /etc_rw/etc_ro/web/tmpl/z39ext/* 2>/dev/null; chmod 755 /etc_rw/sbin/z39webd /etc_rw/sbin/global.sh /etc_rw/sbin/rm_dev.sh; [ -f /etc_rw/sbin/gsmtty ] && chmod 755 /etc_rw/sbin/gsmtty; true", out o);
+            Shell(S, "chmod 644 /etc_rw/etc_ro/web/js/z39ext/* /etc_rw/etc_ro/web/subpg/z39ext/* /etc_rw/etc_ro/web/tmpl/z39ext/* 2>/dev/null; chmod 755 /etc_rw/sbin/z39webd /etc_rw/sbin/global.sh /etc_rw/sbin/rm_dev.sh; true", out o);
 
             // 6. apply NV path redirection (persisted across reboots with nv save)
             Say("正在设置 NV 重定向路径（path_sh/path_ro）...");

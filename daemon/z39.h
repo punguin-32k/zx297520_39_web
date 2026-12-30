@@ -55,6 +55,10 @@ extern long syscall6(long n, long a, long b, long c, long d, long e, long f);
 #define SYS_nanosleep 162
 #define SYS_flock   143
 #define SYS_getpid  20
+#define SYS_msgsnd  301
+#define SYS_msgrcv  302
+#define SYS_msgget  303
+#define SYS_msgctl  304
 
 #define O_RDWR 2
 #define AF_INET 2
@@ -146,7 +150,11 @@ int run_capture_timed(char *const argv[], char *out, int outsz, int timeout_sec,
                       int *truncated, int *timedout, int close_fd);
 int run_capture(char *const argv[], char *out, int outsz);
 int run_simple(char *const argv[]);
-const char *gsmtty_bin(void);
+int at_request(const char *cmd, char *out, int outsz, int timeout_sec);
+int at_request_timed(const char *cmd, char *out, int outsz, int timeout_sec, int *truncated, int *timedout);
+#define AT_IPC_KEY_BASE 4402
+#define AT_IPC_KEY_MAX  4659
+#define AT_IPC_QKEY     4111
 
 /* auth.c */
 int nv_get(const char *key, char *out, int outsz);
