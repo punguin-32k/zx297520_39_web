@@ -157,7 +157,9 @@ int at_request_timed(const char *cmd, char *out, int outsz, int timeout_sec, int
 #define AT_IPC_QKEY     4111
 
 /* auth.c */
+#define AUTH_TIMEOUT_SEC 600
 int nv_get(const char *key, char *out, int outsz);
+int auth_peek(const char *client_ip);
 int auth_ok(const char *client_ip);
 int auth_verify_password(const char *password);
 int auth_login_session(const char *ip, long now);

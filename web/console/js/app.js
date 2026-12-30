@@ -61,18 +61,38 @@
   }
 
   var modalResolve = null;
+  var modalAlert = false;
+  var sessionTimer = null;
+  var sessionAlertOpen = false;
+  var sessionManualLogout = false;
+
+  function alertDialog(title, message) {
+    return new Promise(function (resolve) {
+      modalResolve = resolve;
+      modalAlert = true;
+      $("modalTitle").textContent = title || "提示";
+      $("modalBody").textContent = message || "";
+      $("modalCancel").style.display = "none";
+      $("modalMask").classList.remove("hidden");
+      try { $("modalOk").focus(); } catch (e) {}
+    });
+  }
   function confirmDialog(title, message) {
     return new Promise(function (resolve) {
       modalResolve = resolve;
+      modalAlert = false;
       $("modalTitle").textContent = title || "确认";
       $("modalBody").textContent = message || "";
+      $("modalCancel").style.display = "";
       $("modalMask").classList.remove("hidden");
     });
   }
   function closeModal(ok) {
+    if (modalAlert && !ok) { return; }
     $("modalMask").classList.add("hidden");
     var r = modalResolve;
     modalResolve = null;
+    modalAlert = false;
     if (r) { r(!!ok); }
   }
   $("modalOk").addEventListener("click", function () { closeModal(true); });
@@ -89,14 +109,45 @@
     return parts.join("&");
   }
 
-  function handleAuthLost() {
+  function stopSessionWatch() {
+    if (sessionTimer) { clearInterval(sessionTimer); sessionTimer = null; }
+  }
+  function pollSession() {
+    fetch("/auth/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
+      if (!r || r.result !== "success") { return; }
+      if (r.login === false && !sessionManualLogout && !sessionAlertOpen && !appView.classList.contains("hidden")) {
+        handleSessionLost();
+      }
+    }).catch(function () {});
+  }
+  function startSessionWatch() {
+    stopSessionWatch();
+    sessionManualLogout = false;
+    sessionAlertOpen = false;
+    sessionTimer = setInterval(pollSession, 1000);
+  }
+  function handleSessionLost() {
+    if (sessionAlertOpen) { return; }
+    sessionAlertOpen = true;
+    stopSessionWatch();
     stopNeighborPolling();
     stopRemotePoll();
-    appView.classList.add("hidden");
-    loginView.classList.remove("hidden");
-    $("loginError").textContent = "登录已过期，请重新登录";
-    $("loginPassword").value = "";
-    $("loginPassword").focus();
+    if (modalResolve) {
+      var prev = modalResolve;
+      modalResolve = null;
+      modalAlert = false;
+      $("modalMask").classList.add("hidden");
+      try { prev(false); } catch (e) {}
+    }
+    alertDialog("提示", "您的帐户已退出，请重新登录。").then(function () {
+      sessionAlertOpen = false;
+      showLogin("");
+    });
+  }
+  function handleAuthLost() {
+    if (appView.classList.contains("hidden")) { return; }
+    if (sessionAlertOpen) { return; }
+    handleSessionLost();
   }
 
   function api(path, data) {
@@ -413,6 +464,7 @@
   }
 
   function showLogin(msg) {
+    stopSessionWatch();
     stopNeighborPolling();
     appView.classList.add("hidden");
     loginView.classList.remove("hidden");
@@ -425,6 +477,7 @@
     appView.classList.remove("hidden");
     switchTab(state.tab || "baseband", true);
     probeCapability();
+    startSessionWatch();
   }
 
   $("loginForm").addEventListener("submit", function (e) {
@@ -452,6 +505,8 @@
   });
 
   $("btnLogout").addEventListener("click", function () {
+    sessionManualLogout = true;
+    stopSessionWatch();
     api("/auth/logout", {}).then(function () {
       stopNeighborPolling();
       stopRemotePoll();

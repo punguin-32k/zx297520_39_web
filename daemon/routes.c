@@ -175,9 +175,11 @@ void handle_client(int cfd, const char *client_ip) {
 
     if (seq(method, "GET") == 0 && seq(path, "/auth/status") == 0) {
         char json[384], *jp = json;
-        int logged = auth_ok(client_ip) ? 1 : 0;
+        int logged = auth_peek(client_ip) ? 1 : 0;
         jp = append(jp, "{\"result\":\"success\",\"login\":");
         jp = append(jp, logged ? "true" : "false");
+        jp = append(jp, ",\"timeout\":");
+        jp = append_int(jp, AUTH_TIMEOUT_SEC);
         jp = append(jp, ",\"version\":\"");
         jp = append(jp, Z39_VERSION);
         jp = append(jp, "\",\"project\":\"");

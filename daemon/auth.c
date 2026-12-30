@@ -29,7 +29,11 @@ int nv_get(const char *key, char *out, int outsz) {
     memcpy(out, buf, slen(buf) + 1);
     return 0;
 }
-int auth_ok(const char *client_ip) {
+static int nv_set(const char *key, const char *val);
+
+/* Passive session check: does not refresh user_login_timemark (used by the
+ * /auth/status polling endpoint so that polling never keeps a session alive). */
+int auth_peek(const char *client_ip) {
     char loginfo[32], ip[64], tm_s[32], card[8];
     long tm, now;
     if (nv_get("loginfo", loginfo, sizeof(loginfo)) < 0) return 0;
@@ -41,7 +45,26 @@ int auth_ok(const char *client_ip) {
     tm = parse_dec(tm_s);
     if (tm <= 0) return 0;
     now = sys_time();
-    if (now - tm > 600) return 0;
+    if (now - tm > AUTH_TIMEOUT_SEC) return 0;
+    return 1;
+}
+
+/* Authenticated API request: valid session sliding idle timeout like ZTE
+ * goahead (refreshes user_login_timemark in runtime NV, no flash save). */
+int auth_ok(const char *client_ip) {
+    char tm_s[32];
+    long tm, now;
+    if (!auth_peek(client_ip)) return 0;
+    if (nv_get("user_login_timemark", tm_s, sizeof(tm_s)) == 0) {
+        tm = parse_dec(tm_s);
+        now = sys_time();
+        if (tm > 0 && now != tm) {
+            char t[24], *p = t;
+            p = append_int(p, (int)now);
+            *p = 0;
+            nv_set("user_login_timemark", t);
+        }
+    }
     return 1;
 }
 
