@@ -282,7 +282,7 @@
         </div>
       </section>
 
-      <!-- 远控配置（仅 -o szxf 时显示） -->
+      <!-- 远控配置（szxf 或 REMO DM 可用时显示） -->
       <section class="panel" id="panel-remote">
         <div class="card">
           <div class="card-head"><h2>远控配置</h2></div>
@@ -304,10 +304,10 @@
             </div>
           </div>
           <div class="form-row"><label for="remoteName">服务器域名</label><div class="field-wrap"><input type="text" id="remoteName" maxlength="128" autocomplete="off"></div></div>
-          <div class="form-row"><label for="remoteUri">服务器地址</label><div class="field-wrap"><input type="text" id="remoteUri" maxlength="160" autocomplete="off"></div></div>
+          <div class="form-row"><label for="remoteUri" id="remoteUriLabel">服务器地址</label><div class="field-wrap"><input type="text" id="remoteUri" maxlength="160" autocomplete="off"></div></div>
           <div class="form-row"><label for="remotePort">服务器端口</label><div class="field-wrap"><input type="text" id="remotePort" maxlength="5" autocomplete="off"></div></div>
           <div class="form-row"><label>状态</label><div class="field-wrap"><div id="remoteMsg" class="msg"></div></div></div>
-          <div class="form-row top">
+          <div class="form-row top" id="remoteLogRow">
             <label>运行输出</label>
             <div class="field-wrap wide"><pre id="remoteLog" class="remote-log"></pre></div>
           </div>
@@ -315,7 +315,7 @@
             <button type="button" class="btn" id="btnRemoteRefresh">刷新</button>
             <button type="button" class="btn primary" id="btnRemoteSave">保存</button>
           </div>
-          <div class="form-note"><span class="help-icon">?</span><div>保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。</div></div>
+          <div class="form-note"><span class="help-icon">?</span><div id="remoteNote">保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。</div></div>
         </div>
       </section>
 

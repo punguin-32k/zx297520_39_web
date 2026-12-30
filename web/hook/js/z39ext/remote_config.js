@@ -52,6 +52,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     if (code === "invalid_server_name") { return ti("remote_invalid_name", "请输入服务器域名"); }
     if (code === "invalid_uri") { return ti("remote_invalid_uri", "请输入服务器地址"); }
     if (code === "invalid_port") { return ti("remote_invalid_port", "端口必须为 1-65535 的数字"); }
+    if (code === "not_supported") { return ti("remote_not_supported", "当前设备不支持远控配置"); }
     return ti("remote_fail", "操作失败");
   }
 
@@ -82,15 +83,17 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
 
   function render(r) {
     var state = r.state || "stopped";
+    var remo = r.mode === "remo";
     if (r.available) {
-      $("#remoteProgram").text(ti("remote_prog_ok", "远控程序可用，当前远控受到支持")).css("color", "#3f6b32");
+      $("#remoteProgram").text(remo ? ti("remote_prog_remo", "DM 服务可用（由 zte_ufi 提供）") : ti("remote_prog_ok", "远控程序可用，当前远控受到支持")).css("color", "#3f6b32");
     } else {
-      $("#remoteProgram").text(ti("remote_prog_missing", "远控文件不存在")).css("color", "#9b3d2e");
+      $("#remoteProgram").text(remo ? ti("remote_prog_remo_missing", "未找到 zte_ufi，当前固件不支持 DM") : ti("remote_prog_missing", "远控文件不存在")).css("color", "#9b3d2e");
     }
     $("#remoteEnabled").val(r.enabled ? "1" : "0");
-    $("#remoteName").val(r.server_name || "");
-    $("#remoteUri").val(r.uri_field || "");
+    $("#remoteName").val(r.server_name || "").attr("maxlength", remo ? 127 : 128);
+    $("#remoteUri").val(r.uri_field || "").attr("maxlength", remo ? 127 : 160);
     $("#remotePort").val(r.server_port || "");
+    $("#remoteUriLabel").text(remo ? ti("remote_server_path", "服务器路径") : ti("remote_uri_field", "服务器地址"));
     if (state === "running") {
       $("#remoteState").text(ti("remote_running", "运行中") + "|PID " + (r.pid || 0)).css("color", "#3f6b32");
     } else if (state === "starting") {
@@ -104,6 +107,9 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       $("#remotePs").text("").hide();
     }
     $("#remoteLog").text(r.log ? r.log : ti("remote_log_empty", "暂无输出"));
+    $("#remoteLogRow").toggle(!remo);
+    $("#remoteNoteSzxf").text(ti("remote_note", "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。")).toggle(!remo);
+    $("#remoteNoteRemo").text(ti("remote_note_remo", "保存后写入 NV（remo_dm_switch、remo_dm_main_enable、remo_dm_request_host、remo_dm_request_path、remo_dm_request_port）并持久化；DM 服务内置于 zte_ufi，按“是否启用”在设备重启后启动或停止。")).toggle(remo);
     scheduleStartPoll(state);
   }
 

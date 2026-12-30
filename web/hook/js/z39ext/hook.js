@@ -48,6 +48,8 @@
 
   Z.hasBandSelection = false;
   Z.optimizeProfile = "";
+  Z.remoteMode = "";
+  Z.remoteSupported = false;
   Z.menuItems = [
     { href: "#baseband_setting", key: "baseband_setting" },
     { href: "#band_lock", key: "band_lock" },
@@ -106,7 +108,12 @@
   "remote_invalid_uri": "请输入服务器地址",
   "remote_not_login": "登录状态失效，请重新登录",
   "remote_fail": "操作失败",
+  "remote_not_supported": "当前设备不支持远控配置",
+  "remote_prog_remo": "DM 服务可用（由 zte_ufi 提供）",
+  "remote_prog_remo_missing": "未找到 zte_ufi，当前固件不支持 DM",
+  "remote_server_path": "服务器路径",
   "remote_note": "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。",
+  "remote_note_remo": "保存后写入 NV（remo_dm_switch、remo_dm_main_enable、remo_dm_request_host、remo_dm_request_path、remo_dm_request_port）并持久化；DM 服务内置于 zte_ufi，按“是否启用”在设备重启后启动或停止。",
   "baseband_read_ok": "读取成功",
   "baseband_saving": "正在保存...",
   "baseband_saved": "保存成功，请重启设备生效",
@@ -284,7 +291,12 @@
   "remote_invalid_uri": "Enter the server address",
   "remote_not_login": "Login expired, please log in again",
   "remote_fail": "Operation failed",
+  "remote_not_supported": "Remote control is not supported on this device",
+  "remote_prog_remo": "DM service available (provided by zte_ufi)",
+  "remote_prog_remo_missing": "zte_ufi not found; this firmware does not support DM",
+  "remote_server_path": "Server path",
   "remote_note": "Saved to NV; the remote control daemon (/bin/terminal_mgmt) is started or stopped immediately and its output is shown on this page. At boot it still starts automatically according to the enable setting.",
+  "remote_note_remo": "Saved to NV (remo_dm_switch, remo_dm_main_enable, remo_dm_request_host, remo_dm_request_path, remo_dm_request_port) and persisted; the DM service is built into zte_ufi and starts or stops at device boot according to the enable setting.",
   "baseband_read_ok": "Read OK",
   "baseband_saving": "Saving...",
   "baseband_saved": "Saved. Please reboot the device.",
@@ -538,7 +550,9 @@
     var host = window.location.hostname || "192.168.100.1";
     return window.location.protocol + "//" + host + ":39";
   }
-  /* The remote-control page is only offered when z39webd runs with -o szxf. */
+  /* The remote-control page is offered when z39webd runs with -o szxf (szxf
+   * profile) or on REMO devices whose zte_ufi provides the DM service; the
+   * daemon reports the active backend in /optimize/status "remote". */
   function probeCapability() {
     try {
       var x = new XMLHttpRequest();
@@ -547,21 +561,22 @@
         if (x.readyState !== 4) { return; }
         var r = null;
         try { r = JSON.parse(x.responseText); } catch (e) {}
-        if (!r || !r.profile) { return; }
-        Z.optimizeProfile = String(r.profile);
-        if (Z.optimizeProfile === "szxf") {
-          var hasR = false, i;
-          for (i = 0; i < Z.routes.length; i++) { if (Z.routes[i].hash === "#remote_config") { hasR = true; break; } }
-          if (!hasR) { Z.routes.push({ hash: "#remote_config", path: "z39ext/remote_config", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false }); }
-          var hasRR = false;
-          for (i = 0; i < Z.remoRoutes.length; i++) { if (Z.remoRoutes[i].hash === "#remote_config") { hasRR = true; break; } }
-          if (!hasRR) { Z.remoRoutes.push({ hash: "#remote_config", path: "z39ext/remote_config", level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false }); }
-          var hasM = false;
-          for (i = 0; i < Z.menuItems.length; i++) { if (Z.menuItems[i].href === "#remote_config") { hasM = true; break; } }
-          if (!hasM) { Z.menuItems.push({ href: "#remote_config", key: "remote_config" }); }
-          try { patchDefinedMenus(); } catch (e1) {}
-          try { Z.injectMenu(); } catch (e2) {}
-        }
+        if (!r) { return; }
+        Z.optimizeProfile = r.profile ? String(r.profile) : "";
+        Z.remoteMode = r.remote ? String(r.remote) : (Z.optimizeProfile === "szxf" ? "szxf" : "");
+        if (!Z.remoteMode) { return; }
+        Z.remoteSupported = true;
+        var hasR = false, i;
+        for (i = 0; i < Z.routes.length; i++) { if (Z.routes[i].hash === "#remote_config") { hasR = true; break; } }
+        if (!hasR) { Z.routes.push({ hash: "#remote_config", path: "z39ext/remote_config", level: "3", parent: "#local_set", requireLogin: true, checkSIMStatus: false }); }
+        var hasRR = false;
+        for (i = 0; i < Z.remoRoutes.length; i++) { if (Z.remoRoutes[i].hash === "#remote_config") { hasRR = true; break; } }
+        if (!hasRR) { Z.remoRoutes.push({ hash: "#remote_config", path: "z39ext/remote_config", level: "3", parent: "#device_setting", requireLogin: true, checkSIMStatus: false }); }
+        var hasM = false;
+        for (i = 0; i < Z.menuItems.length; i++) { if (Z.menuItems[i].href === "#remote_config") { hasM = true; break; } }
+        if (!hasM) { Z.menuItems.push({ href: "#remote_config", key: "remote_config" }); }
+        try { patchDefinedMenus(); } catch (e1) {}
+        try { Z.injectMenu(); } catch (e2) {}
       };
       x.send();
     } catch (e) {}
@@ -637,10 +652,9 @@
       var anchor = ul.querySelector ? ul.querySelector('a[href="#firewall"]') : null;
       var afterLi = anchor ? anchor.parentNode : null;
       if (afterLi && afterLi.parentNode !== ul) { afterLi = null; }
-      var refNext = afterLi ? afterLi.nextSibling : null;
       for (var k = 0; k < Z.menuItems.length; k++) {
         var it = Z.menuItems[k];
-        if (it.href === "#remote_config" && Z.optimizeProfile !== "szxf") { continue; }
+        if (it.href === "#remote_config" && !Z.remoteSupported) { continue; }
         if (remoLinkExists(ul, it.href)) { continue; }
         var li = document.createElement("li");
         li.setAttribute("data-z39ext", "1");
@@ -649,7 +663,27 @@
         aa.setAttribute("data-trans", it.key);
         aa.textContent = Z.text(it.key);
         li.appendChild(aa);
-        if (afterLi) { ul.insertBefore(li, refNext); }
+        /* keep Z.menuItems order also when some entries are already present
+           in the page sidebar (e.g. our own templates contain the 5 base pages
+           and only get #remote_config injected later by probeCapability) */
+        var prevLi = null, nextLi = null, n, pa, na, pv, nx;
+        for (n = k - 1; n >= 0; n--) {
+          pv = Z.menuItems[n];
+          if (pv.href === "#remote_config" && !Z.remoteSupported) { continue; }
+          pa = ul.querySelector ? ul.querySelector('a[href="' + pv.href + '"]') : null;
+          if (pa && pa.parentNode && pa.parentNode.parentNode === ul) { prevLi = pa.parentNode; break; }
+        }
+        if (!prevLi) {
+          for (n = k + 1; n < Z.menuItems.length; n++) {
+            nx = Z.menuItems[n];
+            if (nx.href === "#remote_config" && !Z.remoteSupported) { continue; }
+            na = ul.querySelector ? ul.querySelector('a[href="' + nx.href + '"]') : null;
+            if (na && na.parentNode && na.parentNode.parentNode === ul) { nextLi = na.parentNode; break; }
+          }
+        }
+        if (prevLi) { ul.insertBefore(li, prevLi.nextSibling); }
+        else if (nextLi) { ul.insertBefore(li, nextLi); }
+        else if (afterLi) { ul.insertBefore(li, afterLi.nextSibling); }
         else { ul.appendChild(li); }
       }
     }

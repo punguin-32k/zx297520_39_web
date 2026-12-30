@@ -169,6 +169,7 @@ const char *web_get_root(void);
 int web_serve_static(int fd, const char *path, int is_head);
 
 /* baseband.c */
+int is_remo(void);
 int normalize_mac(const char *in, char *out, int outsz);
 int read_mac(int idx, char *out, int outsz);
 int write_mac(int idx, const char *mac);
@@ -244,10 +245,19 @@ int ttl_apply(int ttl);
 int ttl_boot_apply(void);
 
 /* remote.c */
+#define REMOTE_MODE_NONE 0
+#define REMOTE_MODE_SZXF 1
+#define REMOTE_MODE_REMO 2
+int remote_mode(void);
+const char *remote_mode_name(void);
 int remote_available(void);
 void remote_boot_adopt(void);
 int remote_probe(char *psline, int psz, int *pid);
 int remote_set_all(const char *enabled, const char *name, const char *uri, const char *port);
+int remote_remo_available(void);
+int remote_remo_enabled(void);
+int remote_remo_dm_running(int *pid, char *psline, int psz);
+int remote_remo_set(const char *enabled, const char *name, const char *uri, const char *port);
 
 /* tm.c */
 void tm_supervise_main(void);

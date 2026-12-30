@@ -104,7 +104,7 @@ static int nv_set_kv(const char *key, const char *val) {
 static int nv_save(void) { return nv_run("save", 0); }
 
 /* REMO uses remo_board_sn in NV; standard ZTE devices do not have this key */
-static int is_remo(void) {
+int is_remo(void) {
     char v[64];
     if (nv_get("remo_board_sn", v, (int)sizeof(v)) != 0) return 0;
     trim_ws(v);

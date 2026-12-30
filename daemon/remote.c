@@ -19,17 +19,58 @@
  */
 #include "z39.h"
 
-/* Remote-control (terminal_mgmt) configuration helpers.
- * Only available when the szxf optimization profile is active (-o szxf):
- *   terminal_mgmt_enable  enable the remote management daemon at boot
- *   TM_SERVER_NAME        server domain   (e.g. ww.zidianmao.cn)
- *   URI_FIELD             server address / URI path
- *   TM_SERVER_PORT        server port
- * The daemon binary is /bin/terminal_mgmt (started by the stock /etc/rc when
- * terminal_mgmt_enable == 1); its running state is probed via ps. */
+/* Remote-control configuration helpers.
+ *
+ * Two backends are supported:
+ *  - szxf optimization profile (-o szxf): /bin/terminal_mgmt driven by
+ *      terminal_mgmt_enable, TM_SERVER_NAME, URI_FIELD, TM_SERVER_PORT
+ *    (started by /etc/rc when enabled; adopted by the pty supervisor).
+ *  - REMO DM service (built into zte_ufi):
+ *      remo_dm_switch        documented DM switch (1=on, 0=off)
+ *      remo_dm_main_enable   checked by the zte_ufi DM thread at boot:
+ *                            anything other than "1" starts the DM main loop,
+ *                            so it is written as 0=enabled / 1=disabled
+ *      remo_dm_request_host  DM server domain
+ *      remo_dm_request_path  DM server path
+ *      remo_dm_request_port  DM server port
+ *    The DM thread runs inside zte_ufi (SysV message queue key 5468) and
+ *    (re)reads its configuration at boot, so changes take effect on reboot. */
+
+#define REMO_DM_MSG_KEY 5468
+
+static int remote_file_exists(const char *path) {
+    int fd = (int)sc6(SYS_open, (long)path, 0, 0, 0, 0, 0);
+    if (fd < 0) return 0;
+    sys_close(fd);
+    return 1;
+}
+
+static int remote_has_remo_nv(void) {
+    static const char *const keys[] = { "remo_dm_main_enable", "remo_dm_switch", 0 };
+    char v[64];
+    int i;
+    for (i = 0; keys[i]; i++) {
+        v[0] = 0;
+        if (nv_get(keys[i], v, (int)sizeof(v)) == 0 && v[0]) return 1;
+    }
+    return 0;
+}
+
+int remote_mode(void) {
+    if (seq(optimize_active(), "szxf") == 0) return REMOTE_MODE_SZXF;
+    if (is_remo() || remote_has_remo_nv()) return REMOTE_MODE_REMO;
+    return REMOTE_MODE_NONE;
+}
+
+const char *remote_mode_name(void) {
+    int m = remote_mode();
+    if (m == REMOTE_MODE_SZXF) return "szxf";
+    if (m == REMOTE_MODE_REMO) return "remo";
+    return "";
+}
 
 int remote_available(void) {
-    return seq(optimize_active(), "szxf") == 0;
+    return remote_mode() != REMOTE_MODE_NONE;
 }
 
 /* At boot the stock /etc/rc starts /bin/terminal_mgmt directly (console output).
@@ -39,7 +80,7 @@ int remote_available(void) {
 void remote_boot_adopt(void) {
     char en[8];
     long pid;
-    if (!remote_available()) return;
+    if (remote_mode() != REMOTE_MODE_SZXF) return;
     en[0] = 0;
     nv_get("terminal_mgmt_enable", en, (int)sizeof(en));
     if (seq(en, "1") != 0) return;
@@ -81,6 +122,16 @@ static int remote_nv_set(const char *key, const char *val) {
     return 0;
 }
 
+static int remote_nv_save(void) {
+    char *argv[3];
+    char out[64];
+    argv[0] = "/bin/nv";
+    argv[1] = "save";
+    argv[2] = 0;
+    if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
+    return 0;
+}
+
 int remote_set_all(const char *enabled, const char *name, const char *uri, const char *port) {
     int fails = 0;
     if (remote_nv_set("terminal_mgmt_enable", enabled) != 0) fails++;
@@ -90,16 +141,71 @@ int remote_set_all(const char *enabled, const char *name, const char *uri, const
     return fails == 0 ? 0 : -1;
 }
 
-/* returns 1 when a terminal_mgmt process is found, fills the first ps line and its pid */
-int remote_probe(char *psline, int psz, int *pid) {
+int remote_remo_set(const char *enabled, const char *name, const char *uri, const char *port) {
+    int fails = 0;
+    const char *on = seq(enabled, "1") == 0 ? "1" : "0";
+    const char *main_val = seq(enabled, "1") == 0 ? "0" : "1";
+    if (remote_nv_set("remo_dm_switch", on) != 0) fails++;
+    if (remote_nv_set("remo_dm_main_enable", main_val) != 0) fails++;
+    if (remote_nv_set("remo_dm_request_host", name) != 0) fails++;
+    if (remote_nv_set("remo_dm_request_path", uri) != 0) fails++;
+    if (remote_nv_set("remo_dm_request_port", port) != 0) fails++;
+    if (remote_nv_save() != 0) fails++;
+    return fails == 0 ? 0 : -1;
+}
+
+int remote_remo_available(void) {
+    return remote_file_exists("/sbin/zte_ufi") || remote_file_exists("/bin/zte_ufi") ||
+           remote_file_exists("/sbin/zte_mifi") || remote_file_exists("/bin/zte_mifi");
+}
+
+/* zte_ufi DM thread: starts unless remo_dm_main_enable == "1".
+ * If only remo_dm_switch exists (other builds), fall back to 1=enabled. */
+int remote_remo_enabled(void) {
+    char m[16], s[16];
+    m[0] = s[0] = 0;
+    nv_get("remo_dm_main_enable", m, (int)sizeof(m));
+    nv_get("remo_dm_switch", s, (int)sizeof(s));
+    if (m[0]) return seq(m, "1") != 0;
+    if (s[0]) return seq(s, "1") == 0;
+    return 0;
+}
+
+/* The DM thread calls msgget(5468, 0600|IPC_CREAT) before waiting for the
+ * network; its queue is listed in /proc/sysvipc/msg while the thread ran. */
+static int remote_remo_dm_queue_active(void) {
+    static char buf[8192];
+    char *p = buf;
+    int n = read_file_all("/proc/sysvipc/msg", buf, (int)sizeof(buf));
+    if (n <= 0) return 0;
+    while (*p) {
+        char *eol = p;
+        long key = 0;
+        int any = 0;
+        while (*eol && *eol != '\n') eol++;
+        while (*p == ' ' || *p == '\t') p++;
+        while (is_digit(*p)) { key = key * 10 + (*p - '0'); p++; any = 1; }
+        if (any && key == REMO_DM_MSG_KEY && (*p == ' ' || *p == '\t')) return 1;
+        p = *eol ? eol + 1 : eol;
+    }
+    return 0;
+}
+
+static int remote_probe_proc(const char *name, char *psline, int psz, int *pid) {
     char *argv[4];
+    char cmd[128];
     char out[512];
+    char *cp = cmd;
     int i, n = 0;
     *pid = 0;
     if (psz > 0) psline[0] = 0;
+    cp = append(cp, "ps 2>/dev/null | grep ");
+    cp = append(cp, name);
+    cp = append(cp, " | grep -v grep");
+    *cp = 0;
     argv[0] = "/bin/sh";
     argv[1] = "-c";
-    argv[2] = "ps 2>/dev/null | grep terminal_mgmt | grep -v grep";
+    argv[2] = cmd;
     argv[3] = 0;
     out[0] = 0;
     run_capture(argv, out, (int)sizeof(out));
@@ -114,6 +220,29 @@ int remote_probe(char *psline, int psz, int *pid) {
         while (psline[i] == ' ' || psline[i] == '\t') i++;
         while (is_digit(psline[i])) { v = v * 10 + (psline[i] - '0'); i++; any = 1; }
         if (any) *pid = v;
+    }
+    return 1;
+}
+
+/* returns 1 when a terminal_mgmt process is found, fills the first ps line and its pid */
+int remote_probe(char *psline, int psz, int *pid) {
+    return remote_probe_proc("terminal_mgmt", psline, psz, pid);
+}
+
+/* REMO: running when the DM thread created its message queue and the host
+ * process (zte_ufi/zte_mifi) is alive; fills pid/psline with that process. */
+int remote_remo_dm_running(int *pid, char *psline, int psz) {
+    char line[256];
+    int p = 0, i;
+    if (pid) *pid = 0;
+    if (psz > 0 && psline) psline[0] = 0;
+    if (!remote_remo_dm_queue_active()) return 0;
+    if (!remote_probe_proc("zte_ufi", line, (int)sizeof(line), &p) &&
+        !remote_probe_proc("zte_mifi", line, (int)sizeof(line), &p)) return 0;
+    if (pid) *pid = p;
+    if (psz > 0 && psline) {
+        for (i = 0; i < psz - 1 && line[i]; i++) psline[i] = line[i];
+        psline[i] = 0;
     }
     return 1;
 }
