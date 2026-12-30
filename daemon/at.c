@@ -20,12 +20,25 @@
 #include "z39.h"
 
 /* AT bridge implemented directly on SysV message queues (the same protocol
- * libatutils.so get_modem_info() uses to talk to farps):
+ * libatutils.so uses to talk to farps):
  *   - per-request reply queue created with key 4402..4659
- *   - request sent to the shared queue key 4111, header 16 bytes + 3488B data
- *   - farps replies on the per-request queue with type 0x152f, AT transcript
- *     starting at offset 20 (after the 4-byte SysV mtype and 16-byte header)
- * No external gsmtty binary or libatutils.so dependency is needed. */
+ *   - request sent to the shared queue key 4111, header 16 bytes + 3488B data:
+ *     f4=4111, f8=reply key, f12=request type, f14=3496, magic=0x3a3a3a3a
+ *   - farps replies on the per-request queue with the matching response type,
+ *     AT transcript starting at offset 20 (after the 4-byte SysV mtype and
+ *     16-byte header)
+ * Two protocol generations exist:
+ *   - legacy (e.g. MZ805 / UZ901): request 0x152d, reply 0x152f
+ *   - DEMO SDK / 2023 firmware (e.g. WZ2_CN_XX_TH_P42U05_W_09_20230605):
+ *     request 0x152e, reply 0x1530
+ * The first request probes the legacy type briefly; on timeout it retries the
+ * DEMO type and caches whichever protocol answered.  No external gsmtty
+ * binary or libatutils.so dependency is needed. */
+
+#define AT_REQ_LEGACY 0x152d
+#define AT_RSP_LEGACY 0x152f
+#define AT_REQ_DEMO 0x152e
+#define AT_RSP_DEMO 0x1530
 
 struct at_ipc_msg {
     long mtype;
@@ -39,9 +52,11 @@ struct at_ipc_msg {
 
 static struct at_ipc_msg s_req;
 static struct at_ipc_msg s_rsp;
+/* 0 = not probed yet, 1 = legacy 0x152d/0x152f, 2 = DEMO 0x152e/0x1530 */
+static int g_at_proto;
 
-int at_request_timed(const char *cmd, char *out, int outsz, int timeout_sec,
-                     int *truncated, int *timedout) {
+static int at_request_one(const char *cmd, char *out, int outsz, int timeout_sec,
+                          int req_type, int rsp_type, int *truncated, int *timedout) {
     int key, len, i, ticks;
     long qid = -1, gq;
     long rv;
@@ -70,7 +85,7 @@ int at_request_timed(const char *cmd, char *out, int outsz, int timeout_sec,
     s_req.mtype = 1;
     s_req.f4 = AT_IPC_QKEY;
     s_req.f8 = key;
-    s_req.f12 = 0x152d;
+    s_req.f12 = (unsigned short)req_type;
     s_req.f14 = 3496;
     s_req.magic = 0x3a3a3a3a;
     len = slen(cmd);
@@ -99,7 +114,7 @@ int at_request_timed(const char *cmd, char *out, int outsz, int timeout_sec,
         memset(&s_rsp, 0, sizeof(s_rsp));
         rv = sc6(SYS_msgrcv, qid, (long)&s_rsp, 3516, 0, 0x800, 0);
         if (rv >= 0) {
-            if (s_rsp.f12 == 0x152f) break;
+            if (s_rsp.f12 == (unsigned short)rsp_type) break;
             continue; /* not an AT reply, keep waiting */
         }
         if (rv == -4) continue; /* EINTR */
@@ -130,6 +145,27 @@ int at_request_timed(const char *cmd, char *out, int outsz, int timeout_sec,
     }
     *q = 0;
     return 0;
+}
+
+int at_request_timed(const char *cmd, char *out, int outsz, int timeout_sec,
+                     int *truncated, int *timedout) {
+    int rc, probe_sec;
+    if (!cmd || !*cmd || outsz <= 0) return -1;
+    if (timeout_sec < 1) timeout_sec = 1;
+    if (g_at_proto == 0) {
+        /* legacy farps first (fast reply on MZ805/UZ901); on timeout try the DEMO protocol */
+        probe_sec = timeout_sec > 1 ? 1 : timeout_sec;
+        rc = at_request_one(cmd, out, outsz, probe_sec, AT_REQ_LEGACY, AT_RSP_LEGACY, truncated, timedout);
+        if (rc == 0) { g_at_proto = 1; return 0; }
+        if (rc != -2) return rc;
+        rc = at_request_one(cmd, out, outsz, timeout_sec, AT_REQ_DEMO, AT_RSP_DEMO, truncated, timedout);
+        if (rc == 0) { g_at_proto = 2; return 0; }
+        return rc;
+    }
+    if (g_at_proto == 2) {
+        return at_request_one(cmd, out, outsz, timeout_sec, AT_REQ_DEMO, AT_RSP_DEMO, truncated, timedout);
+    }
+    return at_request_one(cmd, out, outsz, timeout_sec, AT_REQ_LEGACY, AT_RSP_LEGACY, truncated, timedout);
 }
 
 int at_request(const char *cmd, char *out, int outsz, int timeout_sec) {
