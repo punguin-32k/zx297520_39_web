@@ -173,6 +173,33 @@ static void drain_body(int cfd, const char *body, int buffered, int total) {
     }
 }
 
+/* adbd control status fields (shared by GET /adbd/status and POST /adbd/set):
+ * effective wireless port prefers persist.adb.tcp.port, falls back to service.adb.tcp.port */
+static char *adbd_status_json(char *jp, int running, const char *svc, const char *pers) {
+    char port[16];
+    int enabled = 0, pv = 0;
+    port[0] = 0;
+    if (pers[0] && digits_only(pers, 1, 5) && (pv = (int)parse_dec(pers)) >= 1 && pv <= 65535) {
+        enabled = 1;
+        memcpy(port, pers, (unsigned)slen(pers) + 1);
+    } else if (svc[0] && digits_only(svc, 1, 5) && (pv = (int)parse_dec(svc)) >= 1 && pv <= 65535) {
+        enabled = 1;
+        memcpy(port, svc, (unsigned)slen(svc) + 1);
+    }
+    jp = append(jp, "\"adbd\":");
+    jp = append(jp, running ? "true" : "false");
+    jp = append(jp, ",\"service_port\":\"");
+    jp = append_json_esc(jp, svc);
+    jp = append(jp, "\",\"persist_port\":\"");
+    jp = append_json_esc(jp, pers);
+    jp = append(jp, "\",\"tcp_enabled\":");
+    jp = append(jp, enabled ? "true" : "false");
+    jp = append(jp, ",\"tcp_port\":\"");
+    jp = append_json_esc(jp, port);
+    jp = append(jp, "\"");
+    return jp;
+}
+
 void handle_client(int cfd, const char *client_ip) {
     static char req[8192];
     long n = 0;
@@ -1104,6 +1131,85 @@ void handle_client(int cfd, const char *client_ip) {
             char json[64], *jp = json;
             jp = append(jp, "{\"result\":\"success\",\"ttl\":");
             jp = append_int(jp, (int)v);
+            jp = append(jp, "}");
+            *jp = 0;
+            send_json(cfd, 200, json);
+        }
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/adbd/status") == 0) {
+        char svc[32], pers[32], json[256], *jp = json;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        adbd_wireless_read(svc, (int)sizeof(svc), pers, (int)sizeof(pers));
+        jp = append(jp, "{\"result\":\"success\",");
+        jp = adbd_status_json(jp, proc_running("adbd") ? 1 : 0, svc, pers);
+        jp = append(jp, "}");
+        *jp = 0;
+        send_json(cfd, 200, json);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/adbd/set") == 0) {
+        char ab[8], tb[8], pb[16];
+        char svc[32], pers[32], newval[16];
+        int running, want_adbd, tcp_given = 0, tcp_on = 0, pv = 0, nv_changed = 0, changed = 0, i;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        ab[0] = tb[0] = pb[0] = 0;
+        if (query) {
+            get_param(query, "adbd", ab, (int)sizeof(ab));
+            get_param(query, "tcp", tb, (int)sizeof(tb));
+            get_param(query, "port", pb, (int)sizeof(pb));
+        }
+        if (body) {
+            if (!ab[0]) get_param(body, "adbd", ab, (int)sizeof(ab));
+            if (!tb[0]) get_param(body, "tcp", tb, (int)sizeof(tb));
+            if (!pb[0]) get_param(body, "port", pb, (int)sizeof(pb));
+        }
+        running = proc_running("adbd") ? 1 : 0;
+        if (ab[0]) {
+            if (seq(ab, "0") == 0) want_adbd = 0;
+            else if (seq(ab, "1") == 0) want_adbd = 1;
+            else { send_err(cfd, "invalid_adbd"); sys_close(cfd); return; }
+        } else {
+            want_adbd = running;
+        }
+        if (tb[0]) {
+            if (seq(tb, "0") == 0) { tcp_given = 1; tcp_on = 0; }
+            else if (seq(tb, "1") == 0) { tcp_given = 1; tcp_on = 1; }
+            else { send_err(cfd, "invalid_tcp"); sys_close(cfd); return; }
+        }
+        newval[0] = 0;
+        if (tcp_on) {
+            char *np = newval;
+            if (!digits_only(pb, 1, 5)) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+            pv = (int)parse_dec(pb);
+            if (pv < 1 || pv > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+            np = append_int(np, pv);
+            *np = 0;
+        }
+        adbd_wireless_read(svc, (int)sizeof(svc), pers, (int)sizeof(pers));
+        if (tcp_given) nv_changed = (seq(svc, newval) != 0 || seq(pers, newval) != 0) ? 1 : 0;
+        changed = (nv_changed || want_adbd != running) ? 1 : 0;
+        if (changed) {
+            if (nv_changed) {
+                if (adbd_wireless_set(tcp_on, pv) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
+            }
+            adbd_restart(want_adbd);
+            for (i = 0; i < 15; i++) {
+                int r = proc_running("adbd") ? 1 : 0;
+                if (r == want_adbd) break;
+                sys_sleep_ms(100);
+            }
+            adbd_wireless_read(svc, (int)sizeof(svc), pers, (int)sizeof(pers));
+            logmsg(want_adbd ? "[z39webd] adbd restarted\n" : "[z39webd] adbd stopped\n");
+        }
+        {
+            char json[320], *jp = json;
+            jp = append(jp, "{\"result\":\"success\",\"changed\":");
+            jp = append(jp, changed ? "true" : "false");
+            jp = append(jp, ",");
+            jp = adbd_status_json(jp, proc_running("adbd") ? 1 : 0, svc, pers);
             jp = append(jp, "}");
             *jp = 0;
             send_json(cfd, 200, json);

@@ -59,6 +59,8 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") {
       return "baseband_mac_invalid";
     }
+    if (code === "invalid_port") { return "adbd_port_invalid"; }
+    if (code === "invalid_adbd" || code === "invalid_tcp") { return "adbd_invalid"; }
     return "baseband_fail";
   }
 
@@ -207,6 +209,60 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     });
   }
 
+  function adbdMsg(key) {
+    var ok = (key === "adbd_applied" || key === "adbd_unchanged");
+    $("#adbdMsg").text(ti(key, key)).css("color", ok ? "#3f6b32" : "#9b3d2e");
+  }
+
+  function syncAdbdPort() {
+    var on = $("#adbdTcp").val() === "1";
+    var inp = $("#adbdPort");
+    inp.prop("disabled", !on);
+    inp.css("opacity", on ? "1" : "0.55");
+  }
+
+  function applyAdbd(r) {
+    var st = $("#adbdStatus");
+    st.text(r.adbd ? ti("adbd_running", "运行中") : ti("adbd_stopped", "未运行"))
+      .css("color", r.adbd ? "#3f6b32" : "#9b3d2e");
+    $("#adbdEnable").val(r.adbd ? "1" : "0");
+    $("#adbdTcp").val(r.tcp_enabled ? "1" : "0");
+    if (r.tcp_enabled && r.tcp_port) { $("#adbdPort").val(r.tcp_port); }
+    else if (!$("#adbdPort").val()) { $("#adbdPort").val("5555"); }
+    syncAdbdPort();
+  }
+
+  function loadAdbd() {
+    api("/adbd/status").done(function (r) {
+      if (r && r.result === "success") { applyAdbd(r); }
+    });
+  }
+
+  function saveAdbd() {
+    var adbd = $("#adbdEnable").val() === "1" ? 1 : 0;
+    var tcp = $("#adbdTcp").val() === "1" ? 1 : 0;
+    var portStr = $.trim($("#adbdPort").val());
+    var pv = 0;
+    if (tcp) {
+      pv = /^[0-9]{1,5}$/.test(portStr) ? parseInt(portStr, 10) : 0;
+      if (!(pv >= 1 && pv <= 65535)) { adbdMsg("adbd_port_invalid"); return; }
+    }
+    $("#btnAdbdApply").prop("disabled", true);
+    api("/adbd/set", { adbd: adbd, tcp: tcp, port: tcp ? pv : "" }).done(function (r) {
+      if (r && r.result === "success") {
+        applyAdbd(r);
+        adbdMsg(r.changed ? "adbd_applied" : "adbd_unchanged");
+        setTimeout(loadAdbd, 600);
+      } else {
+        adbdMsg(errorKey(r));
+      }
+    }).fail(function () {
+      adbdMsg("adbd_fail");
+    }).always(function () {
+      $("#btnAdbdApply").prop("disabled", false);
+    });
+  }
+
   return {
     init: function () {
       if (window.Z39EXT && window.Z39EXT.ensureI18n) { window.Z39EXT.ensureI18n(); }
@@ -217,12 +273,15 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       }
       bindMacFormat("#basebandWifiMac");
       bindMacFormat("#basebandLanMac");
-      $("#btnBasebandRead").off("click.baseband").on("click.baseband", function () { refresh(true); });
+      $("#btnBasebandRead").off("click.baseband").on("click.baseband", function () { refresh(true); loadAdbd(); });
       $("#btnBasebandSave").off("click.baseband").on("click.baseband", save);
       $("#btnBasebandReboot").off("click.baseband").on("click.baseband", reboot);
       $("#btnTtlApply").off("click.baseband").on("click.baseband", applyTtl);
+      $("#adbdTcp").off("change.baseband").on("change.baseband", syncAdbdPort);
+      $("#btnAdbdApply").off("click.baseband").on("click.baseband", saveAdbd);
       refresh(false);
       loadTtl();
+      loadAdbd();
     }
   };
 });

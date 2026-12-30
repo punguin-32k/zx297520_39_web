@@ -644,11 +644,14 @@
     if (code === "invalid_imei") { return "IMEI必须为15位数字"; }
     if (code === "invalid_wifi_mac" || code === "invalid_lan_mac" || code === "invalid_mac") { return "MAC地址必须为12位十六进制"; }
     if (code === "invalid_ttl") { return "TTL 必须为 1-255 的数字"; }
+    if (code === "invalid_port") { return "端口必须为 1-65535 的数字"; }
+    if (code === "invalid_adbd" || code === "invalid_tcp") { return "开关参数无效"; }
     if (code === "not_login") { return "登录状态失效，请重新登录"; }
     return "操作失败";
   }
   function refreshBaseband(showOk) {
     if (showOk !== false) { bbMsg("正在读取...", true); }
+    refreshAdbd();
     return api("/baseband/status").then(function (r) {
       if (!r || r.result !== "success") { bbMsg(basebandErrText(r), false); return; }
       state.baseband = {
@@ -747,6 +750,62 @@
   }
   $("btnTtlApply").addEventListener("click", applyTtl);
   loadTtl();
+
+  /* ---------- adbd control (in 模组设置) ---------- */
+  function adbdMsg(text, ok) {
+    var el = $("adbdMsg");
+    if (!el) { return; }
+    el.textContent = text || "";
+    el.className = "msg " + (ok ? "ok" : "err");
+  }
+  function syncAdbdPort() {
+    var on = $("adbdTcp") && $("adbdTcp").value === "1";
+    var inp = $("adbdPort");
+    if (!inp) { return; }
+    inp.disabled = !on;
+    inp.style.opacity = on ? "" : "0.55";
+  }
+  function applyAdbd(r) {
+    var st = $("adbdStatus");
+    if (st) { st.textContent = r.adbd ? "运行中" : "未运行"; }
+    if ($("adbdEnable")) { $("adbdEnable").value = r.adbd ? "1" : "0"; }
+    if ($("adbdTcp")) { $("adbdTcp").value = r.tcp_enabled ? "1" : "0"; }
+    if (r.tcp_enabled && r.tcp_port) { $("adbdPort").value = r.tcp_port; }
+    else if (!$("adbdPort").value) { $("adbdPort").value = "5555"; }
+    syncAdbdPort();
+  }
+  function refreshAdbd() {
+    return api("/adbd/status").then(function (r) {
+      if (r && r.result === "success") { applyAdbd(r); }
+    }).catch(function () {});
+  }
+  function saveAdbd() {
+    var adbd = $("adbdEnable").value === "1" ? 1 : 0;
+    var tcp = $("adbdTcp").value === "1" ? 1 : 0;
+    var portStr = String($("adbdPort").value || "").replace(/^\s+|\s+$/g, "");
+    var pv = 0;
+    if (tcp) {
+      if (!/^[0-9]{1,5}$/.test(portStr)) { adbdMsg("端口必须为 1-65535 的数字", false); return; }
+      pv = parseInt(portStr, 10);
+      if (!(pv >= 1 && pv <= 65535)) { adbdMsg("端口必须为 1-65535 的数字", false); return; }
+    }
+    $("btnAdbdApply").disabled = true;
+    api("/adbd/set", { adbd: adbd, tcp: tcp, port: tcp ? pv : "" }).then(function (r) {
+      if (r && r.result === "success") {
+        applyAdbd(r);
+        adbdMsg(r.changed ? "设置已应用" : "内容未修改", true);
+        setTimeout(refreshAdbd, 600);
+      } else {
+        adbdMsg(basebandErrText(r), false);
+      }
+    }).catch(function (e) { if (!e.authLost) { adbdMsg("操作失败", false); } }).then(function () {
+      $("btnAdbdApply").disabled = false;
+    });
+  }
+  $("btnAdbdApply").addEventListener("click", saveAdbd);
+  $("adbdTcp").addEventListener("change", syncAdbdPort);
+  syncAdbdPort();
+
   function bindMacFormat(id) {
     var el = $(id);
     if (!el) { return; }

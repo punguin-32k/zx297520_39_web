@@ -296,3 +296,48 @@ void adb_apply_all(int mode, const char *want, int net) {
         run_sh_detach("killall adbd >/dev/null 2>&1");
     }
 }
+
+/* ---------- adbd control: process switch + wireless ADB TCP port NV ---------- */
+/* wireless ADB is controlled by the two ZXIC/Android adbd TCP port NV keys:
+ * enabled -> both hold the port number, disabled -> both cleared (empty). */
+int adbd_wireless_read(char *svc, int svcsz, char *pers, int perssz) {
+    svc[0] = 0;
+    pers[0] = 0;
+    if (nv_get("service.adb.tcp.port", svc, svcsz) != 0) svc[0] = 0;
+    if (nv_get("persist.adb.tcp.port", pers, perssz) != 0) pers[0] = 0;
+    trim_eol(svc);
+    trim_eol(pers);
+    return 0;
+}
+
+static int adbd_nv_set(const char *key, const char *val) {
+    char arg[96], *p = arg;
+    char out[128];
+    char *argv[4];
+    p = append(p, key);
+    *p++ = '=';
+    p = append(p, val ? val : "");
+    *p = 0;
+    argv[0] = "/bin/nv"; argv[1] = "set"; argv[2] = arg; argv[3] = 0;
+    return run_capture(argv, out, (int)sizeof(out)) < 0 ? -1 : 0;
+}
+
+int adbd_wireless_set(int enabled, int port) {
+    char val[16], *p = val;
+    char out[128];
+    char *argv[4];
+    if (enabled) { p = append_int(p, port); *p = 0; }
+    else val[0] = 0;
+    if (adbd_nv_set("service.adb.tcp.port", val) != 0) return -1;
+    if (adbd_nv_set("persist.adb.tcp.port", val) != 0) return -1;
+    argv[0] = "/bin/nv"; argv[1] = "save"; argv[2] = 0;
+    if (run_capture(argv, out, (int)sizeof(out)) < 0) return -1;
+    return 0;
+}
+
+/* killall adbd then start adbd through a detached child shell (`sh -c 'adbd &'`)
+ * so the daemon never blocks or holds adbd's stdio */
+void adbd_restart(int start) {
+    if (start) run_sh_detach("killall adbd >/dev/null 2>&1; sh -c 'adbd >/dev/null 2>&1 </dev/null &'");
+    else run_sh_detach("killall adbd >/dev/null 2>&1");
+}

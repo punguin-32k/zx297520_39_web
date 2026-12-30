@@ -31,8 +31,24 @@ int nv_get(const char *key, char *out, int outsz) {
 }
 static int nv_set(const char *key, const char *val);
 
+/* leading seconds of /proc/uptime; 0 on failure */
+static long uptime_sec(void) {
+    char buf[64];
+    long v = 0;
+    if (read_file_all("/proc/uptime", buf, (int)sizeof(buf)) <= 0) return 0;
+    {
+        char *p = buf;
+        while (*p == ' ' || *p == '\t') p++;
+        while (*p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); p++; }
+    }
+    return v;
+}
+
 /* Passive session check: does not refresh user_login_timemark (used by the
- * /auth/status polling endpoint so that polling never keeps a session alive). */
+ * /auth/status polling endpoint so that polling never keeps a session alive).
+ * goahead stores user_login_timemark either as epoch seconds (most builds) or
+ * as uptime seconds (DEMO SDK build: bodyclick() -> SET_LGOIN_TIME writes
+ * /proc/uptime), so accept both formats. */
 int auth_peek(const char *client_ip) {
     char loginfo[32], ip[64], tm_s[32], card[8];
     long tm, now;
@@ -44,21 +60,27 @@ int auth_peek(const char *client_ip) {
     if (nv_get("user_login_timemark", tm_s, sizeof(tm_s)) < 0) return 0;
     tm = parse_dec(tm_s);
     if (tm <= 0) return 0;
-    now = sys_time();
-    if (now - tm > AUTH_TIMEOUT_SEC) return 0;
+    if (tm >= 1000000000L) {
+        now = sys_time();
+        if (now - tm > AUTH_TIMEOUT_SEC) return 0;
+    } else {
+        long up = uptime_sec();
+        if (up <= 0 || tm > up + 5 || up - tm > AUTH_TIMEOUT_SEC) return 0;
+    }
     return 1;
 }
 
 /* Authenticated API request: valid session sliding idle timeout like ZTE
- * goahead (refreshes user_login_timemark in runtime NV, no flash save). */
+ * goahead (refreshes user_login_timemark in runtime NV, no flash save). The
+ * timemark keeps the same clock base the stock web uses (epoch or uptime). */
 int auth_ok(const char *client_ip) {
     char tm_s[32];
     long tm, now;
     if (!auth_peek(client_ip)) return 0;
     if (nv_get("user_login_timemark", tm_s, sizeof(tm_s)) == 0) {
         tm = parse_dec(tm_s);
-        now = sys_time();
-        if (tm > 0 && now != tm) {
+        now = (tm >= 1000000000L) ? sys_time() : uptime_sec();
+        if (tm > 0 && now > 0 && now != tm) {
             char t[24], *p = t;
             p = append_int(p, (int)now);
             *p = 0;

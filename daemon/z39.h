@@ -225,6 +225,9 @@ int nic_read_select_type(char *out, int outsz);
 int nic_funcs_is_custom(const char *funcs);
 void adb_apply_mode(int mode);
 void adb_apply_all(int mode, const char *want, int net);
+int adbd_wireless_read(char *svc, int svcsz, char *pers, int perssz);
+int adbd_wireless_set(int enabled, int port);
+void adbd_restart(int start);
 
 /* loginpage.c */
 void lp_strcpy(char *dst, int dstsz, const char *src);

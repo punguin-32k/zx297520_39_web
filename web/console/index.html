@@ -136,6 +136,37 @@
           </div>
           <div class="form-note"><span class="help-icon">?</span><div>修改 SN / IMEI / MAC 后需重启设备生效。<br>• SN：14-32 位字母或数字；IMEI：15 位数字；MAC：12 位十六进制。</div></div>
         </div>
+        <div class="card">
+          <div class="card-head"><h2>adbd 控制</h2></div>
+          <div class="form-row"><label>adbd 状态</label><div class="val" id="adbdStatus">--</div></div>
+          <div class="form-row">
+            <label for="adbdEnable">adbd 开关</label>
+            <div class="inline">
+              <select id="adbdEnable">
+                <option value="1">开启</option>
+                <option value="0">关闭</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="adbdTcp">无线ADB开关</label>
+            <div class="inline">
+              <select id="adbdTcp">
+                <option value="1">开启</option>
+                <option value="0">关闭</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="adbdPort">无线ADB端口</label>
+            <div class="inline">
+              <input type="text" id="adbdPort" maxlength="5" inputmode="numeric" autocomplete="off">
+              <button type="button" class="btn" id="btnAdbdApply" style="margin-left:10px;">应用</button>
+              <span id="adbdMsg" class="msg" style="margin-left:10px;"></span>
+            </div>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div>关闭 adbd 将结束 adbd 进程；无线ADB关闭时将 NV service.adb.tcp.port 与 persist.adb.tcp.port 置空，端口输入框不可填写。<br>• 应用后自动重启 adbd（通过子 shell 后台启动）。</div></div>
+        </div>
       </section>
 
       <!-- 频段锁定 -->
