@@ -48,6 +48,10 @@ static const char *const remo_keys[] = { 0 };
  * control configuration backend (qrzl_app / qrzl_vsim) via optimize_active(). */
 static const char *const qrzl_keys[] = { 0 };
 
+/* ALK profile carries no stock NV overrides: it selects the ALK cloud control
+ * configuration backend (iccid_check) via optimize_active(). */
+static const char *const alk_keys[] = { 0 };
+
 static const struct opt_profile g_opt_profiles[] = {
     { "szxf", szxf_keys },
     { "remo", remo_keys },
@@ -55,6 +59,7 @@ static const struct opt_profile g_opt_profiles[] = {
     { "remo-b", remo_keys },
     { "remo-c", remo_keys },
     { "qrzl", qrzl_keys },
+    { "alk", alk_keys },
     { 0, 0 }
 };
 

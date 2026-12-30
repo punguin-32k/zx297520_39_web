@@ -132,7 +132,34 @@
  *    The configurable field set is the union of the QRZL template NV keys
  *    present in this firmware and the keys referenced by the installed
  *    qrzl_app/qrzl_vsim binary; having qrzl_cloud_protocol_type exposes the
- *    whole protocol / report-type / HTTP / MQTT group. */
+ *    whole protocol / report-type / HTTP / MQTT group.
+ *
+ *  - alk (-o alk): the ALK cloud-control client /bin/iccid_check. Two kinds
+ *    of firmwares exist:
+ *      NV-configured (e.g. MZ803 v2.1): the program reads its HTTP server and
+ *        API paths with nv_get_item("ro", ...) -- alk_serverhost,
+ *        alk_serverport, alk_servertport and alk_serverpath1..9. Only path1..
+ *        4 are used by the stock binary (1 findConfig, 2 deviceState, 3
+ *        uploadDeviceInfo, 4 flowUpload); path5..9 exist in the helper but
+ *        are not called. Those keys live in the "ro" NV namespace, which is
+ *        distinct from the "cfg" namespace used by /bin/nv get/set: writing
+ *        them requires the NV service message-queue protocol (key 4134,
+ *        op 1 set / op 6 commit) implemented below, otherwise /bin/nv set
+ *        would add a cfg override that iccid_check never reads.
+ *      hard-coded (e.g. MZ803 V3.0-YT-135): the server URL (and Basic auth
+ *        credentials) are compiled into iccid_check, e.g.
+ *        http://aleka.api.sentry.bs-iot.com/v1/startup_event, and no alk_*
+ *        server NV keys exist. The page only extracts and shows that URL
+ *        (read-only) and lets the user enable / disable the program.
+ *    Both variants gate themselves at startup on ro NV factory_flag != "0"
+ *    and test_flag != "1"; those flags are left untouched. The stock /etc/rc
+ *    starts iccid_check unconditionally and there is no stock enable key, so
+ *    the on/off choice lives in /etc_rw/z39_alk.conf (enabled=1/0; absent
+ *    keeps stock boot behaviour). Saving writes the selected ro NV keys and
+ *    commits the ro namespace, records the state, stops the running program
+ *    and starts it again when enabled; at boot the saved state is enforced
+ *    after a delay (kill when disabled after 5 s, start when enabled after
+ *    8 s if not running yet). Only iccid_check is managed. */
 
 #define REMO_DM_MSG_KEY_OLD 5468
 #define REMO_DM_MSG_KEY_NEW 5469
@@ -203,6 +230,7 @@ static const char *const REMOTE_FOTA_PROCS[] = {
 static int remote_mqtt_kill_all(void);
 static int remote_daemon_start(const char *path);
 static int remote_qrzl_kill_all(void);
+static int remote_alk_kill_all(void);
 
 /* host binary markers, scanned in a single pass */
 #define REMO_SCAN_N 6
@@ -479,6 +507,7 @@ int remote_mode(void) {
     }
     if (seq(p, "szxf") == 0) return REMOTE_MODE_SZXF;
     if (seq(p, "qrzl") == 0) return REMOTE_MODE_QRZL;
+    if (seq(p, "alk") == 0) return REMOTE_MODE_ALK;
     return REMOTE_MODE_NONE;
 }
 
@@ -487,6 +516,7 @@ const char *remote_mode_name(void) {
     if (m == REMOTE_MODE_SZXF) return "szxf";
     if (m == REMOTE_MODE_REMO) return "remo";
     if (m == REMOTE_MODE_QRZL) return "qrzl";
+    if (m == REMOTE_MODE_ALK) return "alk";
     return "";
 }
 
@@ -539,6 +569,29 @@ void remote_boot_adopt(void) {
             }
         } else if (remote_qrzl_enabled_state() == 1 && !remote_qrzl_running(0, 0, 0)) {
             const char *prog = remote_qrzl_prog_path();
+            if (prog[0]) remote_daemon_start(prog);
+        }
+        sys_exit(0);
+    }
+    if (mode == REMOTE_MODE_ALK) {
+        /* Only act when the user saved the ALK page before (state file set):
+         * enabled=0 kills the stock-started iccid_check after boot;
+         * enabled=1 starts it when the firmware does not (most do). */
+        int est = remote_alk_enabled_state();
+        if (est < 0) return;
+        pid = sc6(SYS_fork, 0, 0, 0, 0, 0, 0);
+        if (pid != 0) return;
+        if (g_listen_fd >= 0) sys_close(g_listen_fd);
+        if (g_lock_fd >= 0) sys_close(g_lock_fd);
+        sys_sleep_ms(est == 0 ? 5000 : 8000);
+        if (est == 0) {
+            if (remote_alk_enabled_state() == 0) {
+                remote_alk_kill_all();
+                sys_sleep_ms(1500);
+                if (remote_alk_enabled_state() == 0) remote_alk_kill_all();
+            }
+        } else if (remote_alk_enabled_state() == 1 && !remote_alk_running(0, 0, 0)) {
+            const char *prog = remote_alk_prog_path();
             if (prog[0]) remote_daemon_start(prog);
         }
         sys_exit(0);
@@ -1700,5 +1753,355 @@ void remote_qrzl_json(char *out, int maxn) {
     p = append(p, "\",\"ota_check_url\":\"");
     p = append_json_esc(p, ourl);
     p = append(p, "\"}");
+    *p = 0;
+}
+
+/* --- ALK cloud control (iccid_check) helpers --- */
+
+#define ALK_STATE_PATH "/etc_rw/z39_alk.conf"
+#define ALK_NV_QKEY 4134
+#define ALK_SERVER_KEY_N 12
+
+static const char *const ALK_PROG_PATHS[] = {
+    "/bin/iccid_check", "/sbin/iccid_check", "/usr/bin/iccid_check",
+    "/usr/sbin/iccid_check", "/mnt/oem/bin/iccid_check",
+    "/mnt/userdata/bin/iccid_check", 0
+};
+static const char *const ALK_PROCS[] = { "iccid_check", 0 };
+static const char *const ALK_SERVER_KEYS[ALK_SERVER_KEY_N] = {
+    "alk_serverhost", "alk_serverport", "alk_servertport",
+    "alk_serverpath1", "alk_serverpath2", "alk_serverpath3", "alk_serverpath4",
+    "alk_serverpath5", "alk_serverpath6", "alk_serverpath7", "alk_serverpath8",
+    "alk_serverpath9"
+};
+static const char *const ALK_SERVER_JSON[ALK_SERVER_KEY_N] = {
+    "serverhost", "serverport", "servertport",
+    "serverpath1", "serverpath2", "serverpath3", "serverpath4",
+    "serverpath5", "serverpath6", "serverpath7", "serverpath8", "serverpath9"
+};
+
+struct alk_fw {
+    int ready;
+    int found;
+    const char *path;
+    int nv_variant;
+    int nv_ok;
+    int caps[ALK_SERVER_KEY_N];
+    char hard_url[200];
+};
+static struct alk_fw g_alk;
+static u32 g_alk_req[0x914 / 4];
+static u32 g_alk_rep[0x40c / 4];
+static int g_alk_seq;
+
+/* Copy src into dst, truncated to at most maxlen chars, always NUL-terminated. */
+static void alk_cstr(char *dst, const char *src, int maxlen) {
+    int i = 0;
+    if (!src) src = "";
+    while (src[i] && i < maxlen) { dst[i] = src[i]; i++; }
+    dst[i] = 0;
+}
+
+/* Talk to the ZXIC NV service (SysV message queue key 4134, same framing as
+ * libnvram.so): request text = tid, seq, op, param, namespace[255],
+ * key[1023], value[1023]; reply text = seq, status, value[1020].
+ * op: 0 get, 1 set, 6 commit. Returns the service status (0 ok, 3 key not
+ * found), or -1 when the queue is unavailable / no matching reply arrives. */
+static int alk_nv_ipc(int op, const char *ns, const char *key, const char *val, int param, char *out, int outsz) {
+    int q, r, tries;
+    long tid = sc6(SYS_gettid, 0, 0, 0, 0, 0, 0);
+    if (tid <= 0) tid = sc6(SYS_getpid, 0, 0, 0, 0, 0, 0);
+    if (tid <= 0) tid = 1;
+    if (out && outsz > 0) out[0] = 0;
+    memset(g_alk_req, 0, (unsigned)sizeof(g_alk_req));
+    g_alk_seq++;
+    if (g_alk_seq <= 0) g_alk_seq = 1;
+    g_alk_req[0] = 6;
+    g_alk_req[1] = (u32)tid;
+    g_alk_req[2] = (u32)g_alk_seq;
+    g_alk_req[3] = (u32)op;
+    g_alk_req[4] = (u32)param;
+    alk_cstr((char *)g_alk_req + 20, ns, 254);
+    alk_cstr((char *)g_alk_req + 276, key, 1022);
+    alk_cstr((char *)g_alk_req + 1300, val ? val : "", 1022);
+    q = (int)sc6(SYS_msgget, ALK_NV_QKEY, 0x380, 0, 0, 0, 0);
+    if (q < 0) return -1;
+    r = (int)sc6(SYS_msgsnd, q, (long)g_alk_req, 0x910, 0, 0, 0);
+    if (r < 0) return -1;
+    for (tries = 0; tries < 25; tries++) {
+        memset(g_alk_rep, 0, (unsigned)sizeof(g_alk_rep));
+        r = (int)sc6(SYS_msgrcv, q, (long)g_alk_rep, 0x408, tid, 0x800, 0);
+        if (r >= 0) {
+            if ((int)g_alk_rep[1] == g_alk_seq) {
+                int st = (int)g_alk_rep[2];
+                if (out && outsz > 0) {
+                    const char *v = (const char *)g_alk_rep + 12;
+                    int n = 0;
+                    while (n < outsz - 1 && v[n]) { out[n] = v[n]; n++; }
+                    out[n] = 0;
+                }
+                return st;
+            }
+            continue;
+        }
+        sys_sleep_ms(20);
+    }
+    return -1;
+}
+
+static int nv_ro_get(const char *key, char *out, int outsz) {
+    return alk_nv_ipc(0, "ro", key, "", 0, out, outsz);
+}
+static int nv_ro_set(const char *key, const char *val) {
+    return alk_nv_ipc(1, "ro", key, val, 0, 0, 0);
+}
+static int nv_ro_commit(void) {
+    return alk_nv_ipc(6, "ro", "", "", 0, 0, 0);
+}
+
+/* Extract the first http(s) URL embedded in iccid_check (hard-coded
+ * variants keep their server address there). Bare "http://" parser literals
+ * are skipped because nothing printable follows them. */
+static int remote_alk_find_url(const char *path, char *out, int outsz) {
+    static char buf[65536];
+    int n, i;
+    if (outsz < 2) return 0;
+    out[0] = 0;
+    n = read_file_all(path, buf, (int)sizeof(buf));
+    if (n < 8) return 0;
+    for (i = 0; i + 8 < n; i++) {
+        int pre = 0, o = 0, j;
+        if (memcmp(buf + i, "http://", 7) == 0) pre = 7;
+        else if (memcmp(buf + i, "https://", 8) == 0) pre = 8;
+        if (!pre) continue;
+        j = i;
+        while (j < n && o < outsz - 1) {
+            unsigned char c = (unsigned char)buf[j];
+            if (c <= 0x20 || c >= 0x7f || c == '"' || c == '\'' || c == '<' || c == '>') break;
+            out[o++] = (char)c;
+            j++;
+        }
+        out[o] = 0;
+        if (o > pre) return 1;
+    }
+    return 0;
+}
+
+static void remote_alk_load(void) {
+    int i, nv_ok = 0, any_cap = 0, bin_ref = 0;
+    if (g_alk.ready) return;
+    memset(&g_alk, 0, (unsigned)sizeof(g_alk));
+    g_alk.ready = 1;
+    for (i = 0; ALK_PROG_PATHS[i]; i++) {
+        if (remote_file_exists(ALK_PROG_PATHS[i])) {
+            g_alk.found = 1;
+            g_alk.path = ALK_PROG_PATHS[i];
+            break;
+        }
+    }
+    if (!g_alk.found) return;
+    {
+        int exists[ALK_SERVER_KEY_N];
+        for (i = 0; i < ALK_SERVER_KEY_N; i++) {
+            char tmp[128];
+            int st;
+            exists[i] = 0;
+            if (i == 0 || nv_ok) {
+                tmp[0] = 0;
+                st = nv_ro_get(ALK_SERVER_KEYS[i], tmp, (int)sizeof(tmp));
+                if (st >= 0) {
+                    nv_ok = 1;
+                    if (st == 0) exists[i] = 1;
+                } else if (!nv_ok) {
+                    break; /* NV service unreachable: stop probing, use binary refs */
+                }
+            }
+        }
+        for (i = 0; i < ALK_SERVER_KEY_N; i++) {
+            int cap;
+            /* Only keys actually present in the ro NV namespace can be
+             * persisted by a commit; fall back to the binary's referenced
+             * strings when the NV service cannot be reached at all. */
+            if (nv_ok) cap = exists[i];
+            else cap = remote_file_contains(g_alk.path, ALK_SERVER_KEYS[i]);
+            g_alk.caps[i] = cap;
+            if (cap) any_cap = 1;
+        }
+    }
+    if (remote_file_contains(g_alk.path, "alk_serverhost") ||
+        remote_file_contains(g_alk.path, "alk_serverpath")) bin_ref = 1;
+    g_alk.nv_ok = nv_ok;
+    if (any_cap || bin_ref) {
+        g_alk.nv_variant = 1;
+    } else {
+        g_alk.nv_variant = 0;
+        remote_alk_find_url(g_alk.path, g_alk.hard_url, (int)sizeof(g_alk.hard_url));
+    }
+}
+
+int remote_alk_available(void) {
+    remote_alk_load();
+    return g_alk.found;
+}
+
+const char *remote_alk_prog_path(void) {
+    remote_alk_load();
+    return g_alk.found ? g_alk.path : "";
+}
+
+int remote_alk_is_nv(void) {
+    remote_alk_load();
+    return g_alk.nv_variant;
+}
+
+void remote_alk_caps(struct alk_caps *c) {
+    int i;
+    if (!c) return;
+    remote_alk_load();
+    memset(c, 0, (unsigned)sizeof(*c));
+    c->serverhost = g_alk.caps[0];
+    c->serverport = g_alk.caps[1];
+    c->servertport = g_alk.caps[2];
+    for (i = 0; i < 9; i++) c->serverpath[i] = g_alk.caps[3 + i];
+}
+
+int remote_alk_running(int *pid, char *psline, int psz) {
+    char line[256];
+    int p = 0;
+    if (pid) *pid = 0;
+    if (psz > 0 && psline) psline[0] = 0;
+    if (remote_probe_any(ALK_PROCS, line, (int)sizeof(line), &p)) {
+        remote_fill_proc(line, p, pid, psline, psz);
+        return 1;
+    }
+    return 0;
+}
+
+static int remote_alk_kill_all(void) {
+    int n = remote_ps_kill_grep("iccid_check", 15);
+    sys_sleep_ms(200);
+    n += remote_ps_kill_grep("iccid_check", 9);
+    return n;
+}
+
+/* -1: no state file (stock boot behaviour), 0: disabled, 1: enabled */
+int remote_alk_enabled_state(void) {
+    char buf[128];
+    int n = read_file_all(ALK_STATE_PATH, buf, (int)sizeof(buf));
+    if (n <= 0) return -1;
+    if (sfind(buf, "enabled=0") >= 0) return 0;
+    if (sfind(buf, "enabled=1") >= 0) return 1;
+    return -1;
+}
+
+int remote_alk_set(const struct alk_set *s) {
+    int fails = 0, on, wrote = 0, i;
+    const char *prog;
+    if (!s || (seq(s->enabled, "0") != 0 && seq(s->enabled, "1") != 0)) return -1;
+    remote_alk_load();
+    on = seq(s->enabled, "1") == 0;
+    for (i = 0; i < ALK_SERVER_KEY_N; i++) {
+        const char *v;
+        if (i == 0) v = s->serverhost;
+        else if (i == 1) v = s->serverport;
+        else if (i == 2) v = s->servertport;
+        else v = s->serverpath[i - 3];
+        if (!v || !g_alk.caps[i]) continue;
+        if (nv_ro_set(ALK_SERVER_KEYS[i], v) != 0) fails++;
+        wrote = 1;
+    }
+    if (wrote && nv_ro_commit() != 0) fails++;
+    if (write_file_all(ALK_STATE_PATH, on ? "enabled=1\n" : "enabled=0\n", 10) != 0) fails++;
+    if (fails != 0) return -1;
+    remote_alk_kill_all();
+    if (on) {
+        prog = remote_alk_prog_path();
+        if (prog[0]) {
+            sys_sleep_ms(50);
+            if (remote_daemon_start(prog) != 0) return -1;
+        }
+    }
+    return 0;
+}
+
+void remote_alk_proc_log(char *out, int maxn) {
+    static char cmd[4096];
+    char *cp = cmd, psline[256];
+    int pid = 0, running, est;
+    char *argv[4];
+    if (maxn <= 1) return;
+    out[0] = 0;
+    running = remote_alk_running(&pid, psline, (int)sizeof(psline));
+    est = remote_alk_enabled_state();
+    cp = append(cp, "echo '[alk] prog=");
+    cp = append(cp, remote_alk_prog_path());
+    cp = append(cp, " variant=");
+    cp = append(cp, remote_alk_is_nv() ? "nv" : "hardcoded");
+    cp = append(cp, " enabled=");
+    cp = append_int(cp, est);
+    cp = append(cp, " pid=");
+    cp = append_int(cp, running ? pid : 0);
+    cp = append(cp, "'\n");
+    if (running && pid > 0) {
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline =='\n");
+        cp = append(cp, "tr '\\0' ' ' < /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status =='\n");
+        cp = append(cp, "grep -E '^(Name|State|Tgid|Pid|PPid|Threads|VmRSS|VmSize):' /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status 2>/dev/null\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan =='\n");
+        cp = append(cp, "cat /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== threads (task/*/comm) =='\n");
+        cp = append(cp, "for t in /proc/"); cp = append_int(cp, pid); cp = append(cp, "/task/*; do printf '%s ' ${t##*/}; cat $t/comm 2>/dev/null; done\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd =='\n");
+        cp = append(cp, "ls -l /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd 2>/dev/null | head -40\n");
+    } else {
+        cp = append(cp, "echo '== process =='\necho '(not running)'\n");
+    }
+    cp = append(cp, "echo '== alk nv (ro) =='\n");
+    cp = append(cp, "for k in alk_serverhost alk_serverport alk_servertport alk_serverpath1 alk_serverpath2 alk_serverpath3 alk_serverpath4 alk_serverpath5 alk_serverpath6 alk_serverpath7 alk_serverpath8 alk_serverpath9; do printf '%s=' \"$k\"; nv getro $k 2>/dev/null; echo; done\n");
+    cp = append(cp, "echo '== gate (ro) =='\n");
+    cp = append(cp, "printf 'factory_flag='; nv getro factory_flag 2>/dev/null; echo\n");
+    cp = append(cp, "printf 'test_flag='; nv getro test_flag 2>/dev/null; echo\n");
+    *cp = 0;
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = cmd;
+    argv[3] = 0;
+    run_capture(argv, out, maxn);
+}
+
+void remote_alk_json(char *out, int maxn) {
+    char *p = out;
+    int i;
+    if (maxn <= 0) return;
+    remote_alk_load();
+    p = append(p, ",\"variant\":\"");
+    p = append(p, g_alk.nv_variant ? "nv" : "hardcoded");
+    p = append(p, "\",\"client\":\"");
+    p = append_json_esc(p, g_alk.found ? g_alk.path : "");
+    p = append(p, "\",\"hardcoded_url\":\"");
+    p = append_json_esc(p, g_alk.nv_variant ? "" : g_alk.hard_url);
+    p = append(p, "\",\"caps\":{");
+    for (i = 0; i < ALK_SERVER_KEY_N; i++) {
+        if (i) p = append(p, ",");
+        p = append(p, "\"");
+        p = append(p, ALK_SERVER_JSON[i]);
+        p = append(p, "\":");
+        p = append(p, g_alk.caps[i] ? "true" : "false");
+    }
+    p = append(p, "},\"cfg\":{");
+    for (i = 0; i < ALK_SERVER_KEY_N; i++) {
+        char val[128];
+        val[0] = 0;
+        if (g_alk.caps[i]) {
+            if (nv_ro_get(ALK_SERVER_KEYS[i], val, (int)sizeof(val)) != 0) val[0] = 0;
+        }
+        if (i) p = append(p, ",");
+        p = append(p, "\"");
+        p = append(p, ALK_SERVER_JSON[i]);
+        p = append(p, "\":\"");
+        p = append_json_esc(p, val);
+        p = append(p, "\"");
+    }
+    p = append(p, "}");
     *p = 0;
 }

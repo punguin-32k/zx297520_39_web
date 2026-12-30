@@ -348,6 +348,7 @@ namespace Z39Web
         public string Zcgmi = "";
         public bool IsSzxf = false;
         public bool IsQrzl = false;
+        public bool IsAlk = false;
         public bool IsRemo = false;
         public string RootFs = "";
         public string RootMount = "";
@@ -421,6 +422,7 @@ namespace Z39Web
             if (Dev == null) { return; }
             if (Dev.IsSzxf) { Say("检测到 szxf SDK (zcgmi=" + Dev.Zcgmi + ")：启动参数附加 -o szxf（运行时关闭原版频段选择 / IMEI / TTL 设置等重复功能）"); }
             else if (Dev.IsQrzl) { Say("检测到 QRZL SDK：启动参数附加 -o qrzl（启用 QRZL 云控配置）"); }
+            else if (Dev.IsAlk) { Say("检测到 ALK SDK：启动参数附加 -o alk（启用 ALK 云控配置）"); }
             else if (Dev.IsRemo) { Say("检测到 REMO/UFI SDK：启动参数附加 -o remo（启用 REMO DM 远控配置）"); }
         }
 
@@ -805,17 +807,21 @@ namespace Z39Web
                 qrzlNv = FirstLine(o).Length > 0;
             }
             Dev.IsQrzl = !Dev.IsSzxf && qrzlNv;
+            Shell(Dev.Serial, "for p in /bin/iccid_check /sbin/iccid_check /usr/bin/iccid_check /mnt/oem/bin/iccid_check; do [ -f \"$p\" ] && { echo ALK_YES; break; }; done", out o);
+            bool alkBin = o.IndexOf("ALK_YES") >= 0;
+            Dev.IsAlk = !Dev.IsSzxf && !Dev.IsQrzl && alkBin;
             Shell(Dev.Serial, "nv get remo_board_sn", out o);
             string remoSn = FirstLine(o);
             Shell(Dev.Serial, "[ -d /etc_ro/web/tmpl ] && echo REMO_WEB_YES || echo REMO_WEB_NO", out o);
             bool remoWeb = o.IndexOf("REMO_WEB_YES") >= 0;
             Shell(Dev.Serial, "for p in /sbin/zte_ufi /bin/zte_ufi /sbin/zte_mifi /bin/zte_mifi /sbin/zte_cpe /bin/zte_cpe /sbin/zte_dm /bin/zte_dm; do [ -e \"$p\" ] && { echo REMO_HOST_YES; break; }; done", out o);
             bool remoHost = o.IndexOf("REMO_HOST_YES") >= 0;
-            Dev.IsRemo = !Dev.IsSzxf && !Dev.IsQrzl && (remoSn.Length > 0 || remoWeb || remoHost);
+            Dev.IsRemo = !Dev.IsSzxf && !Dev.IsQrzl && !Dev.IsAlk && (remoSn.Length > 0 || remoWeb || remoHost);
             Dev.Sdk = Dev.IsSzxf ? "ZX297520 szxf SDK (zcgmi=SZXF)"
                 : (Dev.IsQrzl ? "ZX297520 QRZL SDK"
+                : (Dev.IsAlk ? "ZX297520 ALK SDK"
                 : (Dev.IsRemo ? "ZX297520 REMO/UFI SDK"
-                : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK")));
+                : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK"))));
 
             // installed state: z39webd binary + boot hook
             bool bootHook = false;
@@ -1107,7 +1113,7 @@ namespace Z39Web
                 }
             }
             string o;
-            string optArg = Dev.IsSzxf ? " -o szxf" : (Dev.IsRemo ? " -o remo" : (Dev.IsQrzl ? " -o qrzl" : ""));
+            string optArg = Dev.IsSzxf ? " -o szxf" : (Dev.IsRemo ? " -o remo" : (Dev.IsQrzl ? " -o qrzl" : (Dev.IsAlk ? " -o alk" : "")));
             Say("开始安装 zte_39_web(v" + Tools.Version + ")，请勿断开 USB 连接");
             if (Dev.RootFs == "squashfs") { return InstallSquashFs(S, payload, optArg, out err); }
             SayOptArg();
@@ -1256,8 +1262,11 @@ namespace Z39Web
                         if (optArg.Length > 0)
                         {
                             string ao = optArg.Trim();
-                            if (ao != "-o szxf" && rm2b.IndexOf("-o szxf") >= 0) { rm2b = rm2b.Replace("-o szxf", ao); }
-                            if (ao != "-o remo" && rm2b.IndexOf("-o remo") >= 0) { rm2b = rm2b.Replace("-o remo", ao); }
+                            string[] profs = new string[] { "-o szxf", "-o remo", "-o qrzl", "-o alk" };
+                            foreach (string pf in profs)
+                            {
+                                if (ao != pf && rm2b.IndexOf(pf) >= 0) { rm2b = rm2b.Replace(pf, ao); }
+                            }
                             if (rm2b.IndexOf(ao) < 0 && rm2b.IndexOf(" -s /etc_ro/z39_web >/tmp/z39webd.log") >= 0)
                             {
                                 rm2b = rm2b.Replace(" -s /etc_ro/z39_web >/tmp/z39webd.log", " -s /etc_ro/z39_web" + optArg + " >/tmp/z39webd.log");

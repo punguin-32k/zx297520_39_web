@@ -74,7 +74,9 @@ static void show_help(void) {
     logmsg("                          cstm_webui_ttl=0; remo: REMO DM remote with\n");
     logmsg("                          automatic generation detection; remo-a /\n");
     logmsg("                          remo-b / remo-c: force early / middle / late\n");
-    logmsg("                          REMO DM generation)\n");
+    logmsg("                          REMO DM generation; qrzl: QRZL cloud control\n");
+    logmsg("                          (qrzl_app / qrzl_vsim); alk: ALK cloud\n");
+    logmsg("                          control (iccid_check))\n");
 }
 
 static void cli_error(const char *msg, const char *arg) {

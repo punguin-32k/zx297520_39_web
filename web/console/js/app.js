@@ -1457,6 +1457,8 @@
     if (code === "invalid_request_interval") { return "请求间隔必须为数字"; }
     if (code === "invalid_switch") { return "开关值无效"; }
     if (code === "invalid_speed") { return "限速必须为数字"; }
+    if (code === "invalid_server_host") { return "服务器域名仅支持字母、数字、点、横线与下划线，最长 63 字符"; }
+    if (code === "invalid_server_path") { return "接口路径必须以 / 开头，不能包含空格，最长 63 字符"; }
     if (code === "not_supported") { return "当前设备不支持远控配置"; }
     return "操作失败";
   }
@@ -1542,6 +1544,28 @@
     qrzlShowRow("qrRowLimitUp", !!c.limit);
     qrzlShowRow("qrRowOtaUrl", !!c.ota_url);
   }
+  function renderAlk(r, on) {
+    var box = $("alkBox");
+    if (box) { box.style.display = on ? "" : "none"; }
+    if (!on) { return; }
+    var c = r.caps || {}, g = r.cfg || {};
+    var hard = r.variant === "hardcoded";
+    $("alkHost").value = g.serverhost || "";
+    $("alkPort").value = g.serverport || "";
+    $("alkTport").value = g.servertport || "";
+    qrzlShowRow("alkRowHost", !!c.serverhost);
+    qrzlShowRow("alkRowPort", !!c.serverport);
+    qrzlShowRow("alkRowTport", !!c.servertport);
+    for (var i = 1; i <= 9; i++) {
+      $("alkPath" + i).value = g["serverpath" + i] || "";
+      qrzlShowRow("alkRowPath" + i, !!c["serverpath" + i]);
+    }
+    qrzlShowRow("alkRowHard", hard);
+    if (hard) {
+      var hu = r.hardcoded_url ? String(r.hardcoded_url) : "";
+      $("alkHardUrl").textContent = hu ? hu : "未设置";
+    }
+  }
   function remoteMsg(text, ok) {
     var el = $("remoteMsg");
     if (!el) { return; }
@@ -1565,8 +1589,9 @@
       var st = r.state || "stopped";
       var remo = r.mode === "remo";
       var qrzl = r.mode === "qrzl";
+      var alk = r.mode === "alk";
       state.remoteMode = r.mode ? String(r.mode) : "";
-      state.remoteCaps = qrzl ? (r.caps || {}) : null;
+      state.remoteCaps = (qrzl || alk) ? (r.caps || {}) : null;
       var elName = $("remoteName"), elUri = $("remoteUri"), elPort = $("remotePort");
       $("remoteEnabled").value = r.enabled ? "1" : "0";
       elName.value = r.server_name || "";
@@ -1577,10 +1602,11 @@
       var elUriLabel = $("remoteUriLabel");
       if (elUriLabel) { elUriLabel.textContent = remo ? "服务器路径" : "服务器地址"; }
       var elDmTitle = $("remoteDmTitle");
-      if (elDmTitle) { elDmTitle.textContent = remo ? "DM连接配置" : (qrzl ? "QRZL云控配置" : "远控配置"); }
+      if (elDmTitle) { elDmTitle.textContent = remo ? "DM连接配置" : (qrzl ? "QRZL云控配置" : (alk ? "ALK云控配置" : "远控配置")); }
       var srvRows = $("remoteSrvRows");
-      if (srvRows) { srvRows.style.display = qrzl ? "none" : ""; }
+      if (srvRows) { srvRows.style.display = (qrzl || alk) ? "none" : ""; }
       renderQrzl(r, qrzl);
+      renderAlk(r, alk);
       var elProg = $("remoteProgram"), elState = $("remoteState"), elPs = $("remotePs"), elLog = $("remoteLog");
       var gen = r.gen ? String(r.gen).toLowerCase() : "";
       var genLabel = gen === "a" ? "早期 REMO-A" : (gen === "b" ? "中期 REMO-B" : (gen === "c" ? "晚期 REMO-C" : ""));
@@ -1591,6 +1617,15 @@
           elProg.style.color = "#3f6b32";
         } else {
           elProg.textContent = "未找到 QRZL 云控程序（qrzl_app / qrzl_vsim）";
+          elProg.style.color = "#9b3d2e";
+        }
+      } else if (alk) {
+        if (r.available) {
+          var av = r.variant === "hardcoded" ? "iccid_check（硬编码）" : "iccid_check（NV 配置）";
+          elProg.textContent = "云控程序可用：" + av + (r.client ? " " + r.client : "");
+          elProg.style.color = "#3f6b32";
+        } else {
+          elProg.textContent = "未找到 ALK 云控程序（iccid_check）";
           elProg.style.color = "#9b3d2e";
         }
       } else if (r.available) {
@@ -1629,9 +1664,11 @@
       if (elNote) {
         elNote.textContent = qrzl
           ? "保存后写入 QRZL 云控程序（qrzl_app 普通 / qrzl_vsim 云卡）读取的 NV 并立即重启该程序；重启设备后仍按“是否启用”运行。\n\n• 是否启用：启用时启动 QRZL 云控程序；禁用时立即结束该程序，并在开机 15 秒后查杀原厂启动的进程（仅管控 qrzl_app / qrzl_vsim，不改动 jh_* 等其他组件）。\n• 字段为本机 QRZL 参数模板中的 qrzl_* NV 键与当前 qrzl_app/qrzl_vsim 二进制实际引用键的并集：云控协议（NONE / MQTT / HTTP / XUNYOU_MQTT / XLX / HMM_MQTT / QC_HTTP_POST / CS_HTTP）、上报类型（QICHENG / XUNJI / MY / LD / JIULING / XINPU / XUNYOU）、HTTP 地址 / 请求间隔 / CS 结果地址、MQTT 类型（MQTT_TYPE_1 / KY / XUNYOU）/ 服务器 / 用户名 / 密码、云卡平台服务器 / 端口、二次认证 / 断网 / 自动切频 / 限速 / OTA 检测地址。\n• 不同变种实现不同：MZ805 qrzl_app 只区分 空或 NONE（不启动业务云控线程）与其它值（启动新讯 MQTT 线程），不读取上报类型 / HTTP / MQTT 等键；DZ801/mz804-honyu 等 qrzl_app 按协议值选择 HTTP / MQTT / XLX / HMM_MQTT / QC_HTTP_POST / CS_HTTP 与上报类型；MZ804 qrzl_vsim 使用云卡平台服务器 / 端口。\n• 设备控制地址 devcontrol.szqrzl.com 固定写在程序中，无法通过 NV 修改；云控协议 NONE 仅关闭业务云控线程，设备控制线程仍会运行。\n\n注意：云控服务方可下发限速、断网、二次认证、OTA 升级或关机等指令，存在安全与隐私风险，请谨慎配置。"
+          : (alk
+          ? "保存后写入 ALK 云控程序（iccid_check）读取的 NV 并立即重启该程序；重启设备后仍按“是否启用”运行。\n\n• 是否启用：启用时启动 iccid_check；禁用时立即结束该程序，并在开机 5 秒后查杀原厂 /etc/rc 启动的进程（仅管控 iccid_check）。\n• NV 配置型（如 MZ803 v2.1）：读取 ro 分区键 alk_serverhost（服务器域名）、alk_serverport（HTTP 端口）、alk_servertport（模板保留 TCP 端口）、alk_serverpath1..9（接口路径；当前程序使用 1 配置获取 findConfig、2 设备状态 deviceState、3 设备信息上报 uploadDeviceInfo、4 流量上报 flowUpload）。保存时通过 NV 服务直接写入 ro 分区并提交。\n• 硬编码型（如 MZ803 V3.0-YT-135）：服务器地址与 Basic 认证信息写死在 iccid_check 中（上方显示从程序提取的固定地址），无法通过 NV 修改，仅支持启用 / 禁用。\n• 两种变种开机时都受 ro 键 factory_flag（不能为 0）与 test_flag（不能为 1）门控，本页不会修改这两个键。\n\n注意：ALK 云控服务方可下发 SIM 切卡、限速、WiFi 修改、强制重启 / 恢复出厂等指令（视变种而定），存在安全与隐私风险，请仅使用可信服务器。"
           : (remo
           ? "保存后写入设备配置并持久化，重启后生效。\n\n• 启用：设备按下方填写的服务器信息连接 DM 服务器。\n• 禁用：停止 DM 上报；晚期固件还会阻止其回退到内置服务器。\n• 服务器域名 / 路径 / 端口可留空，修改后请重启设备生效。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息。请仅使用可信服务器。"
-          : "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。");
+          : "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。"));
       }
       if (r.mode === "remo" && r.mqtt) {
         refreshMqtt(false);
@@ -1793,9 +1830,39 @@
       } else { remoteMsg(remoteErrText(r), false); }
     }).catch(function (e) { if (!e.authLost) { remoteMsg("操作失败", false); } });
   }
+  function saveAlk(enabled) {
+    var c = state.remoteCaps || {};
+    var data = { enabled: enabled };
+    function aval(id) {
+      var el = $(id);
+      return el ? String(el.value || "").replace(/^\s+|\s+$/g, "") : "";
+    }
+    function badPort(v) { return !!v && (!/^[0-9]{1,5}$/.test(v) || parseInt(v, 10) < 1 || parseInt(v, 10) > 65535); }
+    var host = aval("alkHost");
+    if (c.serverhost && host && !/^[A-Za-z0-9._-]{1,63}$/.test(host)) { remoteMsg("服务器域名仅支持字母、数字、点、横线与下划线，最长 63 字符", false); return; }
+    if (c.serverport && badPort(aval("alkPort"))) { remoteMsg("端口必须为 1-65535 的数字", false); return; }
+    if (c.servertport && badPort(aval("alkTport"))) { remoteMsg("端口必须为 1-65535 的数字", false); return; }
+    if (c.serverhost) { data.serverhost = host; }
+    if (c.serverport) { data.serverport = aval("alkPort"); }
+    if (c.servertport) { data.servertport = aval("alkTport"); }
+    for (var i = 1; i <= 9; i++) {
+      if (!c["serverpath" + i]) { continue; }
+      var pv = aval("alkPath" + i);
+      if (pv && (pv.length > 63 || /\s/.test(pv) || pv.charAt(0) !== "/")) { remoteMsg("接口路径必须以 / 开头，不能包含空格，最长 63 字符", false); return; }
+      data["serverpath" + i] = pv;
+    }
+    remoteMsg("正在保存...", true);
+    api("/remote/set", data).then(function (r) {
+      if (r && r.result === "success") {
+        remoteMsg("保存成功", true);
+        refreshRemote(false);
+      } else { remoteMsg(remoteErrText(r), false); }
+    }).catch(function (e) { if (!e.authLost) { remoteMsg("操作失败", false); } });
+  }
   function saveRemote() {
     var enabled = $("remoteEnabled").value === "1" ? "1" : "0";
     if (state.remoteMode === "qrzl") { saveQrzl(enabled); return; }
+    if (state.remoteMode === "alk") { saveAlk(enabled); return; }
     var name = String($("remoteName").value || "").replace(/^\s+|\s+$/g, "");
     var uri = String($("remoteUri").value || "").replace(/^\s+|\s+$/g, "");
     var port = String($("remotePort").value || "").replace(/^\s+|\s+$/g, "");
@@ -2004,7 +2071,7 @@
   function probeCapability() {
     return fetch("/optimize/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
       var mode = (r && r.remote) ? String(r.remote) : ((r && (r.profile === "szxf" || r.profile === "remo")) ? String(r.profile) : "");
-      state.remoteAvailable = (mode === "szxf" || mode === "remo" || mode === "qrzl");
+      state.remoteAvailable = (mode === "szxf" || mode === "remo" || mode === "qrzl" || mode === "alk");
       state.remoteMode = state.remoteAvailable ? mode : "";
       var tab = $("tabRemote");
       if (tab) { tab.style.display = state.remoteAvailable ? "" : "none"; }

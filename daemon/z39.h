@@ -55,6 +55,7 @@ extern long syscall6(long n, long a, long b, long c, long d, long e, long f);
 #define SYS_nanosleep 162
 #define SYS_flock   143
 #define SYS_getpid  20
+#define SYS_gettid  224
 #define SYS_msgsnd  301
 #define SYS_msgrcv  302
 #define SYS_msgget  303
@@ -258,6 +259,7 @@ int ttl_boot_apply(void);
 #define REMOTE_MODE_SZXF 1
 #define REMOTE_MODE_REMO 2
 #define REMOTE_MODE_QRZL 3
+#define REMOTE_MODE_ALK 4
 #define REMOTE_REMO_GEN_A 1
 #define REMOTE_REMO_GEN_B 2
 #define REMOTE_REMO_GEN_C 3
@@ -301,6 +303,26 @@ struct qrzl_set {
     const char *limit_up_speed;
     const char *ota_check_url;
 };
+
+/* ALK cloud-control (iccid_check) settings. Two variants exist:
+ * NV-configured (alk_serverhost / alk_serverport / alk_servertport /
+ * alk_serverpath1..9 in the ro NV namespace, e.g. MZ803 v2.1) and hard-coded
+ * (server URL and credentials compiled into iccid_check, e.g. MZ803 V3.0).
+ * The cap array is indexed like ALK_SERVER_KEYS in remote.c:
+ * 0 serverhost, 1 serverport, 2 servertport, 3..11 serverpath1..9. */
+struct alk_caps {
+    int serverhost;
+    int serverport;
+    int servertport;
+    int serverpath[9];
+};
+struct alk_set {
+    const char *enabled;
+    const char *serverhost;
+    const char *serverport;
+    const char *servertport;
+    const char *serverpath[9];
+};
 int remote_mode(void);
 const char *remote_mode_name(void);
 int remote_available(void);
@@ -342,6 +364,15 @@ int remote_qrzl_enabled_state(void);
 int remote_qrzl_set(const struct qrzl_set *s);
 void remote_qrzl_proc_log(char *out, int maxn);
 void remote_qrzl_json(char *out, int maxn);
+int remote_alk_available(void);
+const char *remote_alk_prog_path(void);
+int remote_alk_is_nv(void);
+void remote_alk_caps(struct alk_caps *c);
+int remote_alk_running(int *pid, char *psline, int psz);
+int remote_alk_enabled_state(void);
+int remote_alk_set(const struct alk_set *s);
+void remote_alk_proc_log(char *out, int maxn);
+void remote_alk_json(char *out, int maxn);
 
 /* tm.c */
 void tm_supervise_main(void);

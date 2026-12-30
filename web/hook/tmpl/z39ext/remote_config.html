@@ -150,6 +150,60 @@
                 <div class="col-xs-7"><input id="qrOtaUrl" type="text" maxlength="255" autocomplete="off" class="form-control"/></div>
               </div>
             </div>
+            <div id="alkBox" style="display:none;">
+              <div class="row form-group" id="alkRowHard">
+                <label class="col-xs-4 side-right" data-trans="remote_alk_hardcoded"></label>
+                <div class="col-xs-7" style="padding-top:6px;word-break:break-all;"><div id="alkHardUrl" style="min-height:20px;font-family:monospace;"></div></div>
+              </div>
+              <div class="row form-group" id="alkRowHost">
+                <label class="col-xs-4 side-right" for="alkHost" data-trans="remote_alk_serverhost"></label>
+                <div class="col-xs-5"><input id="alkHost" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPort">
+                <label class="col-xs-4 side-right" for="alkPort" data-trans="remote_alk_serverport"></label>
+                <div class="col-xs-3"><input id="alkPort" type="text" maxlength="5" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowTport">
+                <label class="col-xs-4 side-right" for="alkTport" data-trans="remote_alk_servertport"></label>
+                <div class="col-xs-3"><input id="alkTport" type="text" maxlength="5" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPath1">
+                <label class="col-xs-4 side-right" for="alkPath1" data-trans="remote_alk_path1"></label>
+                <div class="col-xs-7"><input id="alkPath1" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPath2">
+                <label class="col-xs-4 side-right" for="alkPath2" data-trans="remote_alk_path2"></label>
+                <div class="col-xs-7"><input id="alkPath2" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPath3">
+                <label class="col-xs-4 side-right" for="alkPath3" data-trans="remote_alk_path3"></label>
+                <div class="col-xs-7"><input id="alkPath3" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPath4">
+                <label class="col-xs-4 side-right" for="alkPath4" data-trans="remote_alk_path4"></label>
+                <div class="col-xs-7"><input id="alkPath4" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPath5">
+                <label class="col-xs-4 side-right" for="alkPath5" data-trans="remote_alk_path5"></label>
+                <div class="col-xs-7"><input id="alkPath5" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPath6">
+                <label class="col-xs-4 side-right" for="alkPath6" data-trans="remote_alk_path6"></label>
+                <div class="col-xs-7"><input id="alkPath6" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPath7">
+                <label class="col-xs-4 side-right" for="alkPath7" data-trans="remote_alk_path7"></label>
+                <div class="col-xs-7"><input id="alkPath7" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPath8">
+                <label class="col-xs-4 side-right" for="alkPath8" data-trans="remote_alk_path8"></label>
+                <div class="col-xs-7"><input id="alkPath8" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+              <div class="row form-group" id="alkRowPath9">
+                <label class="col-xs-4 side-right" for="alkPath9" data-trans="remote_alk_path9"></label>
+                <div class="col-xs-7"><input id="alkPath9" type="text" maxlength="63" autocomplete="off" class="form-control"/></div>
+              </div>
+            </div>
             <div class="row form-group">
               <label class="col-xs-4 side-right" data-trans="baseband_status"></label>
               <div class="col-xs-5" id="remoteMsg" style="min-height:20px;"></div>
@@ -165,7 +219,7 @@
           </div>
           <div class="form-note">
             <div class="notes-title">&nbsp;</div>
-            <ul class="notes-content"><li id="remoteNoteSzxf" data-trans="remote_note"></li><li id="remoteNoteRemo" data-trans="remote_note_remo" style="display:none;"></li><li id="remoteNoteQrzl" data-trans="remote_note_qrzl" style="display:none;"></li></ul>
+            <ul class="notes-content"><li id="remoteNoteSzxf" data-trans="remote_note"></li><li id="remoteNoteRemo" data-trans="remote_note_remo" style="display:none;"></li><li id="remoteNoteQrzl" data-trans="remote_note_qrzl" style="display:none;"></li><li id="remoteNoteAlk" data-trans="remote_note_alk" style="display:none;"></li></ul>
           </div>
         </div>
       <div class="form-body margin-top-20" id="mqttSection" style="display:none;">

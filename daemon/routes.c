@@ -133,6 +133,32 @@ static int qrzl_same_cur(const char *nvkey, const char *val) {
     return cur[0] && seq(cur, val) == 0;
 }
 
+/* ALK (iccid_check) field validation. Empty values are accepted so clearing a
+ * field is possible; non-empty server hosts are limited to hostname/IP chars
+ * and API paths must start with '/'. Both fit the 64-byte NV buffers. */
+static int alk_host_ok(const char *s) {
+    int n = 0;
+    if (!s || !*s) return 1;
+    while (*s) {
+        unsigned char c = (unsigned char)*s++;
+        if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              c == '.' || c == '-' || c == '_')) return 0;
+        n++;
+    }
+    return n <= 63;
+}
+static int alk_path_ok(const char *s) {
+    int n = 0;
+    if (!s || !*s) return 1;
+    if (s[0] != '/') return 0;
+    while (*s) {
+        unsigned char c = (unsigned char)*s++;
+        if (c < 0x21 || c > 0x7e) return 0;
+        n++;
+    }
+    return n <= 63;
+}
+
 /* Discard unread request body so the error response is not lost to a TCP reset. */
 static void drain_body(int cfd, const char *body, int buffered, int total) {
     char sink[2048];
@@ -495,6 +521,16 @@ void handle_client(int cfd, const char *client_ip) {
             est = remote_qrzl_enabled_state();
             enabled_bool = (est >= 0) ? (est == 1) : running;
             remote_qrzl_proc_log(rlog, (int)sizeof(rlog));
+        } else if (mode == REMOTE_MODE_ALK) {
+            int est;
+            mode_name = "alk";
+            avail = remote_alk_available();
+            starting = 0;
+            running = avail ? remote_alk_running(&pid, psline, (int)sizeof(psline)) : 0;
+            state = running ? "running" : "stopped";
+            est = remote_alk_enabled_state();
+            enabled_bool = (est >= 0) ? (est == 1) : running;
+            remote_alk_proc_log(rlog, (int)sizeof(rlog));
         } else {
             nv_get("terminal_mgmt_enable", en, (int)sizeof(en));
             nv_get("TM_SERVER_NAME", name, (int)sizeof(name));
@@ -543,6 +579,10 @@ void handle_client(int cfd, const char *client_ip) {
             static char qx[6144];
             remote_qrzl_json(qx, (int)sizeof(qx));
             jp = append(jp, qx);
+        } else if (mode == REMOTE_MODE_ALK) {
+            static char ax[6144];
+            remote_alk_json(ax, (int)sizeof(ax));
+            jp = append(jp, ax);
         }
         jp = append(jp, ",\"log\":\"");
         jp = append_json_esc(jp, rlog);
@@ -647,6 +687,57 @@ void handle_client(int cfd, const char *client_ip) {
             if (has[16]) qs.ota_check_url = ourl;
             if (remote_qrzl_set(&qs) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
             logmsg("[z39webd] remote qrzl set ok\n");
+            send_json(cfd, 200, "{\"result\":\"success\"}");
+            sys_close(cfd); return;
+        }
+        if (mode == REMOTE_MODE_ALK) {
+            struct alk_set as;
+            char host[72], port[16], tport[16], paths[9][72];
+            int has[12];
+            int i;
+            long vp;
+            memset(has, 0, sizeof(has));
+            memset(paths, 0, sizeof(paths));
+#define ALKGET(idx, buf, nm) do { \
+        (buf)[0] = 0; \
+        if (query && get_param(query, nm, (buf), (int)sizeof(buf)) == 0) has[idx] = 1; \
+        else if (body && get_param(body, nm, (buf), (int)sizeof(buf)) == 0) has[idx] = 1; \
+    } while (0)
+            ALKGET(0, host, "serverhost");
+            ALKGET(1, port, "serverport");
+            ALKGET(2, tport, "servertport");
+            for (i = 0; i < 9; i++) {
+                char nm[16];
+                char *p = nm;
+                const char *base = "serverpath";
+                while (*base) *p++ = *base++;
+                *p++ = (char)('1' + i);
+                *p = 0;
+                ALKGET(3 + i, paths[i], nm);
+            }
+#undef ALKGET
+            if (has[0] && !alk_host_ok(host)) { send_err(cfd, "invalid_server_host"); sys_close(cfd); return; }
+            if (has[1] && port[0]) {
+                if (!digits_only(port, 1, 5)) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+                vp = parse_dec(port);
+                if (vp < 1 || vp > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+            }
+            if (has[2] && tport[0]) {
+                if (!digits_only(tport, 1, 5)) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+                vp = parse_dec(tport);
+                if (vp < 1 || vp > 65535) { send_err(cfd, "invalid_port"); sys_close(cfd); return; }
+            }
+            for (i = 0; i < 9; i++) {
+                if (has[3 + i] && !alk_path_ok(paths[i])) { send_err(cfd, "invalid_server_path"); sys_close(cfd); return; }
+            }
+            memset(&as, 0, sizeof(as));
+            as.enabled = en;
+            if (has[0]) as.serverhost = host;
+            if (has[1]) as.serverport = port;
+            if (has[2]) as.servertport = tport;
+            for (i = 0; i < 9; i++) { if (has[3 + i]) as.serverpath[i] = paths[i]; }
+            if (remote_alk_set(&as) != 0) { send_err(cfd, "write_failed"); sys_close(cfd); return; }
+            logmsg("[z39webd] remote alk set ok\n");
             send_json(cfd, 200, "{\"result\":\"success\"}");
             sys_close(cfd); return;
         }

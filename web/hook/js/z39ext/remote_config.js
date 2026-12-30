@@ -71,6 +71,8 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     if (code === "invalid_request_interval") { return ti("remote_qrzl_invalid_interval", "请求间隔必须为数字"); }
     if (code === "invalid_switch") { return ti("remote_qrzl_invalid_switch", "开关值无效"); }
     if (code === "invalid_speed") { return ti("remote_qrzl_invalid_speed", "限速必须为数字"); }
+    if (code === "invalid_server_host") { return ti("remote_alk_invalid_host", "服务器域名仅支持字母、数字、点、横线与下划线，最长 63 字符"); }
+    if (code === "invalid_server_path") { return ti("remote_alk_invalid_path", "接口路径必须以 / 开头，不能包含空格，最长 63 字符"); }
     if (code === "not_supported") { return ti("remote_not_supported", "当前设备不支持远控配置"); }
     return ti("remote_fail", "操作失败");
   }
@@ -182,6 +184,28 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     showRow("qrRowLimitUp", !!c.limit);
     showRow("qrRowOtaUrl", !!c.ota_url);
   }
+  function renderAlk(r, on) {
+    var box = document.getElementById("alkBox");
+    if (box) { box.style.display = on ? "" : "none"; }
+    if (!on) { return; }
+    var c = r.caps || {}, g = r.cfg || {};
+    var hard = r.variant === "hardcoded";
+    $("#alkHost").val(g.serverhost || "");
+    $("#alkPort").val(g.serverport || "");
+    $("#alkTport").val(g.servertport || "");
+    showRow("alkRowHost", !!c.serverhost);
+    showRow("alkRowPort", !!c.serverport);
+    showRow("alkRowTport", !!c.servertport);
+    for (var i = 1; i <= 9; i++) {
+      $("#alkPath" + i).val(g["serverpath" + i] || "");
+      showRow("alkRowPath" + i, !!c["serverpath" + i]);
+    }
+    showRow("alkRowHard", hard);
+    if (hard) {
+      var hu = r.hardcoded_url ? String(r.hardcoded_url) : "";
+      $("#alkHardUrl").text(hu ? hu : ti("remote_qrzl_unset", "未设置"));
+    }
+  }
   function stopStartTimer() {
     if (startTimer) { clearTimeout(startTimer); startTimer = null; }
   }
@@ -199,8 +223,9 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     var state = r.state || "stopped";
     var remo = r.mode === "remo";
     var qrzl = r.mode === "qrzl";
+    var alk = r.mode === "alk";
     curMode = r.mode ? String(r.mode) : "";
-    curCaps = qrzl ? (r.caps || {}) : null;
+    curCaps = (qrzl || alk) ? (r.caps || {}) : null;
     var gen = r.gen ? String(r.gen).toLowerCase() : "";
     var genLabel = gen === "a" ? ti("remote_gen_a", "早期 REMO-A")
       : (gen === "b" ? ti("remote_gen_b", "中期 REMO-B")
@@ -213,6 +238,9 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       } else if (qrzl) {
         dmTitle.setAttribute("data-trans", "remote_qrzl_config");
         dmTitle.textContent = ti("remote_qrzl_config", "QRZL云控配置");
+      } else if (alk) {
+        dmTitle.setAttribute("data-trans", "remote_alk_config");
+        dmTitle.textContent = ti("remote_alk_config", "ALK云控配置");
       } else {
         dmTitle.setAttribute("data-trans", "remote_config");
         dmTitle.textContent = ti("remote_config", "远控配置");
@@ -225,6 +253,13 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       } else {
         $("#remoteProgram").text(ti("remote_prog_qrzl_missing", "未找到 QRZL 云控程序（qrzl_app / qrzl_vsim）")).css("color", "#9b3d2e");
       }
+    } else if (alk) {
+      if (r.available) {
+        var alabel = r.variant === "hardcoded" ? ti("remote_prog_alk_hard", "iccid_check（硬编码）") : ti("remote_prog_alk_nv", "iccid_check（NV 配置）");
+        $("#remoteProgram").text(ti("remote_prog_qrzl_ok", "云控程序可用") + "：" + alabel + (r.client ? " " + r.client : "")).css("color", "#3f6b32");
+      } else {
+        $("#remoteProgram").text(ti("remote_prog_alk_missing", "未找到 ALK 云控程序（iccid_check）")).css("color", "#9b3d2e");
+      }
     } else if (r.available) {
       $("#remoteProgram").text(remo ? ti("remote_prog_remo", "DM 服务可用") + (genLabel ? "（" + genLabel + "）" : "") : ti("remote_prog_ok", "远控程序可用，当前远控受到支持")).css("color", "#3f6b32");
     } else {
@@ -236,8 +271,9 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     $("#remotePort").val(r.server_port || "");
     $("#remoteUriLabel").text(remo ? ti("remote_server_path", "服务器路径") : ti("remote_uri_field", "服务器地址"));
     var srvRows = document.getElementById("remoteSrvRows");
-    if (srvRows) { srvRows.style.display = qrzl ? "none" : ""; }
+    if (srvRows) { srvRows.style.display = (qrzl || alk) ? "none" : ""; }
     renderQrzl(r, qrzl);
+    renderAlk(r, alk);
     if (state === "running") {
       $("#remoteState").text(ti("remote_running", "运行中") + "|PID " + (r.pid || 0)).css("color", "#9b3d2e");
     } else if (state === "starting") {
@@ -257,9 +293,10 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       $("#remoteLog").text("");
       $("#remoteLogRow").hide();
     }
-    $("#remoteNoteSzxf").text(ti("remote_note", "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。")).toggle(!remo && !qrzl);
+    $("#remoteNoteSzxf").text(ti("remote_note", "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。")).toggle(!remo && !qrzl && !alk);
     $("#remoteNoteRemo").text(ti("remote_note_remo", "保存后写入设备配置并持久化，重启后生效。\n\n• 启用：设备按下方填写的服务器信息连接 DM 服务器。\n• 禁用：停止 DM 上报；晚期固件还会阻止其回退到内置服务器。\n• 服务器域名 / 路径 / 端口可留空，修改后请重启设备生效。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息。请仅使用可信服务器。")).toggle(remo);
     $("#remoteNoteQrzl").text(ti("remote_note_qrzl", "保存后写入 QRZL 云控程序（qrzl_app 普通 / qrzl_vsim 云卡）读取的 NV 并立即重启该程序；重启设备后仍按“是否启用”运行。\n\n• 是否启用：启用时启动 QRZL 云控程序；禁用时立即结束该程序，并在开机 15 秒后查杀原厂启动的进程（仅管控 qrzl_app / qrzl_vsim，不改动 jh_* 等其他组件）。\n• 字段为本机 QRZL 参数模板中的 qrzl_* NV 键与当前 qrzl_app/qrzl_vsim 二进制实际引用键的并集：云控协议（NONE / MQTT / HTTP / XUNYOU_MQTT / XLX / HMM_MQTT / QC_HTTP_POST / CS_HTTP）、上报类型（QICHENG / XUNJI / MY / LD / JIULING / XINPU / XUNYOU）、HTTP 地址 / 请求间隔 / CS 结果地址、MQTT 类型（MQTT_TYPE_1 / KY / XUNYOU）/ 服务器 / 用户名 / 密码、云卡平台服务器 / 端口、二次认证 / 断网 / 自动切频 / 限速 / OTA 检测地址。\n• 不同变种实现不同：MZ805 qrzl_app 只区分 空或 NONE（不启动业务云控线程）与其它值（启动新讯 MQTT 线程），不读取上报类型 / HTTP / MQTT 等键；DZ801/mz804-honyu 等 qrzl_app 按协议值选择 HTTP / MQTT / XLX / HMM_MQTT / QC_HTTP_POST / CS_HTTP 与上报类型；MZ804 qrzl_vsim 使用云卡平台服务器 / 端口。\n• 设备控制地址 devcontrol.szqrzl.com 固定写在程序中，无法通过 NV 修改；云控协议 NONE 仅关闭业务云控线程，设备控制线程仍会运行。\n\n注意：云控服务方可下发限速、断网、二次认证、OTA 升级或关机等指令，存在安全与隐私风险，请谨慎配置。")).toggle(qrzl);
+    $("#remoteNoteAlk").text(ti("remote_note_alk", "保存后写入 ALK 云控程序（iccid_check）读取的 NV 并立即重启该程序；重启设备后仍按“是否启用”运行。\n\n• 是否启用：启用时启动 iccid_check；禁用时立即结束该程序，并在开机 5 秒后查杀原厂 /etc/rc 启动的进程（仅管控 iccid_check）。\n• NV 配置型（如 MZ803 v2.1）：读取 ro 分区键 alk_serverhost（服务器域名）、alk_serverport（HTTP 端口）、alk_servertport（模板保留 TCP 端口）、alk_serverpath1..9（接口路径；当前程序使用 1 配置获取 findConfig、2 设备状态 deviceState、3 设备信息上报 uploadDeviceInfo、4 流量上报 flowUpload）。保存时通过 NV 服务直接写入 ro 分区并提交。\n• 硬编码型（如 MZ803 V3.0-YT-135）：服务器地址与 Basic 认证信息写死在 iccid_check 中（上方显示从程序提取的固定地址），无法通过 NV 修改，仅支持启用 / 禁用。\n• 两种变种开机时都受 ro 键 factory_flag（不能为 0）与 test_flag（不能为 1）门控，本页不会修改这两个键。\n\n注意：ALK 云控服务方可下发 SIM 切卡、限速、WiFi 修改、强制重启 / 恢复出厂等指令（视变种而定），存在安全与隐私风险，请仅使用可信服务器。")).toggle(alk);
     scheduleStartPoll(state);
   }
 
@@ -345,9 +382,53 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     });
   }
 
+  function saveAlk(enabled) {
+    var c = curCaps || {};
+    var data = { enabled: enabled };
+    function val(id) {
+      var el = document.getElementById(id);
+      return el ? $.trim(el.value) : "";
+    }
+    function badPort(v) {
+      return !!v && (!/^[0-9]{1,5}$/.test(v) || parseInt(v, 10) < 1 || parseInt(v, 10) > 65535);
+    }
+    var host = val("alkHost");
+    if (c.serverhost && host && !/^[A-Za-z0-9._-]{1,63}$/.test(host)) {
+      showMsg(ti("remote_alk_invalid_host", "服务器域名仅支持字母、数字、点、横线与下划线，最长 63 字符"), false); return;
+    }
+    if (c.serverport && badPort(val("alkPort"))) { showMsg(ti("remote_invalid_port", "端口必须为 1-65535 的数字"), false); return; }
+    if (c.servertport && badPort(val("alkTport"))) { showMsg(ti("remote_invalid_port", "端口必须为 1-65535 的数字"), false); return; }
+    if (c.serverhost) { data.serverhost = host; }
+    if (c.serverport) { data.serverport = val("alkPort"); }
+    if (c.servertport) { data.servertport = val("alkTport"); }
+    for (var i = 1; i <= 9; i++) {
+      if (!c["serverpath" + i]) { continue; }
+      var pv = val("alkPath" + i);
+      if (pv && (pv.length > 63 || /\s/.test(pv) || pv.charAt(0) !== "/")) {
+        showMsg(ti("remote_alk_invalid_path", "接口路径必须以 / 开头，不能包含空格，最长 63 字符"), false); return;
+      }
+      data["serverpath" + i] = pv;
+    }
+    showMsg(ti("remote_saving", "正在保存..."), true);
+    $("#btnRemoteSave").prop("disabled", true);
+    api("/remote/set", data).done(function (r) {
+      if (r && r.result === "success") {
+        showMsg(ti("remote_saved", "保存成功"), true);
+        refresh(false);
+      } else {
+        showMsg(errorText(r), false);
+      }
+    }).fail(function () {
+      showMsg(ti("remote_fail", "操作失败"), false);
+    }).always(function () {
+      $("#btnRemoteSave").prop("disabled", false);
+    });
+  }
+
   function save() {
     var enabled = $("#remoteEnabled").val() === "1" ? "1" : "0";
     if (curMode === "qrzl") { saveQrzl(enabled); return; }
+    if (curMode === "alk") { saveAlk(enabled); return; }
     var name = $.trim($("#remoteName").val());
     var uri = $.trim($("#remoteUri").val());
     var port = $.trim($("#remotePort").val());
