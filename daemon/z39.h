@@ -270,6 +270,14 @@ int remote_mqtt_enabled(void);
 int remote_mqtt_running(int *pid, char *psline, int psz);
 int remote_mqtt_set(const char *enabled, const char *host, const char *port, const char *username, const char *password, const char *report_time, const char *table_first, const char *table_loop);
 int remote_mqtt_proc_log(char *out, int maxn);
+int remote_auth_available(void);
+const char *remote_auth_client_path(void);
+int remote_auth_enabled(void);
+void remote_auth_slot(char *out, int outsz);
+void remote_auth_whitelist_key(char *out, int outsz);
+int remote_auth_running(int *pid, char *psline, int psz);
+int remote_auth_set(const char *enabled, const char *host, const char *path, const char *whitelist);
+int remote_auth_proc_log(char *out, int maxn);
 
 /* tm.c */
 void tm_supervise_main(void);

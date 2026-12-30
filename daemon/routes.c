@@ -62,6 +62,42 @@ static int mqtt_report_valid(const char *s) {
     return v >= 10 && v <= 29999999;
 }
 
+/* Secondary-auth whitelist: empty or semicolon-separated 17-char MACs
+ * (AA-BB-CC-DD-EE-FF or AA:BB:CC:DD:EE:FF), total length <= 799 bytes. */
+static int auth_mac_token_valid(const char *s, int len) {
+    int i, sep = 0;
+    if (len != 17 || !s) return 0;
+    for (i = 0; i < 17; i += 3) {
+        char c;
+        if (hex_val(s[i]) < 0 || hex_val(s[i + 1]) < 0) return 0;
+        if (i + 2 < 17) {
+            c = s[i + 2];
+            if (c != ':' && c != '-') return 0;
+            if (i == 0) sep = c;
+            else if (c != sep) return 0;
+        }
+    }
+    return 1;
+}
+
+static int auth_whitelist_valid(const char *s) {
+    int n, i, start;
+    if (!s || !*s) return 1;
+    n = (int)slen(s);
+    if (n > 799) return 0;
+    i = 0;
+    while (i < n) {
+        start = i;
+        while (i < n && s[i] != ';') i++;
+        if (!auth_mac_token_valid(s + start, i - start)) return 0;
+        if (i < n) {
+            i++;
+            if (i >= n) return 0;
+        }
+    }
+    return 1;
+}
+
 /* Discard unread request body so the error response is not lost to a TCP reset. */
 static void drain_body(int cfd, const char *body, int buffered, int total) {
     char sink[2048];
@@ -349,7 +385,7 @@ void handle_client(int cfd, const char *client_ip) {
         const char *state;
         const char *mode_name = "szxf";
         const char *gen_name = "";
-        int pid = 0, running, starting, avail, mode, enabled_bool, mqtt_avail = 0;
+        int pid = 0, running, starting, avail, mode, enabled_bool, mqtt_avail = 0, auth_avail = 0;
         if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
         mode = remote_mode();
         if (mode == REMOTE_MODE_NONE) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
@@ -359,6 +395,7 @@ void handle_client(int cfd, const char *client_ip) {
             mode_name = "remo";
             gen_name = remote_remo_gen_name();
             mqtt_avail = remote_mqtt_available();
+            auth_avail = remote_auth_available();
             nv_get("remo_dm_request_host", name, (int)sizeof(name));
             nv_get("remo_dm_request_path", uri, (int)sizeof(uri));
             nv_get("remo_dm_request_port", port, (int)sizeof(port));
@@ -395,6 +432,8 @@ void handle_client(int cfd, const char *client_ip) {
         jp = append(jp, avail ? "true" : "false");
         jp = append(jp, ",\"mqtt\":");
         jp = append(jp, mqtt_avail ? "true" : "false");
+        jp = append(jp, ",\"auth\":");
+        jp = append(jp, auth_avail ? "true" : "false");
         jp = append(jp, ",\"enabled\":");
         jp = append(jp, enabled_bool ? "true" : "false");
         jp = append(jp, ",\"server_name\":\"");
@@ -578,6 +617,93 @@ void handle_client(int cfd, const char *client_ip) {
             send_err(cfd, "write_failed"); sys_close(cfd); return;
         }
         logmsg("[z39webd] remote mqtt set ok\n");
+        send_json(cfd, 200, "{\"result\":\"success\"}");
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "GET") == 0 && seq(path, "/remote/auth/status") == 0) {
+        static char alog[4097];
+        static char ajson[32768];
+        char *jp = ajson;
+        char host[160], apath[200], white[1024], psline[256], wkey[48], slot[16], local[8];
+        int pid = 0, running = 0, avail = 0, enabled_bool = 0, mode;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        mode = remote_mode();
+        if (mode == REMOTE_MODE_NONE) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        if (mode == REMOTE_MODE_REMO) avail = remote_auth_available();
+        if (!avail) {
+            send_json(cfd, 200, "{\"result\":\"success\",\"available\":false}");
+            sys_close(cfd); return;
+        }
+        host[0] = apath[0] = white[0] = psline[0] = local[0] = 0;
+        remote_auth_slot(slot, (int)sizeof(slot));
+        remote_auth_whitelist_key(wkey, (int)sizeof(wkey));
+        nv_get("auth_custom_host", host, (int)sizeof(host));
+        nv_get("auth_custom_path", apath, (int)sizeof(apath));
+        nv_get(wkey, white, (int)sizeof(white));
+        nv_get("auth_local_switch", local, (int)sizeof(local));
+        enabled_bool = remote_auth_enabled();
+        running = remote_auth_running(&pid, psline, (int)sizeof(psline));
+        alog[0] = 0;
+        remote_auth_proc_log(alog, (int)sizeof(alog));
+        jp = append(jp, "{\"result\":\"success\",\"available\":true,\"enabled\":");
+        jp = append(jp, enabled_bool ? "true" : "false");
+        jp = append(jp, ",\"client\":\"");
+        jp = append_json_esc(jp, remote_auth_client_path());
+        jp = append(jp, "\",\"state\":\"");
+        jp = append(jp, running ? "running" : "stopped");
+        jp = append(jp, "\",\"pid\":");
+        jp = append_int(jp, running ? pid : 0);
+        jp = append(jp, ",\"ps\":\"");
+        jp = append_json_esc(jp, running ? psline : "");
+        jp = append(jp, "\",\"host\":\"");
+        jp = append_json_esc(jp, host);
+        jp = append(jp, "\",\"path\":\"");
+        jp = append_json_esc(jp, apath);
+        jp = append(jp, "\",\"whitelist\":\"");
+        jp = append_json_esc(jp, white);
+        jp = append(jp, "\",\"whitelist_key\":\"");
+        jp = append_json_esc(jp, wkey);
+        jp = append(jp, "\",\"slot\":\"");
+        jp = append_json_esc(jp, slot);
+        jp = append(jp, "\",\"local_switch\":\"");
+        jp = append_json_esc(jp, local);
+        jp = append(jp, "\",\"log\":\"");
+        jp = append_json_esc(jp, alog);
+        jp = append(jp, "\"}");
+        *jp = 0;
+        send_json(cfd, 200, ajson);
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/remote/auth/set") == 0) {
+        char en[8], host[160], apath[200], white[1024];
+        int mode;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        mode = remote_mode();
+        if (mode == REMOTE_MODE_NONE) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        if (mode != REMOTE_MODE_REMO || !remote_auth_available()) { send_err(cfd, "not_supported"); sys_close(cfd); return; }
+        en[0] = host[0] = apath[0] = white[0] = 0;
+        if (query) {
+            get_param(query, "enabled", en, (int)sizeof(en));
+            get_param(query, "server_name", host, (int)sizeof(host));
+            get_param(query, "uri_field", apath, (int)sizeof(apath));
+            get_param(query, "whitelist", white, (int)sizeof(white));
+        }
+        if (body) {
+            if (!en[0]) get_param(body, "enabled", en, (int)sizeof(en));
+            if (!host[0]) get_param(body, "server_name", host, (int)sizeof(host));
+            if (!apath[0]) get_param(body, "uri_field", apath, (int)sizeof(apath));
+            if (!white[0]) get_param(body, "whitelist", white, (int)sizeof(white));
+        }
+        if (seq(en, "0") != 0 && seq(en, "1") != 0) { send_err(cfd, "invalid_enabled"); sys_close(cfd); return; }
+        if (!mqtt_ident_valid(host, 127) || sfind(host, "/") >= 0) { send_err(cfd, "invalid_server_name"); sys_close(cfd); return; }
+        if (!mqtt_ident_valid(apath, 127) || apath[0] != '/') { send_err(cfd, "invalid_uri"); sys_close(cfd); return; }
+        if (!auth_whitelist_valid(white)) { send_err(cfd, "invalid_whitelist"); sys_close(cfd); return; }
+        if (remote_auth_set(en, host, apath, white) != 0) {
+            send_err(cfd, "write_failed"); sys_close(cfd); return;
+        }
+        logmsg("[z39webd] remote auth set ok\n");
         send_json(cfd, 200, "{\"result\":\"success\"}");
         sys_close(cfd); return;
     }

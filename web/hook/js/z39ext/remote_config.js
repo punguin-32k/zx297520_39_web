@@ -60,6 +60,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     if (code === "invalid_password") { return ti("remote_invalid_password", "请输入密码"); }
     if (code === "invalid_report_time") { return ti("remote_invalid_report_time", "上报间隔必须为 10-29999999 之间的数字"); }
     if (code === "invalid_table") { return ti("remote_invalid_table", "上报表必须为 1-45 的逗号分隔数字，最长 127 字符"); }
+    if (code === "invalid_whitelist") { return ti("remote_invalid_whitelist", "白名单必须为空或以分号分隔的 MAC 地址（如 AA-BB-CC-DD-EE-FF）"); }
     if (code === "not_supported") { return ti("remote_not_supported", "当前设备不支持远控配置"); }
     return ti("remote_fail", "操作失败");
   }
@@ -147,6 +148,12 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
         } else {
           var sec = document.getElementById("mqttSection");
           if (sec) { sec.style.display = "none"; }
+        }
+        if (r.mode === "remo" && r.auth) {
+          refreshAuth(false);
+        } else {
+          var asec = document.getElementById("authSection");
+          if (asec) { asec.style.display = "none"; }
         }
         if (showOk !== false) { showMsg(ti("remote_read_ok", "读取成功"), true); }
       } else {
@@ -291,6 +298,96 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     });
   }
 
+  function showAuthMsg(text, ok) {
+    $("#authMsg").text(text || "").css("color", ok ? "#3f6b32" : "#9b3d2e");
+  }
+
+  function validAuthWhitelist(v) {
+    if (!v) { return true; }
+    if (v.length > 799) { return false; }
+    var parts = v.split(";");
+    for (var i = 0; i < parts.length; i++) {
+      if (!/^[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}$/.test(parts[i])) { return false; }
+    }
+    return true;
+  }
+
+  function renderAuth(m) {
+    var sec = document.getElementById("authSection");
+    if (!sec) { return; }
+    if (!m || !m.available) { sec.style.display = "none"; return; }
+    sec.style.display = "";
+    var st = m.state || "stopped";
+    $("#authProgram").text(ti("remote_auth_prog_ok", "二次认证客户端可用") + (m.client ? "（" + m.client + "）" : "")).css("color", "#3f6b32");
+    $("#authEnabled").val(m.enabled ? "1" : "0");
+    $("#authHost").val(m.host || "");
+    $("#authPath").val(m.path || "");
+    $("#authWhitelist").val(m.whitelist || "");
+    $("#authWhitelistKey").text(m.whitelist_key ? "NV: " + m.whitelist_key + (m.slot ? "（remo_uicc_sim=" + m.slot + "）" : "") : "");
+    if (st === "running") {
+      $("#authState").text(ti("remote_running", "运行中") + "|PID " + (m.pid || 0)).css("color", "#9b3d2e");
+    } else {
+      $("#authState").text(ti("remote_stopped", "未运行")).css("color", "#3f6b32");
+    }
+    if (m.ps) {
+      $("#authPs").text(m.ps).show();
+    } else {
+      $("#authPs").text("").hide();
+    }
+    if (m.local_switch === "1") {
+      $("#authEnforce").text(ti("remote_auth_enforce_on", "已开启（白名单外的终端会被拦截）")).css("color", "#9b3d2e");
+    } else {
+      $("#authEnforce").text(ti("remote_auth_enforce_off", "未开启（终端可正常上网）")).css("color", "#3f6b32");
+    }
+    $("#authLog").text(m.log ? m.log : ti("remote_log_empty", "暂无输出"));
+    $("#remoteNoteAuth").text(ti("remote_note_auth", "保存后写入 NV（xinxun_auth_switch / auth_custom_host / auth_custom_path / auth_whitelist<卡槽>）并持久化；xinxun_auth 仅在启动时读取 NV，保存后由 z39webd 结束并重新拉起客户端使配置生效。原厂 /etc/rc 会无条件启动 /bin/xinxun_auth（把 xinxun_auth_enable 写成 1 时 rc 会检查 /mnt/userdata/bin/xinxun_auth，缺失会复位该键并重启设备，因此不使用该键作为开关）；禁用时写入 xinxun_auth_switch=0、auth_local_switch=0，清除本客户端插入的 MAC DROP 规则并立即结束进程（重启后原厂 rc 虽会拉起，但客户端读到 switch=0 会自行退出）。白名单键按当前 SIM 卡槽 remo_uicc_sim 选择（当前为 auth_whitelist<槽位>），内容为分号分隔的 MAC 地址；客户端取得 token 后会把 auth_local_switch 置 1，并用 iptables/ip6tables 对白名单外的终端插入 DROP 规则拦截上网。运行日志为 /proc 快照（进程/fd、认证状态 NV、当前 MAC DROP 规则）。注意：认证服务器走 HTTP http://<host><path>，可能连接外部服务器并拦截终端网络，存在安全与隐私风险，请谨慎配置。"));
+  }
+
+  function refreshAuth(showOk) {
+    if (!document.getElementById("authSection")) { return; }
+    if (showOk !== false) { showAuthMsg(ti("remote_loading", "正在读取..."), true); }
+    api("/remote/auth/status").done(function (m) {
+      if (m && m.result === "success") {
+        if (m.available) {
+          renderAuth(m);
+          if (showOk !== false) { showAuthMsg(ti("remote_read_ok", "读取成功"), true); }
+        } else {
+          var sec = document.getElementById("authSection");
+          if (sec) { sec.style.display = "none"; }
+          if (showOk !== false) { showAuthMsg(errorText({ error: "not_supported" }), false); }
+        }
+      } else {
+        showAuthMsg(errorText(m), false);
+      }
+    }).fail(function () {
+      showAuthMsg(ti("remote_fail", "操作失败"), false);
+    });
+  }
+
+  function saveAuth() {
+    var enabled = $("#authEnabled").val() === "1" ? "1" : "0";
+    var host = $.trim($("#authHost").val());
+    var path = $.trim($("#authPath").val());
+    var whitelist = $.trim($("#authWhitelist").val());
+    if (!host || host.length > 127 || /\s/.test(host) || host.indexOf("/") >= 0) { showAuthMsg(ti("remote_invalid_name", "请输入服务器域名"), false); return; }
+    if (!path || path.length > 127 || /\s/.test(path) || path.charAt(0) !== "/") { showAuthMsg(ti("remote_invalid_uri", "请输入服务器地址"), false); return; }
+    if (!validAuthWhitelist(whitelist)) { showAuthMsg(ti("remote_invalid_whitelist", "白名单必须为空或以分号分隔的 MAC 地址（如 AA-BB-CC-DD-EE-FF）"), false); return; }
+    showAuthMsg(ti("remote_saving", "正在保存..."), true);
+    $("#btnAuthSave").prop("disabled", true);
+    api("/remote/auth/set", { enabled: enabled, server_name: host, uri_field: path, whitelist: whitelist }).done(function (r) {
+      if (r && r.result === "success") {
+        showAuthMsg(ti("remote_saved", "保存成功"), true);
+        refreshAuth(false);
+      } else {
+        showAuthMsg(errorText(r), false);
+      }
+    }).fail(function () {
+      showAuthMsg(ti("remote_fail", "操作失败"), false);
+    }).always(function () {
+      $("#btnAuthSave").prop("disabled", false);
+    });
+  }
+
   return {
     init: function () {
       stopStartTimer();
@@ -304,6 +401,8 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
       $("#btnRemoteSave").off("click.remote").on("click.remote", save);
       $("#btnMqttRefresh").off("click.mqtt").on("click.mqtt", function () { refreshMqtt(true); });
       $("#btnMqttSave").off("click.mqtt").on("click.mqtt", saveMqtt);
+      $("#btnAuthRefresh").off("click.auth").on("click.auth", function () { refreshAuth(true); });
+      $("#btnAuthSave").off("click.auth").on("click.auth", saveAuth);
       refresh(true);
     }
   };

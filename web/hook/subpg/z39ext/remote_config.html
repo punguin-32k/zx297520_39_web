@@ -165,6 +165,66 @@
           <ul class="notes-content"><li id="remoteNoteMqtt" data-trans="remote_note_mqtt"></li></ul>
         </div>
       </div>
+      <div class="form-body margin-top-20" id="authSection" style="display:none;">
+        <h3 class="form-title" data-trans="remote_auth_config"></h3>
+        <div class="content">
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" data-trans="remote_auth_program_status"></label>
+            <div class="col-xs-5" id="authProgram" style="min-height:20px;padding-top:6px;"></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" data-trans="remote_status"></label>
+            <div class="col-xs-5" style="padding-top:6px;">
+              <div id="authState" style="min-height:20px;"></div>
+              <pre id="authPs" style="margin:4px 0 0;padding:6px 8px;background:#f4f8f8;border:1px solid #d6e4e2;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5;display:none;"></pre>
+            </div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" data-trans="remote_auth_enforce"></label>
+            <div class="col-xs-5" style="padding-top:6px;"><div id="authEnforce" style="min-height:20px;"></div></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="authEnabled" data-trans="remote_auth_enable"></label>
+            <div class="col-xs-3">
+              <select id="authEnabled" class="form-control">
+                <option value="1" data-trans="remote_enabled_yes"></option>
+                <option value="0" data-trans="remote_enabled_no"></option>
+              </select>
+            </div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="authHost" data-trans="remote_server_name"></label>
+            <div class="col-xs-5"><input id="authHost" type="text" maxlength="127" autocomplete="off" class="form-control"/></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="authPath" data-trans="remote_server_path"></label>
+            <div class="col-xs-5"><input id="authPath" type="text" maxlength="127" autocomplete="off" class="form-control"/></div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" for="authWhitelist" data-trans="remote_auth_whitelist"></label>
+            <div class="col-xs-7">
+              <input id="authWhitelist" type="text" maxlength="799" autocomplete="off" class="form-control"/>
+              <div id="authWhitelistKey" style="font-size:12px;color:#6b7f7b;margin-top:4px;"></div>
+            </div>
+          </div>
+          <div class="row form-group">
+            <label class="col-xs-4 side-right" data-trans="baseband_status"></label>
+            <div class="col-xs-5" id="authMsg" style="min-height:20px;"></div>
+          </div>
+          <div class="row form-group" id="authLogRow">
+            <label class="col-xs-4 side-right" data-trans="remote_log"></label>
+            <div class="col-xs-7"><pre id="authLog" style="margin:0;padding:8px 10px;background:#f4f8f8;border:1px solid #d6e4e2;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.5;min-height:40px;"></pre></div>
+          </div>
+        </div>
+        <div class="form-buttons">
+          <input id="btnAuthRefresh" data-trans="remote_read" type="button" class="btn btn-primary margin-right-20"/>
+          <input id="btnAuthSave" data-trans="remote_save" type="button" class="btn btn-primary margin-right-20"/>
+        </div>
+        <div class="form-note">
+          <div class="notes-title">&nbsp;</div>
+          <ul class="notes-content"><li id="remoteNoteAuth" data-trans="remote_note_auth"></li></ul>
+        </div>
+      </div>
       </form>
     </div>
   </div>

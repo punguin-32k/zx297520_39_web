@@ -61,7 +61,22 @@
  *    on these firmwares -> nv reset + reboot), so those NV enable keys are
  *    never used as an on/off switch. Instead z39webd stores the on/off choice
  *    in /etc_rw/z39_mqtt.conf (enabled=0/1), stops/starts the client itself
- *    (restart applies new NV immediately) and kills it at boot when disabled. */
+ *    (restart applies new NV immediately) and kills it at boot when disabled.
+ *
+ *  - REMO secondary authentication (optional, detected by client files such as
+ *    /bin/xinxun_auth, xinxun_auth_zk): reads xinxun_auth_switch at startup
+ *    (only the exact value "0" makes the client exit; empty/missing means
+ *    enabled), auth_custom_host, auth_custom_path and the active slot's MAC
+ *    whitelist auth_whitelist<remo_uicc_sim> (semicolon-separated 17-char
+ *    MACs). Once a token is fetched the client sets auth_local_switch=1 and
+ *    inserts iptables/ip6tables MAC DROP rules for every connected client not
+ *    in the whitelist (secondary-auth portal interception). Saving writes the
+ *    NV keys, resets auth_local_switch=0, removes the client's MAC DROP rules
+ *    and restarts the client (when enabled). xinxun_auth_enable /
+ *    xinxun_auth_zk_enable are never touched: /etc/rc checks
+ *    /mnt/userdata/bin/xinxun_auth when they are 1 and resets + reboots when
+ *    the file is missing, while the default branch always starts the client
+ *    and the client itself exits on xinxun_auth_switch=0. */
 
 #define REMO_DM_MSG_KEY_OLD 5468
 #define REMO_DM_MSG_KEY_NEW 5469
@@ -102,6 +117,15 @@ static const char *const REMOTE_MQTT_PROCS[] = {
     "ght_mqtt_dev_xxzl", "ctiot_mqtt_client", 0
 };
 
+/* Secondary-authentication client candidates (checked in order). */
+static const char *const REMOTE_AUTH_PATHS[] = {
+    "/bin/xinxun_auth", "/mnt/userdata/bin/xinxun_auth",
+    "/sbin/xinxun_auth", "/usr/bin/xinxun_auth",
+    "/bin/xinxun_auth_zk", "/mnt/userdata/bin/xinxun_auth_zk",
+    "/sbin/xinxun_auth_zk", "/usr/bin/xinxun_auth_zk",
+    0
+};
+
 static int remote_mqtt_kill_all(void);
 
 /* host binary markers, scanned in a single pass */
@@ -127,6 +151,8 @@ struct remo_fw {
     int rc_ext;         /* /etc/rc references external remo_dm_main */
     int mqtt_found;     /* MQTT client or library present */
     int mqtt_client;    /* 1-based index into REMOTE_MQTT_PATHS, 0 none */
+    int auth_found;     /* secondary-auth client present */
+    int auth_client;    /* 1-based index into REMOTE_AUTH_PATHS, 0 none */
 };
 static struct remo_fw g_fw;
 
@@ -229,6 +255,11 @@ static void remote_fw_load(void) {
         g_fw.mqtt_found = 1;
         is_lib = (mlp > 3 && mp[mlp - 3] == '.' && mp[mlp - 2] == 's' && mp[mlp - 1] == 'o');
         if (!is_lib && !g_fw.mqtt_client) g_fw.mqtt_client = i + 1;
+    }
+    for (i = 0; REMOTE_AUTH_PATHS[i]; i++) {
+        if (!remote_file_exists(REMOTE_AUTH_PATHS[i])) continue;
+        g_fw.auth_found = 1;
+        if (!g_fw.auth_client) g_fw.auth_client = i + 1;
     }
 }
 
@@ -752,15 +783,20 @@ int remote_mqtt_enabled(void) {
     return 1;
 }
 
-static int remote_mqtt_ps_kill(int sig) {
+static int remote_ps_kill_grep(const char *pattern, int sig) {
+    char cmd[200], *cp = cmd;
     char out[2048];
     char *argv[4];
     char *p;
     int n = 0;
+    cp = append(cp, "ps 2>/dev/null | grep -E '");
+    cp = append(cp, pattern);
+    cp = append(cp, "' | grep -v grep");
+    *cp = 0;
     out[0] = 0;
     argv[0] = "/bin/sh";
     argv[1] = "-c";
-    argv[2] = "ps 2>/dev/null | grep -E 'remo_mqtt|xinxun_mqtt|ght_mqtt|ctiot_mqtt' | grep -v grep";
+    argv[2] = cmd;
     argv[3] = 0;
     run_capture(argv, out, (int)sizeof(out));
     p = out;
@@ -778,13 +814,13 @@ static int remote_mqtt_ps_kill(int sig) {
 }
 
 static int remote_mqtt_kill_all(void) {
-    int n = remote_mqtt_ps_kill(15);
+    int n = remote_ps_kill_grep("remo_mqtt|xinxun_mqtt|ght_mqtt|ctiot_mqtt", 15);
     sys_sleep_ms(200);
-    n += remote_mqtt_ps_kill(9);
+    n += remote_ps_kill_grep("remo_mqtt|xinxun_mqtt|ght_mqtt|ctiot_mqtt", 9);
     return n;
 }
 
-static int remote_mqtt_start(const char *path) {
+static int remote_daemon_start(const char *path) {
     char cmd[300], *cp = cmd;
     char *argv[4];
     if (!path || !path[0]) return -1;
@@ -816,7 +852,7 @@ int remote_mqtt_set(const char *enabled, const char *host, const char *port, con
         const char *p = remote_mqtt_client_path();
         if (!p[0]) return -1;
         sys_sleep_ms(50);
-        if (remote_mqtt_start(p) != 0) return -1;
+        if (remote_daemon_start(p) != 0) return -1;
     }
     return 0;
 }
@@ -891,6 +927,182 @@ int remote_mqtt_proc_log(char *out, int maxn) {
         cp = append(cp, "grep -i ':"); cp = append(cp, hexp); cp = append(cp, " ' /proc/net/tcp6 2>/dev/null\n");
     }
     cp = append(cp, "echo '== /dev/logcat_printf =='\nls -l /dev/logcat_printf 2>/dev/null\n");
+    *cp = 0;
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = cmd;
+    argv[3] = 0;
+    run_capture(argv, out, maxn);
+    return 0;
+}
+
+
+/* --- REMO secondary authentication (xinxun_auth) helpers --- */
+
+int remote_auth_available(void) {
+    remote_fw_load();
+    return g_fw.auth_found;
+}
+
+const char *remote_auth_client_path(void) {
+    char en[8];
+    remote_fw_load();
+    en[0] = 0;
+    nv_get("xinxun_auth_enable", en, (int)sizeof(en));
+    if (seq(en, "1") == 0 && remote_file_exists("/mnt/userdata/bin/xinxun_auth")) {
+        return "/mnt/userdata/bin/xinxun_auth";
+    }
+    if (g_fw.auth_client > 0) return REMOTE_AUTH_PATHS[g_fw.auth_client - 1];
+    return "";
+}
+
+/* xinxun_auth exits at startup only when xinxun_auth_switch == "0". */
+int remote_auth_enabled(void) {
+    char sw[8];
+    sw[0] = 0;
+    nv_get("xinxun_auth_switch", sw, (int)sizeof(sw));
+    if (seq(sw, "0") == 0) return 0;
+    return 1;
+}
+
+void remote_auth_slot(char *out, int outsz) {
+    char slot[16];
+    if (outsz <= 0) return;
+    slot[0] = 0;
+    nv_get("remo_uicc_sim", slot, (int)sizeof(slot));
+    if (!slot[0] || !digits_only(slot, 1, 4)) {
+        slot[0] = '1';
+        slot[1] = 0;
+    }
+    if ((int)slen(slot) >= outsz) {
+        int i;
+        for (i = 0; i < outsz - 1; i++) out[i] = slot[i];
+        out[i] = 0;
+        return;
+    }
+    memcpy(out, slot, slen(slot) + 1);
+}
+
+void remote_auth_whitelist_key(char *out, int outsz) {
+    char slot[16], *p = out;
+    if (outsz <= 0) return;
+    remote_auth_slot(slot, (int)sizeof(slot));
+    p = append(p, "auth_whitelist");
+    p = append(p, slot);
+    *p = 0;
+    if ((int)slen(out) >= outsz) out[outsz - 1] = 0;
+}
+
+int remote_auth_running(int *pid, char *psline, int psz) {
+    char line[256];
+    int p = 0;
+    if (pid) *pid = 0;
+    if (psz > 0 && psline) psline[0] = 0;
+    if (remote_probe_proc("xinxun_auth", line, (int)sizeof(line), &p)) {
+        remote_fill_proc(line, p, pid, psline, psz);
+        return 1;
+    }
+    return 0;
+}
+
+static int remote_auth_kill_all(void) {
+    int n = remote_ps_kill_grep("xinxun_auth", 15);
+    sys_sleep_ms(200);
+    n += remote_ps_kill_grep("xinxun_auth", 9);
+    return n;
+}
+
+/* Remove MAC DROP rules inserted by xinxun_auth (FORWARD IPv4 and mangle
+ * PREROUTING IPv6). Only rules with a mac-source match are touched. */
+static void remote_auth_cleanup_rules(void) {
+    char *argv[4];
+    char out[64];
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = "iptables -S FORWARD 2>/dev/null | grep 'mac-source' | grep 'DROP' | sed 's/^-A /-D /' | while read r; do iptables $r; done; "
+              "ip6tables -t mangle -S PREROUTING 2>/dev/null | grep 'mac-source' | grep 'DROP' | sed 's/^-A /-D /' | while read r; do ip6tables -t mangle $r; done";
+    argv[3] = 0;
+    out[0] = 0;
+    run_capture(argv, out, (int)sizeof(out));
+}
+
+int remote_auth_set(const char *enabled, const char *host, const char *path, const char *whitelist) {
+    char wkey[48];
+    int fails = 0, on = seq(enabled, "1") == 0;
+    const char *client;
+    remote_auth_whitelist_key(wkey, (int)sizeof(wkey));
+    if (remote_nv_set("xinxun_auth_switch", on ? "1" : "0") != 0) fails++;
+    if (remote_nv_set("auth_custom_host", host) != 0) fails++;
+    if (remote_nv_set("auth_custom_path", path) != 0) fails++;
+    if (remote_nv_set(wkey, whitelist) != 0) fails++;
+    if (remote_nv_set("auth_local_switch", "0") != 0) fails++;
+    if (remote_nv_save() != 0) fails++;
+    if (fails != 0) return -1;
+    remote_auth_kill_all();
+    remote_auth_cleanup_rules();
+    if (on) {
+        client = remote_auth_client_path();
+        if (!client[0]) return -1;
+        sys_sleep_ms(50);
+        if (remote_daemon_start(client) != 0) return -1;
+    }
+    return 0;
+}
+
+int remote_auth_proc_log(char *out, int maxn) {
+    char cmd[1800], *cp = cmd, psline[256], slot[16], wkey[48], sw[8], local[8];
+    int pid = 0, running;
+    char *argv[4];
+    if (maxn <= 1) return -1;
+    out[0] = 0;
+    running = remote_auth_running(&pid, psline, (int)sizeof(psline));
+    remote_auth_slot(slot, (int)sizeof(slot));
+    remote_auth_whitelist_key(wkey, (int)sizeof(wkey));
+    sw[0] = local[0] = 0;
+    nv_get("xinxun_auth_switch", sw, (int)sizeof(sw));
+    nv_get("auth_local_switch", local, (int)sizeof(local));
+    cp = append(cp, "echo '[auth] client=");
+    cp = append(cp, remote_auth_client_path());
+    cp = append(cp, " enabled=");
+    cp = append(cp, remote_auth_enabled() ? "1" : "0");
+    cp = append(cp, " switch=");
+    cp = append(cp, sw);
+    cp = append(cp, " local_switch=");
+    cp = append(cp, local);
+    cp = append(cp, " slot=");
+    cp = append(cp, slot);
+    cp = append(cp, " whitelist_key=");
+    cp = append(cp, wkey);
+    cp = append(cp, " pid=");
+    cp = append_int(cp, running ? pid : 0);
+    cp = append(cp, "'\n");
+    if (running && pid > 0) {
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline =='\n");
+        cp = append(cp, "tr '\\0' ' ' < /proc/"); cp = append_int(cp, pid); cp = append(cp, "/cmdline 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status =='\n");
+        cp = append(cp, "grep -E '^(Name|State|Tgid|Pid|PPid|Threads|VmRSS|VmSize):' /proc/"); cp = append_int(cp, pid); cp = append(cp, "/status 2>/dev/null\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan =='\n");
+        cp = append(cp, "cat /proc/"); cp = append_int(cp, pid); cp = append(cp, "/wchan 2>/dev/null; echo\n");
+        cp = append(cp, "echo '== threads (task/*/comm) =='\n");
+        cp = append(cp, "for t in /proc/"); cp = append_int(cp, pid); cp = append(cp, "/task/*; do printf '%s ' ${t##*/}; cat $t/comm 2>/dev/null; done\n");
+        cp = append(cp, "echo '== /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd =='\n");
+        cp = append(cp, "ls -l /proc/"); cp = append_int(cp, pid); cp = append(cp, "/fd 2>/dev/null | head -40\n");
+    } else {
+        cp = append(cp, "echo '== process =='\necho '(not running)'\n");
+    }
+    cp = append(cp, "echo '== auth nv =='\n");
+    cp = append(cp, "printf 'auth_local_switch='; nv get auth_local_switch 2>/dev/null; echo\n");
+    cp = append(cp, "printf 'auth_onlinelist='; nv get auth_onlinelist 2>/dev/null; echo\n");
+    cp = append(cp, "printf 'secondary_auth_list='; nv get secondary_auth_list 2>/dev/null; echo\n");
+    cp = append(cp, "printf 'auth_entry_flag='; nv get auth_entry_flag 2>/dev/null; echo\n");
+    cp = append(cp, "printf 'auth_entry_result='; nv get auth_entry_result 2>/dev/null; echo\n");
+    cp = append(cp, "printf 'send_code_flag='; nv get send_code_flag 2>/dev/null; echo\n");
+    cp = append(cp, "printf 'send_code_result='; nv get send_code_result 2>/dev/null; echo\n");
+    cp = append(cp, "printf '"); cp = append(cp, wkey); cp = append(cp, "='; nv get "); cp = append(cp, wkey); cp = append(cp, " 2>/dev/null; echo\n");
+    cp = append(cp, "echo '== iptables FORWARD (mac DROP) =='\n");
+    cp = append(cp, "iptables -S FORWARD 2>/dev/null | grep 'mac-source' | grep 'DROP' | head -20\n");
+    cp = append(cp, "echo '== ip6tables mangle PREROUTING (mac DROP) =='\n");
+    cp = append(cp, "ip6tables -t mangle -S PREROUTING 2>/dev/null | grep 'mac-source' | grep 'DROP' | head -20\n");
     *cp = 0;
     argv[0] = "/bin/sh";
     argv[1] = "-c";

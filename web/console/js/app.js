@@ -1324,6 +1324,7 @@
     if (code === "invalid_password") { return "请输入密码"; }
     if (code === "invalid_report_time") { return "上报间隔必须为 10-29999999 之间的数字"; }
     if (code === "invalid_table") { return "上报表必须为 1-45 的逗号分隔数字，最长 127 字符"; }
+    if (code === "invalid_whitelist") { return "白名单必须为空或以分号分隔的 MAC 地址（如 AA-BB-CC-DD-EE-FF）"; }
     if (code === "not_supported") { return "当前设备不支持远控配置"; }
     return "操作失败";
   }
@@ -1402,6 +1403,12 @@
       } else {
         var mq = $("mqttCard");
         if (mq) { mq.style.display = "none"; }
+      }
+      if (r.mode === "remo" && r.auth) {
+        refreshAuth(false);
+      } else {
+        var ac = $("authCard");
+        if (ac) { ac.style.display = "none"; }
       }
       if (showOk !== false) { remoteMsg("读取成功", true); }
       if (showOk) { toast("已刷新"); }
@@ -1524,6 +1531,95 @@
       } else { remoteMsg(remoteErrText(r), false); }
     }).catch(function (e) { if (!e.authLost) { remoteMsg("操作失败", false); } });
   }
+  function authMsg(text, ok) {
+    var el = $("authMsg");
+    if (!el) { return; }
+    el.textContent = text || "";
+    el.className = "msg" + (text ? (ok ? " ok" : " err") : "");
+  }
+  function validAuthWhitelist(v) {
+    if (!v) { return true; }
+    if (v.length > 799) { return false; }
+    var parts = v.split(";");
+    for (var i = 0; i < parts.length; i++) {
+      if (!/^[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(\1[0-9A-Fa-f]{2}){4}$/.test(parts[i])) { return false; }
+    }
+    return true;
+  }
+  function renderAuth(m) {
+    var card = $("authCard");
+    if (!card) { return; }
+    if (!m || !m.available) { card.style.display = "none"; return; }
+    card.style.display = "";
+    $("authProgram").textContent = "二次认证客户端可用" + (m.client ? "（" + m.client + "）" : "");
+    $("authProgram").style.color = "#3f6b32";
+    $("authEnabled").value = m.enabled ? "1" : "0";
+    $("authHost").value = m.host || "";
+    $("authPath").value = m.path || "";
+    $("authWhitelist").value = m.whitelist || "";
+    $("authWhitelistKey").textContent = m.whitelist_key ? ("NV: " + m.whitelist_key + (m.slot ? "（remo_uicc_sim=" + m.slot + "）" : "")) : "";
+    var elState = $("authState"), elPs = $("authPs");
+    if ((m.state || "stopped") === "running") {
+      elState.textContent = "运行中|PID " + (m.pid || 0);
+      elState.style.color = "#9b3d2e";
+    } else {
+      elState.textContent = "未运行";
+      elState.style.color = "#3f6b32";
+    }
+    if (m.ps) {
+      elPs.textContent = m.ps;
+      elPs.style.display = "block";
+    } else {
+      elPs.textContent = "";
+      elPs.style.display = "none";
+    }
+    var elEnf = $("authEnforce");
+    if (m.local_switch === "1") {
+      elEnf.textContent = "已开启（白名单外的终端会被拦截）";
+      elEnf.style.color = "#9b3d2e";
+    } else {
+      elEnf.textContent = "未开启（终端可正常上网）";
+      elEnf.style.color = "#3f6b32";
+    }
+    $("authLog").textContent = m.log ? m.log : "暂无输出";
+    var note = $("authNote");
+    if (note) {
+      note.textContent = "保存后写入 NV（xinxun_auth_switch / auth_custom_host / auth_custom_path / auth_whitelist<卡槽>）并持久化；xinxun_auth 仅在启动时读取 NV，保存后由 z39webd 结束并重新拉起客户端使配置生效。原厂 /etc/rc 会无条件启动 /bin/xinxun_auth（把 xinxun_auth_enable 写成 1 时 rc 会检查 /mnt/userdata/bin/xinxun_auth，缺失会复位该键并重启设备，因此不使用该键作为开关）；禁用时写入 xinxun_auth_switch=0、auth_local_switch=0，清除本客户端插入的 MAC DROP 规则并立即结束进程（重启后原厂 rc 虽会拉起，但客户端读到 switch=0 会自行退出）。白名单键按当前 SIM 卡槽 remo_uicc_sim 选择（当前为 auth_whitelist<槽位>），内容为分号分隔的 MAC 地址；客户端取得 token 后会把 auth_local_switch 置 1，并用 iptables/ip6tables 对白名单外的终端插入 DROP 规则拦截上网。运行日志为 /proc 快照（进程/fd、认证状态 NV、当前 MAC DROP 规则）。注意：认证服务器走 HTTP http://<host><path>，可能连接外部服务器并拦截终端网络，存在安全与隐私风险，请谨慎配置。";
+    }
+  }
+  function refreshAuth(showOk) {
+    if (!$("authCard")) { return; }
+    if (showOk !== false) { authMsg("正在读取...", true); }
+    return api("/remote/auth/status").then(function (m) {
+      if (m && m.result === "success") {
+        if (m.available) {
+          renderAuth(m);
+          if (showOk !== false) { authMsg("读取成功", true); }
+        } else {
+          var card = $("authCard");
+          if (card) { card.style.display = "none"; }
+          if (showOk !== false) { authMsg(remoteErrText({ error: "not_supported" }), false); }
+        }
+      } else { authMsg(remoteErrText(m), false); }
+      if (showOk) { toast("已刷新"); }
+    }).catch(function (e) { if (!e.authLost) { authMsg("操作失败", false); } });
+  }
+  function saveAuth() {
+    var enabled = $("authEnabled").value === "1" ? "1" : "0";
+    var host = String($("authHost").value || "").replace(/^\s+|\s+$/g, "");
+    var path = String($("authPath").value || "").replace(/^\s+|\s+$/g, "");
+    var whitelist = String($("authWhitelist").value || "").replace(/^\s+|\s+$/g, "");
+    if (!host || host.length > 127 || /\s/.test(host) || host.indexOf("/") >= 0) { authMsg("请输入服务器域名", false); return; }
+    if (!path || path.length > 127 || /\s/.test(path) || path.charAt(0) !== "/") { authMsg("请输入服务器地址", false); return; }
+    if (!validAuthWhitelist(whitelist)) { authMsg("白名单必须为空或以分号分隔的 MAC 地址（如 AA-BB-CC-DD-EE-FF）", false); return; }
+    authMsg("正在保存...", true);
+    api("/remote/auth/set", { enabled: enabled, server_name: host, uri_field: path, whitelist: whitelist }).then(function (r) {
+      if (r && r.result === "success") {
+        authMsg("保存成功", true);
+        refreshAuth(false);
+      } else { authMsg(remoteErrText(r), false); }
+    }).catch(function (e) { if (!e.authLost) { authMsg("操作失败", false); } });
+  }
   function probeCapability() {
     return fetch("/optimize/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
       var mode = (r && r.remote) ? String(r.remote) : ((r && (r.profile === "szxf" || r.profile === "remo")) ? String(r.profile) : "");
@@ -1538,6 +1634,8 @@
   $("btnRemoteSave").addEventListener("click", saveRemote);
   if ($("btnMqttRefresh")) { $("btnMqttRefresh").addEventListener("click", function () { refreshMqtt(true); }); }
   if ($("btnMqttSave")) { $("btnMqttSave").addEventListener("click", saveMqtt); }
+  if ($("btnAuthRefresh")) { $("btnAuthRefresh").addEventListener("click", function () { refreshAuth(true); }); }
+  if ($("btnAuthSave")) { $("btnAuthSave").addEventListener("click", saveAuth); }
 
   /* ---------- init ---------- */
   function init() {

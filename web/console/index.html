@@ -354,6 +354,40 @@
           </div>
           <div class="form-note"><span class="help-icon">?</span><div id="mqttNote">保存后写入 NV（remo_mqtt_request_host / port / username / password / report_time / table_first / table_loop）并持久化；MQTT 客户端只在启动时读取 NV，保存后由 z39webd 重启客户端使配置生效。该系列固件的 /etc/rc 会无条件启动 /bin/remo_mqtt_dev（把 remo_mqtt_dev_enable / remo_mqtt_enable 写成 1 时 rc 会检查 /mnt/userdata/bin 下的同名文件，缺失会复位该键并重启设备，因此不使用这两个键作为开关）；禁用由 z39webd 结束客户端进程并在开机后阻止其运行。运行日志为 /proc 快照（进程 cmdline/status/wchan/线程/fd 与 /proc/net/tcp 对应端口连接、/dev/logcat_printf 日志设备）。注意：MQTT 通道可被服务端用于下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅连接可信服务器并谨慎启用。</div></div>
         </div>
+        <div class="card" id="authCard" style="display:none;">
+          <div class="card-head"><h2>二次认证配置</h2></div>
+          <div class="form-row"><label>客户端状态</label><div class="val" id="authProgram">--</div></div>
+          <div class="form-row top">
+            <label>运行状态</label>
+            <div class="val" style="flex:1;min-width:0;">
+              <div id="authState">--</div>
+              <pre id="authPs" class="remote-ps" style="margin:4px 0 0;display:none;"></pre>
+            </div>
+          </div>
+          <div class="form-row"><label>认证拦截状态</label><div class="val" id="authEnforce">--</div></div>
+          <div class="form-row">
+            <label for="authEnabled">是否启用二次认证</label>
+            <div class="inline">
+              <select id="authEnabled">
+                <option value="1">启用</option>
+                <option value="0">禁用</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row"><label for="authHost">认证服务器</label><div class="field-wrap"><input type="text" id="authHost" maxlength="127" autocomplete="off"></div></div>
+          <div class="form-row"><label for="authPath">服务器路径</label><div class="field-wrap"><input type="text" id="authPath" maxlength="127" autocomplete="off"></div></div>
+          <div class="form-row"><label for="authWhitelist">认证白名单</label><div class="field-wrap"><input type="text" id="authWhitelist" maxlength="799" autocomplete="off"><div id="authWhitelistKey" style="font-size:12px;color:#6b7f7b;margin-top:4px;"></div></div></div>
+          <div class="form-row"><label>状态</label><div class="field-wrap"><div id="authMsg" class="msg"></div></div></div>
+          <div class="form-row top" id="authLogRow">
+            <label>运行日志</label>
+            <div class="field-wrap wide"><pre id="authLog" class="remote-log"></pre></div>
+          </div>
+          <div class="form-actions right">
+            <button type="button" class="btn" id="btnAuthRefresh">刷新</button>
+            <button type="button" class="btn primary" id="btnAuthSave">保存</button>
+          </div>
+          <div class="form-note"><span class="help-icon">?</span><div id="authNote">保存后写入 NV（xinxun_auth_switch / auth_custom_host / auth_custom_path / auth_whitelist&lt;卡槽&gt;）并持久化；xinxun_auth 仅在启动时读取 NV，保存后由 z39webd 结束并重新拉起客户端使配置生效。原厂 /etc/rc 会无条件启动 /bin/xinxun_auth（把 xinxun_auth_enable 写成 1 时 rc 会检查 /mnt/userdata/bin/xinxun_auth，缺失会复位该键并重启设备，因此不使用该键作为开关）；禁用时写入 xinxun_auth_switch=0 并立即结束进程（重启后原厂 rc 虽会拉起，但客户端读到 0 会自行退出）。白名单键按当前 SIM 卡槽 remo_uicc_sim 选择（当前为 auth_whitelist&lt;槽位&gt;），内容为分号分隔的 MAC 地址；客户端取得 token 后会把 auth_local_switch 置 1，并用 iptables/ip6tables 对白名单外的终端插入 DROP 规则拦截上网。运行日志为 /proc 快照（进程/fd、认证状态 NV、当前 MAC DROP 规则）。注意：认证服务器走 HTTP http://&lt;host&gt;&lt;path&gt;，可能连接外部服务器并拦截终端网络，存在安全与隐私风险，请谨慎配置。</div></div>
+        </div>
       </section>
 
       <!-- 登录页管理 -->
