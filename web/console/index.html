@@ -49,6 +49,7 @@
       <h2>管理登录</h2>
       <div class="tip">请输入设备管理密码</div>
       <form id="loginForm" autocomplete="off">
+        <div class="login-lock hidden" id="loginLock">你的账户被锁定。<br>剩余时间：<span id="loginLockTime"></span></div>
         <label for="loginPassword">设备管理密码</label>
         <input type="password" id="loginPassword" maxlength="64">
         <button type="submit" class="btn-login" id="loginBtn">登 录</button>

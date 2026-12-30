@@ -82,6 +82,86 @@ static int nv_set(const char *key, const char *val) {
     return 0;
 }
 
+/* ZTE goahead login failure counter (NV psw_fail_num_str 5..0, lock 300 s
+ * after the 5th failure using NV last_login_time, same as zte_mgmt_login).
+ * All updates are runtime NV writes (no flash save). */
+int auth_login_attempts(void) {
+    char s[16];
+    long v;
+    if (nv_get("psw_fail_num_str", s, (int)sizeof(s)) < 0 || !s[0]) return AUTH_MAX_FAIL;
+    v = parse_dec(s);
+    if (v < 0) v = 0;
+    if (v > AUTH_MAX_FAIL) v = AUTH_MAX_FAIL;
+    return (int)v;
+}
+
+static long login_last_time(void) {
+    char s[24];
+    long v;
+    if (nv_get("last_login_time", s, (int)sizeof(s)) < 0 || !s[0]) return 0;
+    v = parse_dec(s);
+    if (v < 0 || v == 0x7FFFFFFFL) return 0;
+    return v;
+}
+
+/* Seconds left in the 300 s lock window (0 when not locked). */
+int auth_lock_left(long now) {
+    long last, elapsed;
+    if (auth_login_attempts() > 0) return 0;
+    last = login_last_time();
+    if (last <= 0 || now < last) return 0;
+    elapsed = now - last;
+    if (elapsed >= AUTH_LOCK_SEC) return 0;
+    return (int)(AUTH_LOCK_SEC - elapsed);
+}
+
+/* ZTE goahead login_lock_time: 300 - seconds since last attempt, -1 outside
+ * the 300 s window. */
+int auth_login_lock_time(long now) {
+    long last = login_last_time();
+    long r;
+    if (last <= 0 || now < last) return -1;
+    r = AUTH_LOCK_SEC - (now - last);
+    if (r < 0) return -1;
+    return (int)r;
+}
+
+/* Called before password verification. Returns 0 while locked (lock_left is
+ * set), otherwise records last_login_time and returns 1. An expired 5-failure
+ * lock resets psw_fail_num_str to 5 like zte_mgmt_login. */
+int auth_login_guard(long now, int *attempts_left, int *lock_left) {
+    int att = auth_login_attempts();
+    char t[24], *p = t;
+    if (attempts_left) *attempts_left = att;
+    if (lock_left) *lock_left = 0;
+    if (att <= 0) {
+        int left = auth_lock_left(now);
+        if (left > 0) {
+            if (lock_left) *lock_left = left;
+            return 0;
+        }
+        nv_set("psw_fail_num_str", "5");
+        att = AUTH_MAX_FAIL;
+        if (attempts_left) *attempts_left = att;
+    }
+    p = append_int(p, (int)now);
+    *p = 0;
+    nv_set("last_login_time", t);
+    return 1;
+}
+
+/* Decrement psw_fail_num_str (floor 0), returns remaining attempts. */
+int auth_login_failed(void) {
+    int n = auth_login_attempts();
+    char s[16], *p = s;
+    if (n <= 0) return 0;
+    n--;
+    p = append_int(p, n);
+    *p = 0;
+    nv_set("psw_fail_num_str", s);
+    return n;
+}
+
 int auth_verify_password(const char *password) {
     char stored[128];
     if (!password || !*password) return 0;

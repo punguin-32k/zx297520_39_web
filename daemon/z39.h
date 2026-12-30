@@ -158,10 +158,17 @@ int at_request_timed(const char *cmd, char *out, int outsz, int timeout_sec, int
 
 /* auth.c */
 #define AUTH_TIMEOUT_SEC 600
+#define AUTH_MAX_FAIL 5
+#define AUTH_LOCK_SEC 300
 int nv_get(const char *key, char *out, int outsz);
 int auth_peek(const char *client_ip);
 int auth_ok(const char *client_ip);
 int auth_verify_password(const char *password);
+int auth_login_attempts(void);
+int auth_lock_left(long now);
+int auth_login_lock_time(long now);
+int auth_login_guard(long now, int *attempts_left, int *lock_left);
+int auth_login_failed(void);
 int auth_login_session(const char *ip, long now);
 void auth_logout_session(void);
 

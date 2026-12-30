@@ -174,12 +174,27 @@ void handle_client(int cfd, const char *client_ip) {
     if (seq(method, "OPTIONS") == 0) { send_204(cfd); sys_close(cfd); return; }
 
     if (seq(method, "GET") == 0 && seq(path, "/auth/status") == 0) {
-        char json[384], *jp = json;
+        char json[512], *jp = json;
+        long now = sys_time();
         int logged = auth_peek(client_ip) ? 1 : 0;
+        int attempts = auth_login_attempts();
+        int lock_left = auth_lock_left(now);
+        int lock_time = auth_login_lock_time(now);
         jp = append(jp, "{\"result\":\"success\",\"login\":");
         jp = append(jp, logged ? "true" : "false");
         jp = append(jp, ",\"timeout\":");
         jp = append_int(jp, AUTH_TIMEOUT_SEC);
+        jp = append(jp, ",\"attempts_left\":");
+        jp = append_int(jp, attempts);
+        jp = append(jp, ",\"locked\":");
+        jp = append(jp, lock_left > 0 ? "true" : "false");
+        jp = append(jp, ",\"lock_remaining\":");
+        jp = append_int(jp, lock_left);
+        jp = append(jp, ",\"psw_fail_num_str\":\"");
+        jp = append_int(jp, attempts);
+        jp = append(jp, "\",\"login_lock_time\":\"");
+        jp = append_int(jp, lock_time);
+        jp = append(jp, "\"");
         jp = append(jp, ",\"version\":\"");
         jp = append(jp, Z39_VERSION);
         jp = append(jp, "\",\"project\":\"");
@@ -194,21 +209,46 @@ void handle_client(int cfd, const char *client_ip) {
 
     if (seq(method, "POST") == 0 && seq(path, "/auth/login") == 0) {
         char pw[128];
+        char json[320], *jp;
+        long now;
+        int att = 0, lock = 0, left;
         pw[0] = 0;
         if (query) get_param(query, "password", pw, (int)sizeof(pw));
         if (!pw[0] && body) get_param(body, "password", pw, (int)sizeof(pw));
         if (!pw[0]) { send_err(cfd, "missing_password"); sys_close(cfd); return; }
-        if (!auth_verify_password(pw)) {
-            logmsg("[z39webd] login failed\n");
-            send_err(cfd, "invalid_password");
+        now = sys_time();
+        if (!auth_login_guard(now, &att, &lock)) {
+            logmsg("[z39webd] login locked\n");
+            jp = json;
+            jp = append(jp, "{\"result\":\"failure\",\"error\":\"account_locked\",\"locked\":true,\"attempts_left\":0,\"lock_remaining\":");
+            jp = append_int(jp, lock);
+            jp = append(jp, "}");
+            *jp = 0;
+            send_json(cfd, 200, json);
             sys_close(cfd); return;
         }
-        if (auth_login_session(client_ip, sys_time()) != 0) {
+        if (!auth_verify_password(pw)) {
+            left = auth_login_failed();
+            lock = left <= 0 ? auth_lock_left(now) : 0;
+            logmsg("[z39webd] login failed\n");
+            jp = json;
+            jp = append(jp, "{\"result\":\"failure\",\"error\":\"invalid_password\",\"locked\":");
+            jp = append(jp, left <= 0 ? "true" : "false");
+            jp = append(jp, ",\"attempts_left\":");
+            jp = append_int(jp, left);
+            jp = append(jp, ",\"lock_remaining\":");
+            jp = append_int(jp, lock);
+            jp = append(jp, "}");
+            *jp = 0;
+            send_json(cfd, 200, json);
+            sys_close(cfd); return;
+        }
+        if (auth_login_session(client_ip, now) != 0) {
             send_err(cfd, "write_failed");
             sys_close(cfd); return;
         }
         logmsg("[z39webd] login ok\n");
-        send_json(cfd, 200, "{\"result\":\"success\",\"login\":true,\"timeout\":600}");
+        send_json(cfd, 200, "{\"result\":\"success\",\"login\":true,\"timeout\":600,\"attempts_left\":5}");
         sys_close(cfd); return;
     }
 

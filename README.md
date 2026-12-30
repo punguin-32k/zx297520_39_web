@@ -49,7 +49,7 @@
 - **附近小区**：单次触发 `AT+ZSCISCAN=?`、低频轮询 `AT+ZNCELLINFO?`（2 秒/最长 60 秒）、结果缓存与平滑耗时估计
 - **命令调试**：`/debug/at`（由 z39webd 内置 AT 通道直接经 SysV 消息队列与 farps 通信，不依赖 `/bin/gsmtty` 或 `libatutils.so`）与 `/debug/shell`（`/bin/sh -c`，输出上限与超时控制）
 - **网卡配置**：USB 模式（user/debug/factory/amt）、functions 组合（网卡/DIAG/ADB/SERIAL/ACM）、网卡类型（RNDIS/ECM/MBIM，写 NV `select_type` + 立即重枚举）
-- **独立 Web 控制台**：`web/console/`（原生 HTML/CSS/JS，无外部依赖，方案 F 深青侧栏布局，主色 `#39C5BB` 可配置），由 `z39webd` 在 39 端口直接静态提供；首次访问需使用设备管理密码登录（登录页与原厂 Web 共用登录态，含可配置欢迎语/提示/头像与登录页背景，图片在浏览器端自动压缩后上传），包含模组设置、频段锁定、小区锁定/邻区搜索、命令调试、网卡配置、升级控制（`-o remo` 且检测到 FOTA 服务时显示，位于远控配置标签之前）、远控配置（szxf 或 REMO DM/MQTT 可用时显示，含 DM连接配置 / MQTT连接配置 / 二次认证配置）、登录页管理与关于页面（各功能字段顺序与帮助文案与改造版原厂 Web 页面一致）；各页帮助默认收起，点击“查看帮助”展开/“收起帮助”折叠；升级控制页与远控配置页仅在各程序运行中显示运行日志，未运行时隐藏日志行控制台登录后每秒轮询 `/auth/status`（与 ZTE 原厂登录页一致），当会话因 600 秒空闲超时、被其他设备/网页登录挤出或原厂 Web 退出而失效时，弹出 ZTE 同款提示框“您的帐户已退出，请重新登录。”（标题“提示”，仅“确定”按钮），确认后返回登录页；主动点击“退出登录”不弹窗。
+- **独立 Web 控制台**：`web/console/`（原生 HTML/CSS/JS，无外部依赖，方案 F 深青侧栏布局，主色 `#39C5BB` 可配置），由 `z39webd` 在 39 端口直接静态提供；首次访问需使用设备管理密码登录（登录页与原厂 Web 共用登录态，含可配置欢迎语/提示/头像与登录页背景，图片在浏览器端自动压缩后上传），包含模组设置、频段锁定、小区锁定/邻区搜索、命令调试、网卡配置、升级控制（`-o remo` 且检测到 FOTA 服务时显示，位于远控配置标签之前）、远控配置（szxf 或 REMO DM/MQTT 可用时显示，含 DM连接配置 / MQTT连接配置 / 二次认证配置）、登录页管理与关于页面（各功能字段顺序与帮助文案与改造版原厂 Web 页面一致）；各页帮助默认收起，点击“查看帮助”展开/“收起帮助”折叠；升级控制页与远控配置页仅在各程序运行中显示运行日志，未运行时隐藏日志行；控制台登录后每秒轮询 `/auth/status`（与 ZTE 原厂登录页一致），当会话因 600 秒空闲超时、被其他设备/网页登录挤出或原厂 Web 退出而失效时，弹出 ZTE 同款提示框“您的帐户已退出，请重新登录。”（标题“提示”，仅“确定”按钮），确认后返回登录页；主动点击“退出登录”不弹窗。登录失败记次与原厂一致：最多允许输错 5 次，每次失败弹出“密码不正确！您的剩余尝试次数：N。”，第 5 次失败弹出“您已经输错 5 次。请 5 分钟后再试。”并在登录框上方以红框显示“你的账户被锁定。剩余时间：mm:ss”倒计时（每秒与 `/auth/status` 同步）；锁定期间点击登录不发请求并弹出“您的账户已被锁定。请稍后再试。”，刷新页面仍会恢复锁定提示，300 秒锁定到期后自动解除，登录成功或锁定到期后计数复位。
 - **运行时 Web 优化（`-o/--optimize <profile>`）**：启动时通过 `/bin/nv set` 把指定 SDK 原版 Web 的重复功能开关置 0（`szxf`：`band_select_enable=0`、`cstm_webui_bandselect=0`、`cstm_webui_imei=0`、`cstm_webui_ttl=0`，关闭原版频段选择 / IMEI 设置 / TTL 设置）；配合 `web/hook/` 外挂时原版 AT 命令框与残留的「频段选择」侧栏入口也会被隐藏
 - **CLI 扩展**：GNU 风格短/长选项（`--help`、`--version`、`--port`、`--s/--serve`、`--optimize`、`--ignore-lock`、`--lock-file`）、单实例文件锁
 - 所有外部命令带 5 秒超时并杀掉进程组，AT 请求带超时并回收消息队列，避免单线程服务被挂死的子进程阻塞
@@ -63,7 +63,7 @@
 | `daemon/z39.h` | 公共类型、系统调用号、结构体与跨模块声明 |
 | `daemon/util.c` | 原始系统调用封装、内存/字符串/路径工具、JSON 转义、参数解析 |
 | `daemon/proc.c` | 子进程执行与输出捕获（超时/输出上限/进程组清理） |
-| `daemon/auth.c` | 复用原厂 goahead NV 登录态鉴权；`auth_peek` 被动检查（`/auth/status` 轮询不续期），`auth_ok` 在受保护请求成功时刷新 `user_login_timemark` 实现 600 秒滑动空闲超时 |
+| `daemon/auth.c` | 复用原厂 goahead NV 登录态鉴权；`auth_peek` 被动检查（`/auth/status` 轮询不续期），`auth_ok` 在受保护请求成功时刷新 `user_login_timemark` 实现 600 秒滑动空闲超时；原厂同款登录失败记次与锁定（NV `psw_fail_num_str` 从 5 递减、`last_login_time` 记录尝试时间，5 次失败后锁定 300 秒，运行时 NV 不 `nv save`） |
 | `daemon/baseband.c` | SN/IMEI/MAC 读写、`/dev/cpnv` 与 nvrofs 操作 |
 | `daemon/band.c` | AT 辅助、频段锁定 |
 | `daemon/cell.c` | 小区锁定、邻区扫描后台任务与缓存 |
@@ -84,7 +84,7 @@
 
 | 路径 | 职责 |
 |---|---|
-| `web/console/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg`、`assets/head_cyan.png`（默认头像，第三方同人插画，仅作界面装饰，版权归原作者）；含“升级控制”页（`-o remo` 且 FOTA 服务可用时显示，位于“远控配置”之前）与“远控配置”页（szxf 或 REMO DM 可用时显示）；登录态每秒轮询并在会话失效（超时/被登出）时弹出 ZTE 同款“您的帐户已退出，请重新登录。”提示框后返回登录页；「关于」页显示当前版本（`/auth/status` 的 `version`）与最新版本（读取仓库根目录 `version` 文件），仅展示版本号，不做升级提示，是否更新由用户自行决定；另提供开源协议文档地址（`LICENSE`）与 issues 反馈链接 |
+| `web/console/` | 原创独立 Web 控制台：`index.html`、`css/style.css`、`js/app.js`、`favicon.svg`、`assets/head_cyan.png`（默认头像，第三方同人插画，仅作界面装饰，版权归原作者）；含“升级控制”页（`-o remo` 且 FOTA 服务可用时显示，位于“远控配置”之前）与“远控配置”页（szxf 或 REMO DM 可用时显示）；登录态每秒轮询并在会话失效（超时/被登出）时弹出 ZTE 同款“您的帐户已退出，请重新登录。”提示框后返回登录页；登录失败按原厂提示剩余尝试次数（最多 5 次），第 5 次失败后显示锁定剩余时间倒计时并在锁定期间拦截登录；「关于」页显示当前版本（`/auth/status` 的 `version`）与最新版本（读取仓库根目录 `version` 文件），仅展示版本号，不做升级提示，是否更新由用户自行决定；另提供开源协议文档地址（`LICENSE`）与 issues 反馈链接 |
 | `web/hook/` | 原版 ZTE Web 外挂包：`js/z39ext/hook.js`、7 个功能模块（含 szxf / REMO DM 远控配置 `remote_config` 与 REMO FOTA 升级控制 `fota_config`）、`subpg/z39ext/*.html` 标准 ZTE 页面片段、`tmpl/z39ext/*.html` REMO/UFI 页面模板与 `install_hook.py`（不修改原版基础文件，仅向 `index.html` 注入一行脚本） |
 
 ### 安装器与文档
@@ -273,14 +273,20 @@ python web/hook/install_hook.py <原版 web 根目录>
 也可直接调用 39 端口的 `POST /auth/login`（独立控制台使用该接口）：校验通过后写入同一组 NV 登录字段，会话空闲 600 秒过期。
 响应带 `Access-Control-Allow-Origin: *`。
 
+登录失败记次与原厂 goahead（`zte_mgmt_login` / `zte_mgmt_login_fail`）一致，并复用同一组运行时 NV 键（不 `nv save`）：
+
+- `psw_fail_num_str`：剩余尝试次数，默认/登录成功后为 5，每次密码错误减 1（最低 0）；`last_login_time`：最近一次实际校验密码的尝试时间（锁定期间的尝试不更新）；
+- 剩余次数为 0 后锁定 300 秒：锁定期间即使密码正确也返回 `account_locked` 与剩余秒数，不校验密码；锁定到期后的下一次尝试自动将 `psw_fail_num_str` 复位为 5，登录成功同样复位为 5；
+- 因与 39 端口共用同一组 NV 键，39 控制台与原厂 80 端口 Web 共享失败次数与锁定状态。
+
 ## HTTP API
 
 所有响应为 JSON；失败格式 `{"result":"failure","error":"<code>"}`。
 
 | 接口 | 参数 | 说明 / 返回 |
 |---|---|---|
-| `GET /auth/status` | — | 无需登录；被动检查登录态（不刷新 `user_login_timemark`）；`{"result":"success","login":true/false,"timeout":600,"version":"1.0.2","project":"...","banner":"zx297520_39_webd By punguin-32k"}` |
-| `POST /auth/login` | `password=<管理密码>` | 校验 NV `admin_Password` 并写入 goahead 登录态（`loginfo=ok`/`user_ip_addr`/`user_login_timemark`）；成功 `{"result":"success","login":true,"timeout":600}`；错误 `missing_password` / `invalid_password` |
+| `GET /auth/status` | — | 无需登录；被动检查登录态（不刷新 `user_login_timemark`）；`{"result":"success","login":true/false,"timeout":600,"attempts_left":5,"locked":false,"lock_remaining":0,"psw_fail_num_str":"5","login_lock_time":"-1","version":"1.0.2","project":"...","banner":"zx297520_39_webd By punguin-32k"}`：`attempts_left`/`psw_fail_num_str` 为剩余尝试次数（0-5），`locked` 为当前是否处于 5 次失败后的 300 秒锁定，`lock_remaining` 为锁定剩余秒数（未锁定为 0），`login_lock_time` 为原厂语义（距 `last_login_time` 300 秒内的剩余秒数，否则 `"-1"`） |
+| `POST /auth/login` | `password=<管理密码>` | 校验 NV `admin_Password` 并写入 goahead 登录态（`loginfo=ok`/`user_ip_addr`/`user_login_timemark`，并把 `psw_fail_num_str` 复位为 5）；成功 `{"result":"success","login":true,"timeout":600,"attempts_left":5}`；密码错误 `{"result":"failure","error":"invalid_password","locked":false,"attempts_left":4,"lock_remaining":0}`（第 5 次错误 `locked:true`,`attempts_left:0`,`lock_remaining:300`）；锁定期间 `{"result":"failure","error":"account_locked","locked":true,"attempts_left":0,"lock_remaining":N}`；其他错误 `missing_password` / `write_failed` |
 | `POST /auth/logout` | — | 清除登录态并返回 `{"result":"success"}` |
 | `GET /optimize/status` | — | 无需登录；返回当前 `-o/--optimize` 生效的 profile 与远控/升级能力：`{"result":"success","profile":"szxf","remote":"szxf","fota":false}`（`profile` 为 `"szxf"` / `"remo"` / `""`；`remote` 为 `"szxf"`（`-o szxf`）、`"remo"`（`-o remo`）或 `""`（未带对应 profile）；`fota` 仅在 `-o remo*` 且检测到 REMO FOTA 服务时为 true；两套前端的“远控配置”入口在 `profile`/`remote` 为 `szxf`/`remo` 时显示，“升级控制”入口在 `fota` 为 true 时显示在“远控配置”前方） |
 | `GET /remote/status` | 需登录；需以 `-o szxf` 或 `-o remo`（含 `remo-a/b/c`）启动 | 返回远控配置与运行状态，`mode` 为 `szxf` 或 `remo`，REMO 额外返回 `gen`（`a`/`b`/`c`）与 `mqtt`（是否检测到 MQTT 客户端，true/false）。szxf：`{"result":"success","mode":"szxf","available":true,"enabled":false,"server_name":"ww.zidianmao.cn","uri_field":"/wifi/xin_feng_wei_ye/statusUpdate","server_port":"80","state":"stopped","pid":0,"ps":"","log":""}`；`available` 表示 `/bin/terminal_mgmt` 是否存在，`enabled` 取 NV `terminal_mgmt_enable`（`"1"` 为 true），`server_name`/`uri_field`/`server_port` 取 NV `TM_SERVER_NAME`/`URI_FIELD`/`TM_SERVER_PORT`；`state` 为 `stopped`/`starting`（启动中：进程存在或启动时间戳在 3 秒内）/`running`；`pid` 与 `ps` 由 `ps` 探测 `/bin/terminal_mgmt` 得到；`log` 为 `/tmp/terminal_mgmt.log` 末尾最多 4KB 输出。REMO：`{"result":"success","mode":"remo","gen":"a","available":true,"enabled":true,"server_name":"1.2.3.4","uri_field":"/Flow/flow_callback?","server_port":"39","state":"running","pid":575,"ps":"  575 admin 0:06 zte_ufi 0 0","log":""}`；`available` 表示存在宿主程序（`zte_ufi`/`zte_mifi`/`zte_cpe`/`zte_dm`）或外部 `remo_dm_main`（晚期无内置 DM 引擎的变体如 MZ32W mqtt 仅当外部 `remo_dm_main` 存在时为 true，`enabled`/`state` 相应为 false/stopped）；`enabled` 按代际取有效状态（见上）；三个地址字段取 NV `remo_dm_request_host`/`remo_dm_request_path`/`remo_dm_request_port`；`state` 为 `stopped`/`running`（外部 `remo_dm_main` 进程存在，或宿主二进制含内置 DM 引擎且 `/proc/sysvipc/msg` 中存在对应代际队列 5468/5469；不再仅凭宿主进程存活判断，也无 `starting`），`pid`/`ps` 为对应宿主进程信息，`log` 为 REMO 的 /proc 运行日志快照（首行 `[remo] gen=... queue_key=... queue=present|absent pid=...`，随后为 `/proc/<pid>/cmdline`、`status` 关键字段、`wchan`、`task/*/comm` 线程列表及 `/proc/sysvipc/msg` 对应队列行；无进程/无队列时也会输出对应状态）。无可用后端返回 `not_supported` |

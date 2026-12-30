@@ -174,6 +174,7 @@
   function errText(r) {
     var map = {
       not_login: "未登录", invalid_password: "密码错误", missing_password: "请输入密码",
+      account_locked: "您的账户已被锁定，请稍后再试",
       invalid_sn: "SN 必须为 14 位字母或数字", invalid_imei: "IMEI 必须为 15 位数字",
       invalid_wifi_mac: "Wi-Fi MAC 格式错误", invalid_lan_mac: "LAN MAC 格式错误",
       invalid_band_list: "频段列表无效", invalid_cell_lock: "频段或 PCI 参数无效",
@@ -463,8 +464,49 @@
     });
   }
 
+  /* ZTE-style login failure counting: 5 attempts, then locked for 300 s with
+   * the remaining time shown above the password field. */
+  var loginLockTimer = null;
+  var loginLocked = false;
+
+  function stopLoginLockWatch() {
+    if (loginLockTimer) { clearInterval(loginLockTimer); loginLockTimer = null; }
+  }
+  function fmtLockTime(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  }
+  function pollLoginLock() {
+    fetch("/auth/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
+      if (!r || r.result !== "success") { return; }
+      if (r.locked && r.lock_remaining > 0) {
+        loginLocked = true;
+        $("loginLock").classList.remove("hidden");
+        $("loginLockTime").textContent = fmtLockTime(r.lock_remaining);
+      } else {
+        loginLocked = false;
+        $("loginLock").classList.add("hidden");
+        stopLoginLockWatch();
+      }
+    }).catch(function () {});
+  }
+  function applyLoginLock(r) {
+    if (r && r.locked && r.lock_remaining > 0) {
+      loginLocked = true;
+      $("loginLock").classList.remove("hidden");
+      $("loginLockTime").textContent = fmtLockTime(r.lock_remaining);
+      if (!loginLockTimer) { loginLockTimer = setInterval(pollLoginLock, 1000); }
+    } else if (r && (typeof r.locked !== "undefined" || typeof r.attempts_left !== "undefined")) {
+      loginLocked = false;
+      $("loginLock").classList.add("hidden");
+      stopLoginLockWatch();
+    }
+  }
+
   function showLogin(msg) {
     stopSessionWatch();
+    stopLoginLockWatch();
     stopNeighborPolling();
     appView.classList.add("hidden");
     loginView.classList.remove("hidden");
@@ -473,6 +515,8 @@
   }
 
   function showApp() {
+    stopLoginLockWatch();
+    loginLocked = false;
     loginView.classList.add("hidden");
     appView.classList.remove("hidden");
     switchTab(state.tab || "baseband", true);
@@ -482,6 +526,12 @@
 
   $("loginForm").addEventListener("submit", function (e) {
     e.preventDefault();
+    if (loginLocked) {
+      alertDialog("提示", "您的账户已被锁定。\n请稍后再试。").then(function () {
+        setTimeout(function () { $("loginPassword").focus(); }, 50);
+      });
+      return;
+    }
     var pwd = $("loginPassword").value;
     if (!pwd) { $("loginError").textContent = "请输入密码"; return; }
     $("loginBtn").disabled = true;
@@ -494,6 +544,20 @@
       if (r && r.result === "success") {
         $("loginPassword").value = "";
         showApp();
+      } else if (r && r.error === "account_locked") {
+        $("loginPassword").value = "";
+        applyLoginLock(r);
+        alertDialog("提示", "您的账户已被锁定。\n请稍后再试。").then(function () {
+          setTimeout(function () { $("loginPassword").focus(); }, 50);
+        });
+      } else if (r && r.error === "invalid_password" && typeof r.attempts_left === "number") {
+        $("loginPassword").value = "";
+        applyLoginLock(r);
+        var failMsg = r.locked ? "您已经输错5次。请5分钟后再试。" :
+          ("密码不正确！\n您的剩余尝试次数：" + r.attempts_left + "。");
+        alertDialog("提示", failMsg).then(function () {
+          setTimeout(function () { $("loginPassword").focus(); }, 50);
+        });
       } else {
         $("loginError").textContent = errText(r);
       }
@@ -1881,7 +1945,7 @@
     fetch("/auth/status", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (r) {
       if (r && r.result === "success") {
         setMeta(r);
-        if (r.login) { showApp(); } else { showLogin(""); }
+        if (r.login) { showApp(); } else { showLogin(""); applyLoginLock(r); }
       } else {
         showLogin("");
       }
