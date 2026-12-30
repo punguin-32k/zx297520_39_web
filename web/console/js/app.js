@@ -1485,8 +1485,7 @@
     el.value = cur;
   }
   function qrzlProtoOptions(c) {
-    var ext = !!(c && (c.http_type || c.http_path || c.http_cs));
-    var vals = ext ? ["HTTP", "MQTT", "XLX", "HMM_MQTT", "QC_HTTP_POST", "CS_HTTP"] : ["MQTT"];
+    var vals = ["MQTT", "HTTP", "XUNYOU_MQTT", "XLX", "HMM_MQTT", "QC_HTTP_POST", "CS_HTTP"];
     var out = [{ v: "NONE", t: "禁用（NONE）" }];
     for (var i = 0; i < vals.length; i++) { out.push({ v: vals[i], t: vals[i] }); }
     return out;
@@ -1513,7 +1512,7 @@
     $("qrHttpPath").value = g.http_path || "";
     $("qrInterval").value = g.request_interval || "";
     $("qrHttpCs").value = g.http_cs_result_path || "";
-    qrzlFillSelect("qrMqttType", qrzlEnumOptions(["MQTT_TYPE_1", "KY"]), g.mqtt_type || "");
+    qrzlFillSelect("qrMqttType", qrzlEnumOptions(["MQTT_TYPE_1", "KY", "XUNYOU"]), g.mqtt_type || "");
     $("qrMqttServer").value = g.mqtt_server || "";
     $("qrMqttUser").value = g.mqtt_username || "";
     $("qrMqttPass").value = g.mqtt_password || "";
@@ -1629,7 +1628,7 @@
       var elNote = $("remoteNote");
       if (elNote) {
         elNote.textContent = qrzl
-          ? "保存后写入 QRZL 云控程序（qrzl_app 普通 / qrzl_vsim 云卡）读取的 NV 并立即重启该程序；重启设备后仍按“是否启用”运行。\n\n• 是否启用：启用时启动 QRZL 云控程序；禁用时立即结束该程序，并在开机后阻止其运行（仅管控 qrzl_app / qrzl_vsim，不改动 jh_* 等其他组件）。\n• 下方仅显示当前程序实际读取的 NV 项（不同变种显示项不同）：云控协议 / 平台类型 / HTTP 地址 / 请求间隔 / MQTT / 云卡平台服务器 / 二次认证 / 断网 / 自动切频 / 限速 / OTA 检测地址。\n• 设备控制地址 devcontrol.szqrzl.com 固定写在程序中，无法通过 NV 修改；云控协议 NONE 仅关闭业务云控线程，设备控制线程仍会运行。\n\n注意：云控服务方可下发限速、断网、二次认证、OTA 升级或关机等指令，存在安全与隐私风险，请谨慎配置。"
+          ? "保存后写入 QRZL 云控程序（qrzl_app 普通 / qrzl_vsim 云卡）读取的 NV 并立即重启该程序；重启设备后仍按“是否启用”运行。\n\n• 是否启用：启用时启动 QRZL 云控程序；禁用时立即结束该程序，并在开机 15 秒后查杀原厂启动的进程（仅管控 qrzl_app / qrzl_vsim，不改动 jh_* 等其他组件）。\n• 字段为本机 QRZL 参数模板中的 qrzl_* NV 键与当前 qrzl_app/qrzl_vsim 二进制实际引用键的并集：云控协议（NONE / MQTT / HTTP / XUNYOU_MQTT / XLX / HMM_MQTT / QC_HTTP_POST / CS_HTTP）、上报类型（QICHENG / XUNJI / MY / LD / JIULING / XINPU / XUNYOU）、HTTP 地址 / 请求间隔 / CS 结果地址、MQTT 类型（MQTT_TYPE_1 / KY / XUNYOU）/ 服务器 / 用户名 / 密码、云卡平台服务器 / 端口、二次认证 / 断网 / 自动切频 / 限速 / OTA 检测地址。\n• 不同变种实现不同：MZ805 qrzl_app 只区分 空或 NONE（不启动业务云控线程）与其它值（启动新讯 MQTT 线程），不读取上报类型 / HTTP / MQTT 等键；DZ801/mz804-honyu 等 qrzl_app 按协议值选择 HTTP / MQTT / XLX / HMM_MQTT / QC_HTTP_POST / CS_HTTP 与上报类型；MZ804 qrzl_vsim 使用云卡平台服务器 / 端口。\n• 设备控制地址 devcontrol.szqrzl.com 固定写在程序中，无法通过 NV 修改；云控协议 NONE 仅关闭业务云控线程，设备控制线程仍会运行。\n\n注意：云控服务方可下发限速、断网、二次认证、OTA 升级或关机等指令，存在安全与隐私风险，请谨慎配置。"
           : (remo
           ? "保存后写入设备配置并持久化，重启后生效。\n\n• 启用：设备按下方填写的服务器信息连接 DM 服务器。\n• 禁用：停止 DM 上报；晚期固件还会阻止其回退到内置服务器。\n• 服务器域名 / 路径 / 端口可留空，修改后请重启设备生效。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息。请仅使用可信服务器。"
           : "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。");

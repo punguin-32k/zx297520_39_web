@@ -99,14 +99,13 @@ static int auth_whitelist_valid(const char *s) {
 }
 
 /* QRZL cloud-control field validation. */
-static const char *const QRZL_PROTO_STD[] = { "", "NONE", "MQTT", 0 };
-static const char *const QRZL_PROTO_EXT[] = {
-    "", "NONE", "HTTP", "MQTT", "XLX", "HMM_MQTT", "QC_HTTP_POST", "CS_HTTP", 0
+static const char *const QRZL_PROTO_TYPES[] = {
+    "", "NONE", "HTTP", "MQTT", "XUNYOU_MQTT", "XLX", "HMM_MQTT", "QC_HTTP_POST", "CS_HTTP", 0
 };
 static const char *const QRZL_HTTP_TYPES[] = {
     "", "QICHENG", "XUNJI", "MY", "LD", "JIULING", "XINPU", "XUNYOU", 0
 };
-static const char *const QRZL_MQTT_TYPES[] = { "", "MQTT_TYPE_1", "KY", 0 };
+static const char *const QRZL_MQTT_TYPES[] = { "", "MQTT_TYPE_1", "KY", "XUNYOU", 0 };
 
 static int qrzl_enum_ok(const char *s, const char *const *opts) {
     int i;
@@ -576,7 +575,6 @@ void handle_client(int cfd, const char *client_ip) {
         if (seq(en, "0") != 0 && seq(en, "1") != 0) { send_err(cfd, "invalid_enabled"); sys_close(cfd); return; }
         if (mode == REMOTE_MODE_QRZL) {
             struct qrzl_set qs;
-            struct qrzl_caps qc;
             char protocol[24], htype[40], hpath[256], ival[16], hcs[256];
             char mtype[24], msrv[160], muser[160], mpass[160], vip[80], vport[16];
             char asw[16], dis[16], bsw[16], ldown[16], lup[16], ourl[256];
@@ -606,9 +604,7 @@ void handle_client(int cfd, const char *client_ip) {
             QGET(15, "limit_up_speed", lup);
             QGET(16, "ota_check_url", ourl);
 #undef QGET
-            remote_qrzl_caps(&qc);
-            if (has[0] &&
-                !qrzl_enum_ok(protocol, (qc.http_type || qc.http_path || qc.http_cs) ? QRZL_PROTO_EXT : QRZL_PROTO_STD) &&
+            if (has[0] && !qrzl_enum_ok(protocol, QRZL_PROTO_TYPES) &&
                 !qrzl_same_cur("qrzl_cloud_protocol_type", protocol)) { send_err(cfd, "invalid_protocol_type"); sys_close(cfd); return; }
             if (has[1] && !qrzl_enum_ok(htype, QRZL_HTTP_TYPES) && !qrzl_same_cur("qrzl_cloud_http_request_type", htype)) { send_err(cfd, "invalid_http_request_type"); sys_close(cfd); return; }
             if (has[2] && !qrzl_ident_ok(hpath, 255, 1)) { send_err(cfd, "invalid_http_path"); sys_close(cfd); return; }

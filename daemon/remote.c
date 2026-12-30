@@ -127,7 +127,12 @@
  *    (enabled=1/0; file absent keeps the stock boot behaviour). Saving writes
  *    NV + nv save, records the state, stops the running program and starts it
  *    again when enabled; at boot the saved state is enforced after a delay
- *    (kill when disabled, start when enabled and not running yet). */
+ *    (kill when disabled after 15 s -- killing earlier right after boot makes
+ *    MZ805 reboot repeatedly; start after 8 s when enabled and not running yet).
+ *    The configurable field set is the union of the QRZL template NV keys
+ *    present in this firmware and the keys referenced by the installed
+ *    qrzl_app/qrzl_vsim binary; having qrzl_cloud_protocol_type exposes the
+ *    whole protocol / report-type / HTTP / MQTT group. */
 
 #define REMO_DM_MSG_KEY_OLD 5468
 #define REMO_DM_MSG_KEY_NEW 5469
@@ -523,7 +528,9 @@ void remote_boot_adopt(void) {
         if (pid != 0) return;
         if (g_listen_fd >= 0) sys_close(g_listen_fd);
         if (g_lock_fd >= 0) sys_close(g_lock_fd);
-        sys_sleep_ms(est == 0 ? 6000 : 8000);
+        /* wait 15 s before killing a stock-started program when disabled:
+         * killing it earlier right after boot makes MZ805 reboot repeatedly */
+        sys_sleep_ms(est == 0 ? 15000 : 8000);
         if (est == 0) {
             if (remote_qrzl_enabled_state() == 0) {
                 remote_qrzl_kill_all();
@@ -1341,6 +1348,28 @@ struct qrzl_fw {
     struct qrzl_caps caps;
 };
 static struct qrzl_fw g_qrzl;
+static char g_qrzl_nv[1536];
+
+static void remote_qrzl_nv_scan(void) {
+    char *argv[4];
+    g_qrzl_nv[0] = 0;
+    argv[0] = "/bin/sh";
+    argv[1] = "-c";
+    argv[2] = "nv show 2>/dev/null | grep -E '^(qrzl_|vsim_)'";
+    argv[3] = 0;
+    run_capture(argv, g_qrzl_nv, (int)sizeof(g_qrzl_nv));
+}
+
+static int remote_qrzl_nv_has(const char *key) {
+    const char *p = g_qrzl_nv;
+    int klen = (int)slen(key);
+    while (*p) {
+        if (sstarts(p, key) && p[klen] == '=') return 1;
+        while (*p && *p != '\n') p++;
+        if (*p == '\n') p++;
+    }
+    return 0;
+}
 
 static void remote_qrzl_load(void) {
     int i;
@@ -1364,21 +1393,51 @@ static void remote_qrzl_load(void) {
             }
         }
     }
+    /* Field set = QRZL template NV keys present in this firmware union the
+     * strings referenced by the installed qrzl_app/qrzl_vsim binary. */
+    remote_qrzl_nv_scan();
+    g_qrzl.caps.proto = remote_qrzl_nv_has("qrzl_cloud_protocol_type");
+    g_qrzl.caps.http_type = remote_qrzl_nv_has("qrzl_cloud_http_request_type");
+    g_qrzl.caps.http_path = remote_qrzl_nv_has("qrzl_cloud_http_path");
+    g_qrzl.caps.http_interval = remote_qrzl_nv_has("qrzl_cloud_request_interval_time");
+    g_qrzl.caps.http_cs = remote_qrzl_nv_has("qrzl_cloud_http_cs_result_path");
+    g_qrzl.caps.mqtt_type = remote_qrzl_nv_has("qrzl_cloud_mqtt_type");
+    g_qrzl.caps.mqtt_srv = remote_qrzl_nv_has("qrzl_cloud_mqtt_server");
+    /* vsim_* keys only belong to the cloud-SIM binary (qrzl_vsim); some
+     * qrzl_app firmwares also ship empty vsim_* template keys, so keep this
+     * capability tied to the detected program instead of NV presence. */
+    g_qrzl.caps.vsim = g_qrzl.vsim;
+    g_qrzl.caps.auth = remote_qrzl_nv_has("qrzl_cloud_authentic_switch");
+    g_qrzl.caps.disconn = remote_qrzl_nv_has("qrzl_user_net_disconn");
+    g_qrzl.caps.limit = remote_qrzl_nv_has("qrzl_limit_down_speed");
+    g_qrzl.caps.band = remote_qrzl_nv_has("qrzl_lte_band_auto_switch");
+    g_qrzl.caps.ota_url = remote_qrzl_nv_has("qrzl_ota_check_update_status_url");
     if (g_qrzl.found) {
         const char *p = g_qrzl.path;
-        g_qrzl.caps.proto = remote_file_contains(p, "qrzl_cloud_protocol_type");
-        g_qrzl.caps.http_type = remote_file_contains(p, "qrzl_cloud_http_request_type");
-        g_qrzl.caps.http_path = remote_file_contains(p, "qrzl_cloud_http_path");
-        g_qrzl.caps.http_interval = remote_file_contains(p, "qrzl_cloud_request_interval_time");
-        g_qrzl.caps.http_cs = remote_file_contains(p, "qrzl_cloud_http_cs_result_path");
-        g_qrzl.caps.mqtt_type = remote_file_contains(p, "qrzl_cloud_mqtt_type");
-        g_qrzl.caps.mqtt_srv = remote_file_contains(p, "qrzl_cloud_mqtt_server");
-        g_qrzl.caps.vsim = remote_file_contains(p, "vsim_cloud_ip");
-        g_qrzl.caps.auth = remote_file_contains(p, "qrzl_cloud_authentic_switch");
-        g_qrzl.caps.disconn = remote_file_contains(p, "qrzl_user_net_disconn");
-        g_qrzl.caps.limit = remote_file_contains(p, "qrzl_limit_down_speed");
-        g_qrzl.caps.band = remote_file_contains(p, "qrzl_lte_band_auto_switch");
-        g_qrzl.caps.ota_url = remote_file_contains(p, "qrzl_ota_check_update_status_url");
+        if (remote_file_contains(p, "qrzl_cloud_protocol_type")) g_qrzl.caps.proto = 1;
+        if (remote_file_contains(p, "qrzl_cloud_http_request_type")) g_qrzl.caps.http_type = 1;
+        if (remote_file_contains(p, "qrzl_cloud_http_path")) g_qrzl.caps.http_path = 1;
+        if (remote_file_contains(p, "qrzl_cloud_request_interval_time")) g_qrzl.caps.http_interval = 1;
+        if (remote_file_contains(p, "qrzl_cloud_http_cs_result_path")) g_qrzl.caps.http_cs = 1;
+        if (remote_file_contains(p, "qrzl_cloud_mqtt_type")) g_qrzl.caps.mqtt_type = 1;
+        if (remote_file_contains(p, "qrzl_cloud_mqtt_server")) g_qrzl.caps.mqtt_srv = 1;
+        if (remote_file_contains(p, "vsim_cloud_ip")) g_qrzl.caps.vsim = 1;
+        if (remote_file_contains(p, "qrzl_cloud_authentic_switch")) g_qrzl.caps.auth = 1;
+        if (remote_file_contains(p, "qrzl_user_net_disconn")) g_qrzl.caps.disconn = 1;
+        if (remote_file_contains(p, "qrzl_limit_down_speed")) g_qrzl.caps.limit = 1;
+        if (remote_file_contains(p, "qrzl_lte_band_auto_switch")) g_qrzl.caps.band = 1;
+        if (remote_file_contains(p, "qrzl_ota_check_update_status_url")) g_qrzl.caps.ota_url = 1;
+    }
+    /* The cloud protocol selector implies the full protocol / report-type /
+     * HTTP / MQTT field group: variant binaries differ in which of those keys
+     * they actually implement, but the NV template is shared. */
+    if (g_qrzl.caps.proto) {
+        g_qrzl.caps.http_type = 1;
+        g_qrzl.caps.http_path = 1;
+        g_qrzl.caps.http_interval = 1;
+        g_qrzl.caps.http_cs = 1;
+        g_qrzl.caps.mqtt_type = 1;
+        g_qrzl.caps.mqtt_srv = 1;
     }
 }
 
