@@ -26,6 +26,8 @@ using System.IO;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -117,6 +119,52 @@ namespace Z39Web
             string local = Path.Combine(Path.Combine(BaseDir, "adb"), "adb.exe");
             if (File.Exists(local)) { return local; }
             return "adb.exe";
+        }
+
+        // IPv4 default gateways of the local computer's active NICs (for wireless ADB scanning).
+        public static List<string> GetGatewayIPs()
+        {
+            List<string> list = new List<string>();
+            try
+            {
+                NetworkInterface[] nics = NetworkInterface.GetAllNetworkInterfaces();
+                foreach (NetworkInterface nic in nics)
+                {
+                    if (nic.OperationalStatus != OperationalStatus.Up) { continue; }
+                    if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback || nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel) { continue; }
+                    IPInterfaceProperties props;
+                    try { props = nic.GetIPProperties(); } catch { continue; }
+                    foreach (GatewayIPAddressInformation gw in props.GatewayAddresses)
+                    {
+                        IPAddress a = gw.Address;
+                        if (a == null || a.AddressFamily != AddressFamily.InterNetwork) { continue; }
+                        string s = a.ToString();
+                        if (s == "0.0.0.0" || s.StartsWith("169.254.")) { continue; }
+                        if (!list.Contains(s)) { list.Add(s); }
+                    }
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        // Quick TCP connect probe (used before adb connect so closed gateways do not stall the scan).
+        public static bool TcpPortOpen(string host, int port, int timeoutMs)
+        {
+            TcpClient client = null;
+            try
+            {
+                client = new TcpClient();
+                IAsyncResult ar = client.BeginConnect(host, port, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(timeoutMs, false)) { return false; }
+                client.EndConnect(ar);
+                return true;
+            }
+            catch { return false; }
+            finally
+            {
+                if (client != null) { try { client.Close(); } catch { } }
+            }
         }
 
         // Fetch the remote version file; returns "" when offline or on any error.
@@ -277,6 +325,58 @@ namespace Z39Web
             return infos;
         }
 
+        public static bool IsWirelessSerial(string serial)
+        {
+            return !string.IsNullOrEmpty(serial) && serial.IndexOf(':') > 0;
+        }
+
+        // Scan the default gateway of each local NIC on TCP 5555 and adb connect to it.
+        public List<string> ScanWirelessGateways(Action<string> log)
+        {
+            List<string> connected = new List<string>();
+            Action<string> say = delegate(string s)
+            {
+                if (log != null) { log(s); } else { Say(s); }
+            };
+            List<string> gws = Tools.GetGatewayIPs();
+            if (gws.Count == 0)
+            {
+                say("无线 ADB 扫描: 未发现可用网卡的默认网关");
+                return connected;
+            }
+            say("无线 ADB 扫描: 检测到网关 " + string.Join(", ", gws.ToArray()));
+            foreach (string gw in gws)
+            {
+                string addr = gw + ":5555";
+                if (!Tools.TcpPortOpen(gw, 5555, 400))
+                {
+                    say("无线 ADB 扫描: " + addr + " 端口 5555 未开放");
+                    continue;
+                }
+                say("无线 ADB 扫描: " + addr + " 端口 5555 开放，正在执行 adb connect...");
+                string o;
+                int rc = Adb("connect " + addr, out o, 8000);
+                string txt = (o ?? "").Replace("\r", "").Replace("\n", " ").Trim();
+                bool ok = txt.IndexOf("connected to", StringComparison.OrdinalIgnoreCase) >= 0
+                    && txt.IndexOf("cannot connect", StringComparison.OrdinalIgnoreCase) < 0
+                    && txt.IndexOf("failed to connect", StringComparison.OrdinalIgnoreCase) < 0;
+                if (!ok && txt.IndexOf("already connected", StringComparison.OrdinalIgnoreCase) >= 0) { ok = true; }
+                if (ok)
+                {
+                    say("无线 ADB 连接成功: " + addr);
+                    if (!connected.Contains(addr)) { connected.Add(addr); }
+                }
+                else
+                {
+                    if (txt.Length == 0) { txt = "rc=" + rc; }
+                    say("无线 ADB 连接失败: " + addr + " (" + txt + ")");
+                }
+            }
+            if (connected.Count == 0) { say("无线 ADB 扫描完成: 未发现可连接的无线 ADB 设备"); }
+            else { say("无线 ADB 扫描完成: 已连接 " + string.Join(", ", connected.ToArray())); }
+            return connected;
+        }
+
         static bool AllDigits(string s)
         {
             if (s == null || s.Length < 10) { return false; }
@@ -290,12 +390,22 @@ namespace Z39Web
             if (AdbPath == null) { AdbPath = Tools.FindAdb(); }
             string raw;
             List<string> devs = ListDevices(out raw);
+            bool hasUsb = false;
+            for (int i = 0; i < devs.Count; i++) { if (!IsWirelessSerial(devs[i])) { hasUsb = true; break; } }
+            if (!hasUsb)
+            {
+                Say("未找到 USB 连接的 ADB 设备，开始扫描本机网卡网关端口 5555...");
+                ScanWirelessGateways(null);
+                devs = ListDevices(out raw);
+            }
             if (devs.Count == 0)
             {
-                msg = "未找到处于 device 状态的 ADB 设备。\n请确认已安装 ADB 驱动、设备已开启 ADB 调试。";
+                msg = "未找到处于 device 状态的 ADB 设备。\n请确认已安装 ADB 驱动、设备已开启 ADB 调试，或设备已开启无线 ADB（本机网卡网关端口 5555 可达）。";
                 return false;
             }
-            return DetectDevice(devs[0], out msg);
+            string pick = devs[0];
+            for (int i = 0; i < devs.Count; i++) { if (!IsWirelessSerial(devs[i])) { pick = devs[i]; break; } }
+            return DetectDevice(pick, out msg);
         }
 
         public bool DetectDevice(string serial, out string msg)
@@ -1790,16 +1900,30 @@ namespace Z39Web
                     if (showLog) { AppendLog("=== 连接设备 ==="); }
                     string raw;
                     List<AdbDevice> devs = session.ListDeviceInfos(out raw);
+                    bool hasUsb = false;
+                    for (int di = 0; di < devs.Count; di++)
+                    {
+                        if (!Session.IsWirelessSerial(devs[di].Serial)) { hasUsb = true; break; }
+                    }
+                    if (!hasUsb)
+                    {
+                        if (showLog) { AppendLog("未找到 USB 连接的 ADB 设备，开始扫描本机网卡网关端口 5555..."); }
+                        session.ScanWirelessGateways(delegate(string sl)
+                        {
+                            if (showLog) { AppendLog(sl); }
+                        });
+                        devs = session.ListDeviceInfos(out raw);
+                    }
                     if (devs.Count == 0)
                     {
-                        string msg = "未找到处于 device 状态的 ADB 设备。\n请确认已安装 ADB 驱动、设备已开启 ADB 调试。";
+                        string msg = "未找到处于 device 状态的 ADB 设备。\n请确认已安装 ADB 驱动、设备已开启 ADB 调试，或设备已开启无线 ADB（本机网卡网关端口 5555 可达）。";
                         if (showLog) { AppendLog("检测失败：" + msg); }
                         this.Invoke(new MethodInvoker(delegate
                         {
                             connected = false;
                             ClearDeviceInfo();
                             SetDisconnectedUi();
-                            SetTip("连接失败，请检查设备连接与 ADB 驱动");
+                            SetTip("连接失败，请检查 USB/无线 ADB 连接与驱动");
                         }));
                         return;
                     }
@@ -1866,7 +1990,7 @@ namespace Z39Web
                             connected = false;
                             ClearDeviceInfo();
                             SetDisconnectedUi();
-                            SetTip("连接失败，请检查设备连接与 ADB 驱动");
+                            SetTip("连接失败，请检查 USB/无线 ADB 连接与驱动（无线需网关 5555 可达）");
                         }
                     }));
                 }
@@ -2054,6 +2178,8 @@ namespace Z39Web
             sb.AppendLine("  --auto-detect      detect the connected device and write installer.log");
             sb.AppendLine("  --auto-install     detect and install the web extension");
             sb.AppendLine("  --auto-uninstall   uninstall / restore stock files");
+            sb.AppendLine("  Wireless ADB: when no USB ADB device is found, scans the IPv4 default");
+            sb.AppendLine("  gateways of local NICs on TCP 5555 and runs adb connect <gateway>:5555.");
             sb.AppendLine();
             foreach (string l in Tools.LicenseLines) { sb.AppendLine(l); }
             string text = sb.ToString();

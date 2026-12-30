@@ -3,6 +3,8 @@
 通过 ADB 快速把 z39ext Web 外挂（`web/hook/`，挂载在原版 Web 上）+ 39 端口后端 `z39webd` + 独立 Web 控制台「ZX297520 控制台」（`web/console/` → `/etc_ro/z39_web`，浏览器访问 `http://设备:39/`）安装到 ZX297520 设备上的 Windows 小工具。
 程序为 .NET Framework 3.5（CLR v2）WinForms，Windows 7 自带运行时即可直接打开。
 
+连接设备：优先使用 USB ADB 设备；点击「连接设备」（以及命令行 `--auto-detect` / `--auto-install` / `--auto-uninstall`）时若未发现 USB 连接的 ADB 设备，则枚举本机活动网卡的 IPv4 默认网关并探测 `<网关>:5555`，端口开放时执行 `adb connect <网关>:5555` 后重新枚举设备（日志逐条输出检测到的网关、端口探测与连接结果；例如 MZ32W 的网关地址 192.168.100.1 会尝试 192.168.100.1:5555）。
+
 ## 发布目录结构
 
 ```
