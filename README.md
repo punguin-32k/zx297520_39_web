@@ -36,7 +36,7 @@
 
 ## 功能
 
-- **基带设置**：读取/写入 SN、IMEI、Wi-Fi MAC、LAN MAC（写 IMEI 走 `/dev/cpnv` + nvrofs 重挂载）；SN / Wi-Fi MAC / LAN MAC 采用「NV 优先，AT 回退」策略：SN 依次读取 NV `remo_board_sn`/`remo_sn`/`sn` 再回退 `AT+BOARDNUM?`，Wi-Fi MAC 读取 NV `remo_wifi_mac`/`wifi_mac`/`m_wifi_mac` 再回退 `AT+MAC?`/`AT+RWIFIMAC?`，LAN MAC 读取 NV `remo_lan_mac`/`lan_mac` 等再回退 `AT+MAC2?`（无独立 LAN MAC 时回退 `wifi_mac`，如 REMO 的 br0）
+- **基带设置**：读取/写入 SN、IMEI、Wi-Fi MAC、LAN MAC（写 IMEI 走 `/dev/cpnv` + nvrofs 重挂载）；SN / Wi-Fi MAC / LAN MAC 采用「NV 优先，AT 回退」策略：SN 依次读取 NV `remo_board_sn`/`remo_sn`/`sn` 再回退 `AT+BOARDNUM?`，Wi-Fi MAC 读取 NV `remo_wifi_mac`/`wifi_mac`/`m_wifi_mac` 再回退 `AT+MAC?`/`AT+RWIFIMAC?`，LAN MAC 读取 NV `remo_lan_mac`/`lan_mac` 等再回退 `AT+MAC2?`（无独立 LAN MAC 时回退 `wifi_mac`，如 REMO 的 br0）。写入策略：REMO 的 SN 写 nvro item 60（等价 `AT+MSN=`，`zte_ufi` 启动时由它重载 `remo_board_sn`）并同步 NV `remo_board_sn`/`remo_sn`；IMEI 写 nvro item 0 并同步 NV `imei`；MAC 写 `AT+MAC=`/`AT+MAC2=`（nvro item 124/704）+ NV `wifi_mac`/`m_wifi_mac`（冒号格式）+ `/etc_rw/wifimac` 两行文件（第一行 Wi-Fi MAC、第二行第二 MAC；仅一行时 ssv6x5x 驱动会回退为 `00:33:33:33:33:33`）；重启后生效
 - **TTL 设置**：读取/设置出站 TTL（1-255，常用 32/64/65/128）；写入 NV `ttl_value` 并持久化到 `/etc_rw/z39web_ttl`，立即设置 `ip_default_ttl` 与 `iptables mangle` TTL 规则（br0→ttl，wan1/eth0/wlan0-vxd→ttl+1），z39webd 启动时重新应用
 - **远控配置（仅 `-o szxf` 启用）**：仅在 `z39webd` 带 `-o szxf` 启动时提供（接口与两套 Web 页面入口按运行 profile 动态开放，其他情况接口返回 `not_supported`、页面不显示入口）；读取/设置 NV `terminal_mgmt_enable`（是否启用远程控制程序）、`TM_SERVER_NAME`（服务器域名）、`URI_FIELD`（服务器地址）、`TM_SERVER_PORT`（服务器端口）；保存后立即按“是否启用”启动/停止 `/bin/terminal_mgmt`（无需重启，重启后仍按 NV 自动启动）；页面顶部“程序状态”检查 `/bin/terminal_mgmt` 是否存在（存在显示“远控程序可用，当前远控受到支持”，不存在显示“远控文件不存在”）；运行状态分未运行 / 启动中（启动后 3 秒宽限期）/ 运行中|PID xxxx，运行状态区域内同时展示 `ps` 结果；通过 pty 捕获 `/bin/terminal_mgmt` 的 stdout/stderr 输出（最近 64KB，日志文件 `/tmp/terminal_mgmt.log`，接口返回末尾 4KB）并在页面“运行输出”中展示
 - **频段锁定**：读取支持/已锁/驻留频段，写入 `AT+ZLTEBAND` 并回读校验 + `CFUN=0/1` 复位
@@ -240,7 +240,7 @@ python web/hook/install_hook.py <原版 web 根目录>
 - 未修改原版 `index.html`、`js/main.js`、`js/ext/menu*.js`、`js/com.js`、`subpg/*.html`、`i18n/*.properties` 等任何基础内容（仅 `index.html` 增加一行外挂脚本标签）。
 - **多 SDK 适配**：szxf SDK 以 `nv get zcgmi` 返回 `SZXF` 识别（不绑定具体机型），`z39webd -o szxf` 把原版频段选择 / IMEI 设置 / TTL 设置的 NV 开关置 0。`hook.js` 在所有 SDK 上都会隐藏原版 OTA/FOTA、USSD、DDNS 侧栏项（z39ext 工具页与原版高级设置侧栏均隐藏，对应功能由扩展页提供）；检测原版路由表是否含 `#band_selection`（szxf/F231 SDK）时还会隐藏原版 Web 上与 z39ext 重复的功能入口——`#frmAtCmd`（AT 命令框，无 NV 开关）、`.setImei`（IMEI 设置）、`.setTTLForm`（TTL 设置）、「基带调试」标题及各页面侧栏指向 `#band_selection` 的「频段选择」链接（原版多数页面未绑定 NV 开关）。`z39webd` 读取模组 SN 采用 NV 优先、AT 回退（REMO 的 SN 取 NV `remo_board_sn`，如 18 位 `JJ0505042960405103`；标准设备回退 `AT+BOARDNUM?`，如 `XF251402003292`），页面 SN 输入框长度与校验放宽为 14~32 位字母数字（`[0-9A-Za-z]{14,32}`）。
 
-**REMO / UFI SDK**（如 R1869X，squashfs）：原版 Web 为 UFI/REMO 风格（RequireJS 配置在 `js/main.js`，菜单在 `js/config/ufi/menu.js`，页面模板在 `tmpl/*.html`，侧栏为模板内 `.nav_right`）。`hook.js` 检测到路由表含 `#device_setting` 后改用 REMO 路由（父级 `#device_setting`），在「高级设置」侧栏追加 z39ext 项并隐藏原版 `升级(#ota_update)` / `USSD(#ussd)` / `DDNS(#ddns)` 菜单项，页面模板使用 `tmpl/z39ext/*.html`（同样不含这三项）；`z39webd` 内置 AT 通道（SysV 消息队列直连 farps，无需 `/bin/gsmtty`），AT / 频段 / 小区 / 调试 / 网卡接口全部可用；模组 SN 优先读取 NV `remo_board_sn`，MAC 优先读取 NV（`wifi_mac` 等）；REMO 的 `AT+MAC?` 返回 `FFFFFFFFFFFF` 时 `read_mac` 回退读取 NV `wifi_mac`/`lan_mac`。
+**REMO / UFI SDK**（如 R1869X，squashfs）：原版 Web 为 UFI/REMO 风格（RequireJS 配置在 `js/main.js`，菜单在 `js/config/ufi/menu.js`，页面模板在 `tmpl/*.html`，侧栏为模板内 `.nav_right`）。`hook.js` 检测到路由表含 `#device_setting` 后改用 REMO 路由（父级 `#device_setting`），在「高级设置」侧栏追加 z39ext 项并隐藏原版 `升级(#ota_update)` / `USSD(#ussd)` / `DDNS(#ddns)` 菜单项，页面模板使用 `tmpl/z39ext/*.html`（同样不含这三项）；`z39webd` 内置 AT 通道（SysV 消息队列直连 farps，无需 `/bin/gsmtty`），AT / 频段 / 小区 / 调试 / 网卡接口全部可用；模组 SN 优先读取 NV `remo_board_sn`，MAC 优先读取 NV（`wifi_mac` 等）；REMO 的 `AT+MAC?` 返回 `FFFFFFFFFFFF` 时 `read_mac` 回退读取 NV `wifi_mac`/`lan_mac`。REMO 写入时 SN 写 nvro item 60（`AT+MSN=` 同项）并同步 `remo_board_sn`/`remo_sn`，Wi-Fi/LAN MAC 写 `AT+MAC=`/`AT+MAC2=`、NV `wifi_mac`/`m_wifi_mac` 及 `/etc_rw/wifimac` 两行文件（补齐缺失的第二行可避免 ssv6x5x 驱动回退到 `00:33:33:33:33:33`），IMEI 写 nvro item 0 并同步 NV `imei`，重启后由 `zte_ufi`/驱动重新加载生效。
 
 ## Windows 安装器（installer/）
 
@@ -279,10 +279,10 @@ python web/hook/install_hook.py <原版 web 根目录>
 | `GET /ttl/status` | 需登录 | 返回当前 TTL `{"result":"success","ttl":64}`（依次取 `/etc_rw/z39web_ttl`、NV `ttl_value`、`/proc/sys/net/ipv4/ip_default_ttl`） |
 | `POST /ttl/set` | 需登录；`ttl=<1-255>` | 写 NV `ttl_value` 并持久化到 `/etc_rw/z39web_ttl`，立即设置 `ip_default_ttl` 与 `iptables mangle` TTL 规则（br0→ttl，wan1/eth0/wlan0-vxd→ttl+1）；返回 `ttl`；错误 `invalid_ttl`/`write_failed` |
 | `GET /baseband/status` | — | `{"result":"success","sn":"...","imei":"...","wifi_mac":"...","lan_mac":"..."}` |
-| `POST /baseband/set_sn` | `sn=<14~32 位字母/数字>` | 写 `AT+BOARDNUM` + `nv set sn=...`；错误 `invalid_sn`/`write_failed` |
-| `POST /baseband/set_imei` | `imei=<15 位数字>` | 写 `/dev/cpnv`（0x13/0/8/BCD）并重挂载 nvrofs，建议重启；`invalid_imei` |
-| `POST /baseband/set_wifi_mac` | `wifi_mac=<12 位十六进制，可带冒号或连字符>` | `AT+MAC=...`；`invalid_wifi_mac` |
-| `POST /baseband/set_lan_mac` | `lan_mac=<12 位十六进制，可带冒号或连字符>` | `AT+MAC2=...`；`invalid_lan_mac` |
+| `POST /baseband/set_sn` | `sn=<14~32 位字母/数字>` | 标准设备写 `AT+BOARDNUM` + `nv set sn=...`；REMO 写 nvro item 60（≤20 字节）+ NV `remo_board_sn`/`remo_sn`；错误 `invalid_sn`/`write_failed` |
+| `POST /baseband/set_imei` | `imei=<15 位数字>` | 写 `/dev/cpnv`（0x13/0/8/BCD，nvro item 0）并 flush，REMO 同步 NV `imei`；重启生效；`invalid_imei` |
+| `POST /baseband/set_wifi_mac` | `wifi_mac=<12 位十六进制，可带冒号或连字符>` | `AT+MAC=...`；REMO 同步 NV `wifi_mac` 与 `/etc_rw/wifimac` 第一行；`invalid_wifi_mac` |
+| `POST /baseband/set_lan_mac` | `lan_mac=<12 位十六进制，可带冒号或连字符>` | `AT+MAC2=...`；REMO 同步 NV `m_wifi_mac` 与 `/etc_rw/wifimac` 第二行；`invalid_lan_mac` |
 | `GET /band/status` | — | `{"result":"success","support":"B1,...","locked":"B1,...","reside":"3,3"}` |
 | `POST /band/set_lock` | `band_list=B1,B3,...` | `AT+ZLTEBAND=<9 位位图>` + 回读校验 + CFUN 复位；`invalid_band_list`/`write_failed` |
 | `GET /cell/status` | — | `band`、`arfcn`、`pci`、`ci`、`cell_lock_set`、`cell_lock_state`、`network_type`、`cpin` |

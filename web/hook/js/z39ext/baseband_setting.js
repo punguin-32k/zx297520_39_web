@@ -132,7 +132,6 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     showLoading("baseband_saving");
     (function next(i) {
       if (i >= steps.length) {
-        refresh(false);
         successOverlay("baseband_saved");
         return;
       }

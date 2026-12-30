@@ -84,11 +84,36 @@ static int mac_try_at(const char *cmd, const char *prefix, char *out, int outsz)
     return -1;
 }
 
+static const char *const WIFI_MAC_KEYS[] = { "remo_wifi_mac", "wifi_mac", "m_wifi_mac", 0 };
+static const char *const LAN_MAC_KEYS[] = { "remo_lan_mac", "remo_wired_mac", "remo_eth_mac", "remo_mac", "lan_mac", "wired_mac", "eth_mac", "wan_mac", 0 };
+
+static int nv_run(const char *a1, const char *a2) {
+    char *argv[4];
+    char out[128];
+    argv[0] = "/bin/nv"; argv[1] = (char *)a1; argv[2] = (char *)a2; argv[3] = 0;
+    return run_capture(argv, out, (int)sizeof(out)) < 0 ? -1 : 0;
+}
+static int nv_set_kv(const char *key, const char *val) {
+    char arg[192], *p = arg;
+    p = append(p, key);
+    *p++ = '=';
+    p = append(p, val);
+    *p = 0;
+    return nv_run("set", arg);
+}
+static int nv_save(void) { return nv_run("save", 0); }
+
+/* REMO uses remo_board_sn in NV; standard ZTE devices do not have this key */
+static int is_remo(void) {
+    char v[64];
+    if (nv_get("remo_board_sn", v, (int)sizeof(v)) != 0) return 0;
+    trim_ws(v);
+    return v[0] != 0;
+}
+
 /* NV first, AT fallback (REMO stores identifiers in NV; standard ZTE uses AT) */
 int read_mac(int idx, char *out, int outsz) {
-    static const char *const wifi_keys[] = { "remo_wifi_mac", "wifi_mac", "m_wifi_mac", 0 };
-    static const char *const lan_keys[] = { "remo_lan_mac", "remo_wired_mac", "remo_eth_mac", "remo_mac", "lan_mac", "wired_mac", "eth_mac", "wan_mac", 0 };
-    const char *const *keys = idx ? lan_keys : wifi_keys;
+    const char *const *keys = idx ? LAN_MAC_KEYS : WIFI_MAC_KEYS;
     int i;
     out[0] = 0;
     for (i = 0; keys[i]; i++) {
@@ -106,17 +131,125 @@ int read_mac(int idx, char *out, int outsz) {
     return -1;
 }
 
+/* pick the first NV key (in read priority order) that currently holds a value */
+static int mac_nv_target(int idx, char *key, int keysz, char *orig, int origsz) {
+    const char *const *keys = idx ? LAN_MAC_KEYS : WIFI_MAC_KEYS;
+    int i;
+    for (i = 0; keys[i]; i++) {
+        char v[64];
+        if (nv_get(keys[i], v, (int)sizeof(v)) != 0) continue;
+        trim_ws(v);
+        if (!v[0]) continue;
+        if ((int)slen(keys[i]) >= keysz || (int)slen(v) >= origsz) continue;
+        memcpy(key, keys[i], (unsigned)(slen(keys[i]) + 1));
+        memcpy(orig, v, (unsigned)(slen(v) + 1));
+        return 0;
+    }
+    return -1;
+}
+
+static void mac_to_colon(const char *mac, char *out) {
+    int i;
+    for (i = 0; i < 6; i++) {
+        out[i * 3] = up_hex(mac[i * 2]);
+        out[i * 3 + 1] = up_hex(mac[i * 2 + 1]);
+        if (i < 5) out[i * 3 + 2] = ':';
+    }
+    out[17] = 0;
+}
+
+static void mac_inc_last(char *mac) {
+    static const char hx[] = "0123456789ABCDEF";
+    int i;
+    for (i = 11; i >= 0; i--) {
+        int v = is_digit(mac[i]) ? (mac[i] - '0') : (up_hex(mac[i]) - 'A' + 10);
+        v++;
+        mac[i] = hx[v & 0xF];
+        if (v <= 0xF) break;
+    }
+}
+
+/* REMO wifi driver reads /etc_rw/wifimac at probe: line1 = wifi MAC, line2 = second MAC.
+ * A missing second line makes the driver fall back to 00:33:33:33:33:33, so keep 2 lines. */
+static int remo_sync_wifimac_file(void) {
+    char w[32], m2[32], c1[20], c2[20], buf[64], *p = buf;
+    if (read_mac(0, w, (int)sizeof(w)) != 0) return -1;
+    if (mac_try_at("AT+MAC2?", "+MAC2:", m2, (int)sizeof(m2)) != 0) {
+        if (mac_try_nv("m_wifi_mac", m2, (int)sizeof(m2)) != 0) {
+            memcpy(m2, w, 13);
+            mac_inc_last(m2);
+        }
+    }
+    mac_to_colon(w, c1);
+    mac_to_colon(m2, c2);
+    p = append(p, c1);
+    *p++ = '\n';
+    p = append(p, c2);
+    *p++ = '\n';
+    *p = 0;
+    return write_file_all("/etc_rw/wifimac", buf, (int)(p - buf));
+}
+
+/* verify NV key (normalized MAC equals mac) and persist */
+static int nv_store_mac(const char *key, const char *mac) {
+    char val[20], chk[64], tmp[32];
+    mac_to_colon(mac, val);
+    if (nv_set_kv(key, val) != 0) return -1;
+    chk[0] = 0;
+    if (nv_get(key, chk, (int)sizeof(chk)) != 0) return -1;
+    trim_ws(chk);
+    if (normalize_mac(chk, tmp, (int)sizeof(tmp)) != 0 || seq(tmp, mac) != 0) return -1;
+    nv_save();
+    return 0;
+}
+
 int write_mac(int idx, const char *mac) {
-    char cmd[64];
-    char out[1024], *p = cmd, *res;
+    char cmd[64], out[1024], *p = cmd, *res;
+    char key[32], orig[64], nvval[20], cur[32], chk[64];
+    int at_ok = 0, nv_ok = 0, i, colon;
     p = append(p, idx ? "AT+MAC2=" : "AT+MAC=");
     p = append(p, mac);
     *p = 0;
-    if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) < 0) return -1;
-    res = out;
-    if (sfind(res, "ERROR") >= 0) return -1;
-    if (sfind(res, "OK") < 0) return -1;
-    return 0;
+    if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) == 0) {
+        res = out;
+        if (sfind(res, "ERROR") < 0 && sfind(res, "OK") >= 0) at_ok = 1;
+    }
+    if (is_remo()) {
+        /* REMO: AT writes CP nvro item 124/704; sync NV key + /etc_rw/wifimac */
+        if (idx) {
+            if (nv_store_mac("m_wifi_mac", mac) == 0) nv_ok = 1;
+        } else {
+            if (nv_store_mac("wifi_mac", mac) == 0) nv_ok = 1;
+        }
+        if (!at_ok && !nv_ok) return -1;
+        if (remo_sync_wifimac_file() != 0) return -1;
+        if (read_mac(idx, cur, (int)sizeof(cur)) == 0 && seq(cur, mac) == 0) return 0;
+        return -1;
+    }
+    if (mac_nv_target(idx, key, (int)sizeof(key), orig, (int)sizeof(orig)) == 0) {
+        colon = (sfind(orig, ":") >= 0);
+        if (colon) {
+            /* format XX:XX:... */
+            mac_to_colon(mac, nvval);
+        } else {
+            for (i = 0; i < 12; i++) nvval[i] = mac[i];
+            nvval[12] = 0;
+        }
+        if (nv_set_kv(key, nvval) == 0) {
+            chk[0] = 0;
+            if (nv_get(key, chk, (int)sizeof(chk)) == 0) {
+                char tmp[32];
+                trim_ws(chk);
+                if (normalize_mac(chk, tmp, (int)sizeof(tmp)) == 0 && seq(tmp, mac) == 0) {
+                    nv_save();
+                    nv_ok = 1;
+                }
+            }
+        }
+    }
+    if (!at_ok && !nv_ok) return -1;
+    if (read_mac(idx, cur, (int)sizeof(cur)) == 0 && seq(cur, mac) == 0) return 0;
+    return -1;
 }
 /* NV first, AT fallback: REMO board SN lives in nv remo_board_sn (18 chars),
  * standard ZTE devices use AT+BOARDNUM? (and nv sn is synced by write_sn) */
@@ -152,6 +285,14 @@ int read_sn(char *out, int outsz) {
 
 int read_imei(char *out, int outsz) {
     char buf[1024];
+    /* REMO: NV imei reflects the value written by write_imei before reboot */
+    if (is_remo()) {
+        if (nv_get("imei", out, outsz) == 0) {
+            trim_ws(out);
+            if (digits_only(out, 15, 15)) return 0;
+        }
+        out[0] = 0;
+    }
     /* prefer CP CGSN */
     if (at_request("AT+CGSN", buf, (int)sizeof(buf), CMD_TIMEOUT_SEC) == 0) {
         char *line = buf;
@@ -179,31 +320,46 @@ int read_imei(char *out, int outsz) {
     return -1;
 }
 
+static int cpnv_write_item(int item, const void *data, int len);
+
 int write_sn(const char *sn) {
-    char cmd[64];
-    char out[1024];
-    char *p = cmd, *res;
-    p = append(p, "AT+BOARDNUM=\"");
-    p = append(p, sn);
-    p = append(p, "\"");
-    *p = 0;
-    if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) < 0) return -1;
-    res = out;
-    if (sfind(res, "ERROR") >= 0) return -1;
-    if (sfind(res, "OK") < 0) return -1;
-    /* best-effort update runtime nv sn so web/status shows new value without reboot */
-    {
-        char nvarg[64];
-        char *nargv[4];
-        char *q = nvarg;
-        q = append(q, "sn="); q = append(q, sn); *q = 0;
-        nargv[0] = "/bin/nv"; nargv[1] = "set"; nargv[2] = nvarg; nargv[3] = 0;
-        {
-            char tmp[128];
-            run_capture(nargv, tmp, (int)sizeof(tmp));
-        }
+    if (is_remo()) {
+        /* REMO: board SN is nvro item 60 (MSN); zte_ufi nv_init reloads
+         * remo_board_sn from it at boot, so update the item and runtime NV */
+        u8 data[20];
+        char chk[64];
+        int n = (int)slen(sn);
+        if (n > (int)sizeof(data)) return -1;
+        for (n = 0; n < (int)sizeof(data); n++) data[n] = 0;
+        for (n = 0; sn[n]; n++) data[n] = (u8)sn[n];
+        if (cpnv_write_item(60, data, (int)sizeof(data)) != 0) return -1;
+        nv_set_kv("remo_board_sn", sn);
+        nv_set_kv("remo_sn", sn);
+        nv_save();
+        chk[0] = 0;
+        if (read_sn(chk, (int)sizeof(chk)) != 0 || seq(chk, sn) != 0) return -1;
+        return 0;
     }
-    return 0;
+    {
+        char cmd[64];
+        char out[1024];
+        char chk[64];
+        char *p = cmd, *res;
+        p = append(p, "AT+BOARDNUM=\"");
+        p = append(p, sn);
+        p = append(p, "\"");
+        *p = 0;
+        if (at_request(cmd, out, (int)sizeof(out), CMD_TIMEOUT_SEC) < 0) return -1;
+        res = out;
+        if (sfind(res, "ERROR") >= 0) return -1;
+        if (sfind(res, "OK") < 0) return -1;
+        /* best-effort update runtime nv sn so web/status shows new value without reboot */
+        nv_set_kv("sn", sn);
+        nv_save();
+        chk[0] = 0;
+        if (read_sn(chk, (int)sizeof(chk)) != 0 || seq(chk, sn) != 0) return -1;
+        return 0;
+    }
 }
 
 static int remount_nvrofs(const char *mode) {
@@ -254,28 +410,46 @@ static int open_cpnv(void) {
     return -1;
 }
 
-int write_imei(const char *imei) {
-    u8 bcd[8];
+/* cpnv_NvItemWriteNvro: write nvro item (id == offset in nvroall.bin), then flush */
+static int cpnv_write_item(int item, const void *data, int len) {
     u8 pkt[128];
     u32 *w;
     int fd, i;
     long n, fl;
-    for (i = 0; i < 7; i++)
-        bcd[i] = (u8)(((imei[2 * i + 1] - '0') << 4) | (imei[2 * i] - '0'));
-    bcd[7] = (u8)(0xF0 | (imei[14] - '0'));
+    if (len < 0 || len > (int)sizeof(pkt) - 12) return -1;
     remount_nvrofs("remount,rw");
     fd = open_cpnv();
     if (fd < 0) { remount_nvrofs("remount,ro"); return -1; }
     for (i = 0; i < (int)sizeof(pkt); i++) pkt[i] = 0;
     w = (u32 *)pkt;
-    w[0] = 0x13;    /* cpnv_NvItemWriteNvro (same as imeiwrite.c) */
-    w[1] = 0;       /* item id 0 = IMEI */
-    w[2] = 8;
-    for (i = 0; i < 8; i++) pkt[12 + i] = bcd[i];
+    w[0] = 0x13;    /* cpnv_NvItemWriteNvro (same as amt_nvro_write) */
+    w[1] = (u32)item;
+    w[2] = (u32)len;
+    for (i = 0; i < len; i++) pkt[12 + i] = ((const u8 *)data)[i];
     n = sys_write(fd, pkt, sizeof(pkt));
     fl = sys_ioctl(fd, 0x2001, 0);
     sys_close(fd);
     remount_nvrofs("remount,ro");
     if (n != (long)sizeof(pkt)) return -1;
     return (fl >= 0) ? 0 : -1;
+}
+
+int write_imei(const char *imei) {
+    u8 bcd[8];
+    int i;
+    for (i = 0; i < 7; i++)
+        bcd[i] = (u8)(((imei[2 * i + 1] - '0') << 4) | (imei[2 * i] - '0'));
+    bcd[7] = (u8)(0xF0 | (imei[14] - '0'));
+    if (cpnv_write_item(0, bcd, 8) != 0) return -1;
+    if (is_remo()) {
+        /* keep NV imei in sync so status/stock API see the new value before reboot */
+        char chk[32];
+        nv_set_kv("imei", imei);
+        nv_save();
+        chk[0] = 0;
+        if (nv_get("imei", chk, (int)sizeof(chk)) != 0) return -1;
+        trim_ws(chk);
+        if (seq(chk, imei) != 0) return -1;
+    }
+    return 0;
 }
