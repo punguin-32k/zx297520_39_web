@@ -307,7 +307,7 @@
           <div class="form-row"><label for="remoteUri" id="remoteUriLabel">服务器地址</label><div class="field-wrap"><input type="text" id="remoteUri" maxlength="160" autocomplete="off"></div></div>
           <div class="form-row"><label for="remotePort">服务器端口</label><div class="field-wrap"><input type="text" id="remotePort" maxlength="5" autocomplete="off"></div></div>
           <div class="form-row"><label>状态</label><div class="field-wrap"><div id="remoteMsg" class="msg"></div></div></div>
-          <div class="form-row top" id="remoteLogRow">
+          <div class="form-row top" id="remoteLogRow" style="display:none;">
             <label>运行日志</label>
             <div class="field-wrap wide"><pre id="remoteLog" class="remote-log"></pre></div>
           </div>
@@ -344,7 +344,7 @@
           <div class="form-row"><label for="mqttTableFirst">首帧上报表</label><div class="field-wrap"><input type="text" id="mqttTableFirst" maxlength="127" autocomplete="off"></div></div>
           <div class="form-row"><label for="mqttTableLoop">循环上报表</label><div class="field-wrap"><input type="text" id="mqttTableLoop" maxlength="127" autocomplete="off"></div></div>
           <div class="form-row"><label>状态</label><div class="field-wrap"><div id="mqttMsg" class="msg"></div></div></div>
-          <div class="form-row top" id="mqttLogRow">
+          <div class="form-row top" id="mqttLogRow" style="display:none;">
             <label>运行日志</label>
             <div class="field-wrap wide"><pre id="mqttLog" class="remote-log"></pre></div>
           </div>
@@ -378,7 +378,7 @@
           <div class="form-row"><label for="authPath">服务器路径</label><div class="field-wrap"><input type="text" id="authPath" maxlength="127" autocomplete="off"></div></div>
           <div class="form-row"><label for="authWhitelist">认证白名单</label><div class="field-wrap"><input type="text" id="authWhitelist" maxlength="799" autocomplete="off"><div id="authWhitelistKey" style="font-size:12px;color:#6b7f7b;margin-top:4px;"></div></div></div>
           <div class="form-row"><label>状态</label><div class="field-wrap"><div id="authMsg" class="msg"></div></div></div>
-          <div class="form-row top" id="authLogRow">
+          <div class="form-row top" id="authLogRow" style="display:none;">
             <label>运行日志</label>
             <div class="field-wrap wide"><pre id="authLog" class="remote-log"></pre></div>
           </div>

@@ -131,8 +131,13 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     } else {
       $("#remotePs").text("").hide();
     }
-    $("#remoteLog").text(r.log ? r.log : ti("remote_log_empty", "暂无输出"));
-    $("#remoteLogRow").show();
+    if (state === "running" || state === "starting") {
+      $("#remoteLog").text(r.log ? r.log : ti("remote_log_empty", "暂无输出"));
+      $("#remoteLogRow").show();
+    } else {
+      $("#remoteLog").text("");
+      $("#remoteLogRow").hide();
+    }
     $("#remoteNoteSzxf").text(ti("remote_note", "保存后立即启动或停止远控程序，并写入设备配置；重启后仍按“是否启用”自动运行。\n\n• 启用：连接下方填写的远控服务器。\n• 禁用：立即停止远控程序。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息（把随身 WiFi 变成定位器）。请仅使用可信服务器。")).toggle(!remo);
     $("#remoteNoteRemo").text(ti("remote_note_remo", "保存后写入设备配置并持久化，重启后生效。\n\n• 启用：设备按下方填写的服务器信息连接 DM 服务器。\n• 禁用：停止 DM 上报；晚期固件还会阻止其回退到内置服务器。\n• 服务器域名 / 路径 / 端口可留空，修改后请重启设备生效。\n\n注意：连接外部服务器存在安全与隐私风险，服务方可能下发限速指令、远程命令，甚至获取位置信息。请仅使用可信服务器。")).toggle(remo);
     scheduleStartPoll(state);
@@ -232,7 +237,13 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     } else {
       $("#mqttPs").text("").hide();
     }
-    $("#mqttLog").text(m.log ? m.log : ti("remote_log_empty", "暂无输出"));
+    if (st === "running") {
+      $("#mqttLog").text(m.log ? m.log : ti("remote_log_empty", "暂无输出"));
+      $("#mqttLogRow").show();
+    } else {
+      $("#mqttLog").text("");
+      $("#mqttLogRow").hide();
+    }
     $("#remoteNoteMqtt").text(ti("remote_note_mqtt", "保存后写入设备配置，并立即重启 MQTT 客户端（重启设备后仍保留）。\n\n• 启用：客户端连接下方填写的 MQTT 服务器并定期上报。\n• 禁用：立即停止客户端，开机后也不会运行。\n• 上报间隔单位为秒；上报表为 1-45 的编号，用英文逗号分隔。\n\n注意：MQTT 服务器可下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅使用可信服务器。"));
   }
 
@@ -339,7 +350,13 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     } else {
       $("#authEnforce").text(ti("remote_auth_enforce_off", "未开启（终端可正常上网）")).css("color", "#3f6b32");
     }
-    $("#authLog").text(m.log ? m.log : ti("remote_log_empty", "暂无输出"));
+    if (st === "running") {
+      $("#authLog").text(m.log ? m.log : ti("remote_log_empty", "暂无输出"));
+      $("#authLogRow").show();
+    } else {
+      $("#authLog").text("");
+      $("#authLogRow").hide();
+    }
     $("#remoteNoteAuth").text(ti("remote_note_auth", "保存后写入设备配置，并立即重启二次认证程序（重启设备后仍保留）。\n\n• 启用：未认证的终端需在认证页面完成短信认证后才能上网。\n• 禁用：立即停止认证程序，所有终端可正常上网。\n• 认证服务器地址为 http://服务器/路径；白名单填写可直接上网的 MAC 地址，多个地址用分号分隔（如 AA-BB-CC-DD-EE-FF）。\n\n注意：二次认证会连接外部服务器，并可能拦截未认证终端的网络访问，请谨慎配置。"));
   }
 

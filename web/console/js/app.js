@@ -1389,9 +1389,14 @@
         elPs.textContent = "";
         elPs.style.display = "none";
       }
-      elLog.textContent = r.log ? r.log : "暂无输出";
       var elLogRow = $("remoteLogRow");
-      if (elLogRow) { elLogRow.style.display = ""; }
+      if (st === "running" || st === "starting") {
+        elLog.textContent = r.log ? r.log : "暂无输出";
+        if (elLogRow) { elLogRow.style.display = ""; }
+      } else {
+        elLog.textContent = "";
+        if (elLogRow) { elLogRow.style.display = "none"; }
+      }
       var elNote = $("remoteNote");
       if (elNote) {
         elNote.textContent = remo
@@ -1451,7 +1456,14 @@
       elPs.textContent = "";
       elPs.style.display = "none";
     }
-    $("mqttLog").textContent = m.log ? m.log : "暂无输出";
+    var mqttRow = $("mqttLogRow");
+    if ((m.state || "stopped") === "running") {
+      $("mqttLog").textContent = m.log ? m.log : "暂无输出";
+      if (mqttRow) { mqttRow.style.display = ""; }
+    } else {
+      $("mqttLog").textContent = "";
+      if (mqttRow) { mqttRow.style.display = "none"; }
+    }
     var note = $("mqttNote");
     if (note) {
       note.textContent = "保存后写入设备配置，并立即重启 MQTT 客户端（重启设备后仍保留）。\n\n• 启用：客户端连接下方填写的 MQTT 服务器并定期上报。\n• 禁用：立即停止客户端，开机后也不会运行。\n• 上报间隔单位为秒；上报表为 1-45 的编号，用英文逗号分隔。\n\n注意：MQTT 服务器可下发限速、短信、VPN、白名单、重启/关机、恢复出厂等远程指令，存在安全与隐私风险，请仅使用可信服务器。";
@@ -1581,7 +1593,14 @@
       elEnf.textContent = "未开启（终端可正常上网）";
       elEnf.style.color = "#3f6b32";
     }
-    $("authLog").textContent = m.log ? m.log : "暂无输出";
+    var authRow = $("authLogRow");
+    if ((m.state || "stopped") === "running") {
+      $("authLog").textContent = m.log ? m.log : "暂无输出";
+      if (authRow) { authRow.style.display = ""; }
+    } else {
+      $("authLog").textContent = "";
+      if (authRow) { authRow.style.display = "none"; }
+    }
     var note = $("authNote");
     if (note) {
       note.textContent = "保存后写入设备配置，并立即重启二次认证程序（重启设备后仍保留）。\n\n• 启用：未认证的终端需在认证页面完成短信认证后才能上网。\n• 禁用：立即停止认证程序，所有终端可正常上网。\n• 认证服务器地址为 http://服务器/路径；白名单填写可直接上网的 MAC 地址，多个地址用分号分隔（如 AA-BB-CC-DD-EE-FF）。\n\n注意：二次认证会连接外部服务器，并可能拦截未认证终端的网络访问，请谨慎配置。";
@@ -1637,8 +1656,48 @@
   if ($("btnAuthRefresh")) { $("btnAuthRefresh").addEventListener("click", function () { refreshAuth(true); }); }
   if ($("btnAuthSave")) { $("btnAuthSave").addEventListener("click", saveAuth); }
 
+  /* Collapse all help notes by default; click the "?" bar to expand. */
+  function setupHelpCollapse() {
+    var notes = document.querySelectorAll(".form-note");
+    for (var i = 0; i < notes.length; i++) {
+      var note = notes[i];
+      if (note.getAttribute("data-help-ready") === "1") { continue; }
+      var body = document.createElement("div");
+      body.className = "help-body";
+      var kids = Array.prototype.slice.call(note.childNodes);
+      for (var k = 0; k < kids.length; k++) {
+        var n = kids[k];
+        if (n.nodeType === 1 && n.className && n.className.indexOf("help-icon") >= 0) {
+          if (n.parentNode === note) { note.removeChild(n); }
+          continue;
+        }
+        body.appendChild(n);
+      }
+      var bar = document.createElement("div");
+      bar.className = "help-bar";
+      var ic = document.createElement("span");
+      ic.className = "help-icon";
+      ic.textContent = "?";
+      bar.appendChild(ic);
+      var lbl = document.createElement("span");
+      lbl.className = "help-label";
+      lbl.textContent = "查看帮助";
+      bar.appendChild(lbl);
+      note.appendChild(bar);
+      note.appendChild(body);
+      note.setAttribute("data-help-ready", "1");
+      (function (nt, textEl) {
+        nt.querySelector(".help-bar").addEventListener("click", function () {
+          nt.classList.toggle("open");
+          textEl.textContent = nt.classList.contains("open") ? "收起帮助" : "查看帮助";
+        });
+      })(note, lbl);
+    }
+  }
+
   /* ---------- init ---------- */
   function init() {
+    setupHelpCollapse();
     renderDebugQuick();
     updateNetLabel();
     applyLoginCfg(loginCfg);

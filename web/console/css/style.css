@@ -324,23 +324,41 @@ textarea {
 .center { text-align: center; }
 
 .form-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  display: block;
   margin-top: 18px;
-  padding: 10px 12px;
-  background: var(--theme-soft);
+  padding: 0;
+  background: transparent;
   border-radius: 3px;
   font-size: 12px;
   color: #4f6f6b;
   line-height: 20px;
 }
-.form-note > div { white-space: pre-line; }
+.help-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--theme-soft);
+  border-radius: 3px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.form-note.open .help-bar { border-radius: 3px 3px 0 0; }
+.help-label { font-size: 12px; color: #4f6f6b; }
+.help-body {
+  display: none;
+  padding: 10px 12px;
+  background: var(--theme-soft);
+  border-radius: 0 0 3px 3px;
+  white-space: pre-line;
+}
+.form-note.open .help-body { display: block; }
+.help-body > div, .help-body .note-col { white-space: pre-line; }
 .help-icon {
   flex: none;
   width: 18px;
   height: 18px;
-  margin-top: 1px;
   border-radius: 50%;
   background: var(--theme);
   color: #fff;

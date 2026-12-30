@@ -105,6 +105,11 @@ int parse_band_list(const char *list, int *w, int nw) {
     return cnt > 0 ? 0 : -1;
 }
 
+/* Default "all LTE bands" mask returned by AT+ZLTEBAND? on some xinxun
+ * firmwares even when no band lock is active:
+ * B1,B2,B3,B4,B5,B7,B8,B12,B13,B17,B20,B25,B26,B28,B34,B38,B39,B40,B41,B66 */
+static const int band_all_lte_mask[9] = { 0xDF, 0x18, 0x09, 0x0B, 0xE2, 0x01, 0x00, 0x00, 0x02 };
+
 int read_band_all(char *support, int ssz, char *locked, int lsz, char *reside, int rsz) {
     char val[128];
     int w[9];
@@ -113,7 +118,8 @@ int read_band_all(char *support, int ssz, char *locked, int lsz, char *reside, i
     if (format_band_list(w, 9, support, ssz) < 0) return -1;
     if (read_at_value("AT+ZLTEBAND?", "+ZLTEBAND:", val, (int)sizeof(val)) < 0) return -1;
     if (parse_band_words(val, w, 9) < 0) return -1;
-    if (format_band_list(w, 9, locked, lsz) < 0) return -1;
+    if (memcmp(w, band_all_lte_mask, (unsigned)sizeof(w)) == 0) locked[0] = 0;
+    else if (format_band_list(w, 9, locked, lsz) < 0) return -1;
     if (read_at_value("AT+ZBAND?", "+ZBAND:", reside, rsz) < 0) reside[0] = 0;
     return 0;
 }
