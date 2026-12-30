@@ -88,7 +88,7 @@
 
 | 路径 | 职责 |
 |---|---|
-| `installer/src/Z39WebInstaller.cs` | Windows 安装器（.NET Framework 3.5 WinForms，深青主题界面 + 安装过程实时日志流 + CLI 模式 + 多设备按 IMEI 选择 + 无线 ADB 扫描（无 USB ADB 设备时枚举本机网卡默认网关的 5555 端口并 adb connect）+ 在线版本更新检查；发现新版本时拒绝安装并引导前往 GitHub Releases） |
+| `installer/src/Z39WebInstaller.cs` | Windows 安装器（.NET Framework 3.5 WinForms，深青主题界面 + 安装过程实时日志流 + CLI 模式 + 多设备按 IMEI 选择 + 无线 ADB 扫描（无 USB ADB 设备时枚举本机网卡默认网关的 5555 端口并 adb connect）+ AT 串口后门唤醒（USB/无线均不可用时弹窗选择 AT 串口，探测 rkill/zkill 后发送 adb tcp.port 与 adbd 唤醒命令）+ 在线版本更新检查；发现新版本时拒绝安装并引导前往 GitHub Releases） |
 | `version` | 项目/安装器版本号（无扩展名，如 `1.0.2`）；`installer/build.sh` 据此生成 `src/BuildInfo.g.cs`，安装器启动时拉取仓库远端 `version` 比对是否有新版本，远端更高时禁止当前版本安装并提示前往 GitHub Releases 下载新版本 |
 | `installer/build.sh` | 读取根目录 `version`、编译安装器并组装 `installer/dist/`（`payload/bin`、`payload/web/{hook,console}`、`adb/`） |
 | `installer/README.md` | 安装器发布结构、命令行与界面说明 |

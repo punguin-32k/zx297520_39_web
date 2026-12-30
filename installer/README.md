@@ -5,6 +5,9 @@
 
 连接设备：优先使用 USB ADB 设备；点击「连接设备」（以及命令行 `--auto-detect` / `--auto-install` / `--auto-uninstall`）时若未发现 USB 连接的 ADB 设备，则枚举本机活动网卡的 IPv4 默认网关并探测 `<网关>:5555`，端口开放时执行 `adb connect <网关>:5555` 后重新枚举设备（日志逐条输出检测到的网关、端口探测与连接结果；例如 MZ32W 的网关地址 192.168.100.1 会尝试 192.168.100.1:5555）。
 
+AT 后门唤醒（最后手段）：当 USB ADB 与无线 ADB 均未连接且系统存在串口时，安装器会列出本机串口（例如 `COM9 · AT Interface · ZXIC`，需要已安装 ZXIC/展锐 AT 驱动），GUI 弹出与多 ADB 设备选择同样式的串口选择弹窗（默认预选 AT Interface 串口），CLI 自动选择 AT 口。随后以 115200 8N1 打开串口发送 `at+rkill=99999999` 询问：返回 `OK` 判定为中早期 REMO 使用 `rkill`；返回 ERROR/CME ERROR 时再探测 `at+zkill=99999999`，成功则判定新版本使用 `zkill`。确定后依次发送：
+`at+<rkill|zkill>='foo;nv set persist.adb.tcp.port 5555'`、`at+<rkill|zkill>='foo;nv set service.adb.tcp.port 5555'`、`at+<rkill|zkill>=foo;adbd &`，然后轮询本机网关 5555 端口并重新 `adb connect`、枚举设备继续检测/安装。
+
 ## 发布目录结构
 
 ```

@@ -23,6 +23,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Ports;
+using System.Management;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Net;
@@ -119,6 +121,80 @@ namespace Z39Web
             string local = Path.Combine(Path.Combine(BaseDir, "adb"), "adb.exe");
             if (File.Exists(local)) { return local; }
             return "adb.exe";
+        }
+
+        static int ComNumber(string p)
+        {
+            if (p == null) { return 99999; }
+            string s = p.ToUpperInvariant();
+            if (s.StartsWith("COM"))
+            {
+                int v;
+                if (int.TryParse(s.Substring(3), out v)) { return v; }
+            }
+            return 99999;
+        }
+
+        // Enumerate local serial ports with friendly names from Win32_PnPEntity (COM9 · AT Interface · ZXIC etc.).
+        public static List<SerialPortInfo> GetSerialPorts()
+        {
+            List<SerialPortInfo> result = new List<SerialPortInfo>();
+            Dictionary<string, string> desc = new Dictionary<string, string>();
+            Dictionary<string, string> manu = new Dictionary<string, string>();
+            try
+            {
+                using (ManagementObjectSearcher searcher = new ManagementObjectSearcher("SELECT Name, Manufacturer FROM Win32_PnPEntity WHERE Name LIKE '%(COM%'"))
+                using (ManagementObjectCollection col = searcher.Get())
+                {
+                    foreach (ManagementObject mo in col)
+                    {
+                        string name = Convert.ToString(mo["Name"]);
+                        if (string.IsNullOrEmpty(name)) { continue; }
+                        int a = name.LastIndexOf("(COM", StringComparison.OrdinalIgnoreCase);
+                        int b = a >= 0 ? name.IndexOf(')', a) : -1;
+                        if (a < 0 || b <= a) { continue; }
+                        string port = name.Substring(a + 1, b - a - 1).Trim();
+                        desc[port] = name.Substring(0, a).Trim();
+                        try { manu[port] = Convert.ToString(mo["Manufacturer"]) ?? ""; } catch { manu[port] = ""; }
+                    }
+                }
+            }
+            catch { }
+            string[] names;
+            try { names = SerialPort.GetPortNames(); } catch { names = new string[0]; }
+            List<string> uniq = new List<string>();
+            foreach (string n in names)
+            {
+                if (!string.IsNullOrEmpty(n) && !uniq.Contains(n)) { uniq.Add(n); }
+            }
+            uniq.Sort(delegate(string x, string y)
+            {
+                int nx = ComNumber(x), ny = ComNumber(y);
+                if (nx != ny) { return nx.CompareTo(ny); }
+                return string.CompareOrdinal(x, y);
+            });
+            foreach (string p in uniq)
+            {
+                SerialPortInfo info = new SerialPortInfo();
+                info.PortName = p;
+                if (desc.ContainsKey(p)) { info.Description = desc[p]; }
+                if (manu.ContainsKey(p)) { info.Manufacturer = manu[p]; }
+                result.Add(info);
+            }
+            return result;
+        }
+
+        public static int PreferAtPortIndex(List<SerialPortInfo> ports)
+        {
+            if (ports == null) { return -1; }
+            for (int i = 0; i < ports.Count; i++) { if (ports[i].LooksLikeAtPort()) { return i; } }
+            return ports.Count > 0 ? 0 : -1;
+        }
+
+        public static string OneLine(string s)
+        {
+            if (s == null) { return ""; }
+            return s.Replace("\0", "").Replace("\r", " ").Replace("\n", " ").Trim();
         }
 
         // IPv4 default gateways of the local computer's active NICs (for wireless ADB scanning).
@@ -254,6 +330,34 @@ namespace Z39Web
         public string Imei = "";
     }
 
+    public class SerialPortInfo
+    {
+        public string PortName = "";
+        public string Description = "";
+        public string Manufacturer = "";
+        public string DisplayLine()
+        {
+            string s = PortName;
+            if (!string.IsNullOrEmpty(Description)) { s += " · " + Description; }
+            if (!string.IsNullOrEmpty(Manufacturer)) { s += " · " + Manufacturer; }
+            return s;
+        }
+        public string ExtraText()
+        {
+            string s = Description ?? "";
+            if (!string.IsNullOrEmpty(Manufacturer)) { s += (s.Length > 0 ? " · " : "") + Manufacturer; }
+            if (s.Length == 0) { s = "串口设备"; }
+            return s;
+        }
+        public bool LooksLikeAtPort()
+        {
+            string s = (" " + (Description ?? "") + " " + (Manufacturer ?? "") + " ").ToUpperInvariant();
+            return s.IndexOf("AT INTERFACE") >= 0 || s.IndexOf(" AT ") >= 0 || s.IndexOf("ZXIC") >= 0
+                || s.IndexOf("ZTE") >= 0 || s.IndexOf("19D2") >= 0 || s.IndexOf("SPREADTRUM") >= 0
+                || s.IndexOf("UNISOC") >= 0 || s.IndexOf("DIAG") >= 0 || s.IndexOf("MODEM") >= 0;
+        }
+    }
+
     public class Session
     {
         public string AdbPath;
@@ -377,6 +481,140 @@ namespace Z39Web
             return connected;
         }
 
+        static string SerialAt(SerialPort sp, string cmd, int timeoutMs)
+        {
+            StringBuilder sb = new StringBuilder();
+            try { sp.DiscardInBuffer(); } catch { }
+            try { sp.Write(cmd + "\r\n"); }
+            catch (Exception ex) { return "[write error] " + ex.Message; }
+            DateTime end = DateTime.Now.AddMilliseconds(timeoutMs);
+            while (DateTime.Now < end)
+            {
+                try
+                {
+                    string chunk = sp.ReadExisting();
+                    if (chunk.Length > 0)
+                    {
+                        sb.Append(chunk);
+                        string cur = sb.ToString();
+                        if (cur.IndexOf("OK", StringComparison.OrdinalIgnoreCase) >= 0
+                            || cur.IndexOf("ERROR", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            Thread.Sleep(50);
+                            try { sb.Append(sp.ReadExisting()); } catch { }
+                            break;
+                        }
+                    }
+                }
+                catch { }
+                Thread.Sleep(30);
+            }
+            return sb.ToString();
+        }
+
+        // Last-resort adbd wake through the AT port (rkill on early/middle REMO, zkill on late REMO).
+        // Probe: at+rkill=99999999 -> OK means rkill; ERROR/CME ERROR means zkill.
+        public bool WakeAdbdViaSerial(string portName, Action<string> log)
+        {
+            Action<string> say = delegate(string s)
+            {
+                if (log != null) { log(s); } else { Say(s); }
+            };
+            SerialPort sp = null;
+            try
+            {
+                sp = new SerialPort(portName, 115200, Parity.None, 8, StopBits.One);
+                sp.Handshake = Handshake.None;
+                sp.ReadTimeout = 300;
+                sp.WriteTimeout = 1500;
+                sp.Encoding = Encoding.ASCII;
+                try { sp.DtrEnable = true; sp.RtsEnable = true; } catch { }
+                sp.Open();
+                Thread.Sleep(150);
+                say("AT 唤醒: 已打开串口 " + portName + " (115200 8N1)");
+                string probe = SerialAt(sp, "at+rkill=99999999", 1500);
+                say("AT 探测: at+rkill=99999999 -> " + Tools.OneLine(probe));
+                string verb;
+                bool rkillOk = probe.IndexOf("ERROR", StringComparison.OrdinalIgnoreCase) < 0
+                    && probe.IndexOf("OK", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (rkillOk)
+                {
+                    verb = "rkill";
+                }
+                else
+                {
+                    verb = "zkill";
+                    string probe2 = SerialAt(sp, "at+zkill=99999999", 1500);
+                    say("AT 探测: at+zkill=99999999 -> " + Tools.OneLine(probe2));
+                    bool zkillOk = probe2.IndexOf("ERROR", StringComparison.OrdinalIgnoreCase) < 0
+                        && probe2.IndexOf("OK", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!zkillOk)
+                    {
+                        say("AT 唤醒: rkill/zkill 询问均无有效响应，无法确定可用的后门命令");
+                        return false;
+                    }
+                }
+                say("AT 唤醒: 判定使用 at+" + verb + " 后门命令");
+                string q = "'";
+                string[] cmds = new string[]
+                {
+                    "at+" + verb + "=" + q + "foo;nv set persist.adb.tcp.port 5555" + q,
+                    "at+" + verb + "=" + q + "foo;nv set service.adb.tcp.port 5555" + q,
+                    "at+" + verb + "=foo;adbd &"
+                };
+                for (int i = 0; i < cmds.Length; i++)
+                {
+                    string r = SerialAt(sp, cmds[i], 1800);
+                    say("AT 发送: " + cmds[i] + " -> " + Tools.OneLine(r));
+                    Thread.Sleep(120);
+                }
+                say("AT 唤醒: 命令已发送，adbd 正在重新启动");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                say("AT 唤醒失败: " + ex.Message);
+                return false;
+            }
+            finally
+            {
+                if (sp != null)
+                {
+                    try { if (sp.IsOpen) { sp.Close(); } } catch { }
+                    try { sp.Dispose(); } catch { }
+                }
+            }
+        }
+
+        // Poll the local NIC gateways on TCP 5555 until adbd comes up after the AT wake.
+        public bool WaitForGatewayPort5555(Action<string> log, int timeoutMs)
+        {
+            Action<string> say = delegate(string s)
+            {
+                if (log != null) { log(s); } else { Say(s); }
+            };
+            List<string> gws = Tools.GetGatewayIPs();
+            if (gws.Count == 0) { return false; }
+            DateTime end = DateTime.Now.AddMilliseconds(timeoutMs);
+            bool announced = false;
+            while (true)
+            {
+                for (int i = 0; i < gws.Count; i++)
+                {
+                    if (Tools.TcpPortOpen(gws[i], 5555, 350)) { return true; }
+                }
+                if (DateTime.Now >= end) { break; }
+                if (!announced)
+                {
+                    say("AT 唤醒: 等待网关端口 5555 就绪...");
+                    announced = true;
+                }
+                Thread.Sleep(400);
+            }
+            say("AT 唤醒: 等待网关端口 5555 超时");
+            return false;
+        }
+
         static bool AllDigits(string s)
         {
             if (s == null || s.Length < 10) { return false; }
@@ -397,6 +635,26 @@ namespace Z39Web
                 Say("未找到 USB 连接的 ADB 设备，开始扫描本机网卡网关端口 5555...");
                 ScanWirelessGateways(null);
                 devs = ListDevices(out raw);
+            }
+            if (devs.Count == 0)
+            {
+                List<SerialPortInfo> ports = Tools.GetSerialPorts();
+                if (ports.Count > 0)
+                {
+                    int pi = Tools.PreferAtPortIndex(ports);
+                    SerialPortInfo sp = ports[pi >= 0 ? pi : 0];
+                    Say("USB ADB 与无线 ADB 均未连接，尝试通过串口 " + sp.DisplayLine() + " 执行 AT 后门唤醒（最后手段）...");
+                    if (WakeAdbdViaSerial(sp.PortName, null) && WaitForGatewayPort5555(null, 8000))
+                    {
+                        Thread.Sleep(300);
+                        ScanWirelessGateways(null);
+                        devs = ListDevices(out raw);
+                    }
+                }
+                else
+                {
+                    Say("USB ADB 与无线 ADB 均未连接，且未检测到可用串口，跳过 AT 后门唤醒");
+                }
             }
             if (devs.Count == 0)
             {
@@ -1440,6 +1698,125 @@ namespace Z39Web
         }
     }
 
+    public class SerialPortSelectDialog : Form
+    {
+        public SerialPortInfo Selected = null;
+        List<SerialPortInfo> ports;
+        List<DeviceChoice> rows = new List<DeviceChoice>();
+        int selectedIndex = 0;
+
+        public SerialPortSelectDialog(List<SerialPortInfo> items)
+        {
+            ports = items;
+            this.Text = "选择 AT 串口";
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+            this.ShowInTaskbar = false;
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Color.White;
+            this.Font = new Font("Microsoft YaHei", 9f);
+            this.DoubleBuffered = true;
+            this.KeyPreview = true;
+            int W = 500;
+            int n = items.Count;
+            int listTop = 84;
+            int fullH = n * 50 - 8;
+            int listH = fullH > 248 ? 248 : fullH;
+            int clientH = listTop + listH + 18 + 36 + 22;
+            this.ClientSize = new Size(W, clientH);
+
+            Label head = new Label();
+            head.Text = "检测到" + n + "个串口，请选择设备的 AT 串口";
+            head.Font = new Font("Microsoft YaHei", 12.5f, FontStyle.Bold);
+            head.ForeColor = Color.FromArgb(27, 95, 90);
+            head.AutoSize = false;
+            head.Bounds = new Rectangle(24, 20, W - 48, 30);
+            this.Controls.Add(head);
+
+            Label tip = new Label();
+            tip.Text = "用于通过 AT 后门唤醒 adbd，请选择 AT Interface 对应的 COM 口";
+            tip.Font = new Font("Microsoft YaHei", 9f);
+            tip.ForeColor = Color.FromArgb(122, 157, 153);
+            tip.AutoSize = true;
+            tip.Location = new Point(24, 54);
+            this.Controls.Add(tip);
+
+            Panel listWrap = new Panel();
+            listWrap.Location = new Point(24, listTop);
+            listWrap.Size = new Size(W - 48, listH);
+            listWrap.BackColor = Color.White;
+            listWrap.AutoScroll = fullH > 248;
+            this.Controls.Add(listWrap);
+
+            int prefer = Tools.PreferAtPortIndex(items);
+            if (prefer < 0) { prefer = 0; }
+            selectedIndex = prefer;
+            int rowW = (fullH > 248) ? (W - 48 - 22) : (W - 48 - 6);
+            for (int i = 0; i < n; i++)
+            {
+                int idx = i;
+                DeviceChoice row = new DeviceChoice();
+                row.TitleText = items[i].PortName;
+                row.Serial = items[i].ExtraText();
+                row.UnknownImei = false;
+                row.Bounds = new Rectangle(0, i * 50, rowW, 42);
+                row.Checked = (i == selectedIndex);
+                row.Click += delegate(object s, EventArgs e) { SelectRow(idx); };
+                row.DoubleClick += delegate(object s, EventArgs e) { SelectRow(idx); Accept(); };
+                listWrap.Controls.Add(row);
+                rows.Add(row);
+            }
+
+            ModernButton btnCancel = new ModernButton();
+            btnCancel.Text = "取消";
+            btnCancel.Bounds = new Rectangle(W - 24 - 84, clientH - 22 - 36, 84, 36);
+            btnCancel.Click += delegate(object s, EventArgs e) { this.DialogResult = DialogResult.Cancel; };
+            this.Controls.Add(btnCancel);
+
+            ModernButton btnOk = new ModernButton();
+            btnOk.Text = "唤醒";
+            btnOk.Primary = true;
+            btnOk.Bounds = new Rectangle(W - 24 - 84 - 10 - 90, clientH - 22 - 36, 90, 36);
+            btnOk.Click += delegate(object s, EventArgs e) { Accept(); };
+            this.Controls.Add(btnOk);
+        }
+
+        void SelectRow(int idx)
+        {
+            selectedIndex = idx;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                rows[i].Checked = (i == idx);
+                rows[i].Invalidate();
+            }
+        }
+
+        void Accept()
+        {
+            if (selectedIndex < 0 || selectedIndex >= ports.Count) { return; }
+            SerialPortInfo p = new SerialPortInfo();
+            p.PortName = ports[selectedIndex].PortName;
+            p.Description = ports[selectedIndex].Description;
+            p.Manufacturer = ports[selectedIndex].Manufacturer;
+            Selected = p;
+            this.DialogResult = DialogResult.OK;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(57, 197, 187))) { e.Graphics.FillRectangle(b, 0, 0, Width, 4); }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { this.DialogResult = DialogResult.Cancel; e.Handled = true; }
+            else if (e.KeyCode == Keys.Enter) { Accept(); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+    }
+
     public class AboutDialog : Form
     {
         public AboutDialog()
@@ -1916,6 +2293,50 @@ namespace Z39Web
                     }
                     if (devs.Count == 0)
                     {
+                        List<SerialPortInfo> sport = Tools.GetSerialPorts();
+                        if (sport.Count == 0)
+                        {
+                            if (showLog) { AppendLog("USB ADB 与无线 ADB 均未连接，且未检测到可用串口，跳过 AT 后门唤醒"); }
+                        }
+                        else
+                        {
+                            if (showLog) { AppendLog("USB ADB 与无线 ADB 均未连接，检测到 " + sport.Count + " 个串口，尝试通过 AT 后门唤醒 adbd（最后手段）..."); }
+                            SerialPortInfo chosenPort = null;
+                            this.Invoke(new MethodInvoker(delegate
+                            {
+                                using (SerialPortSelectDialog dlg = new SerialPortSelectDialog(sport))
+                                {
+                                    if (dlg.ShowDialog(this) == DialogResult.OK) { chosenPort = dlg.Selected; }
+                                }
+                            }));
+                            if (chosenPort == null)
+                            {
+                                if (showLog) { AppendLog("已取消串口选择，跳过 AT 后门唤醒"); }
+                            }
+                            else
+                            {
+                                if (showLog) { AppendLog("已选择串口: " + chosenPort.DisplayLine()); }
+                                bool sent = session.WakeAdbdViaSerial(chosenPort.PortName, delegate(string sl)
+                                {
+                                    if (showLog) { AppendLog(sl); }
+                                });
+                                if (sent && session.WaitForGatewayPort5555(delegate(string sl)
+                                {
+                                    if (showLog) { AppendLog(sl); }
+                                }, 8000))
+                                {
+                                    Thread.Sleep(300);
+                                    session.ScanWirelessGateways(delegate(string sl)
+                                    {
+                                        if (showLog) { AppendLog(sl); }
+                                    });
+                                    devs = session.ListDeviceInfos(out raw);
+                                }
+                            }
+                        }
+                    }
+                    if (devs.Count == 0)
+                    {
                         string msg = "未找到处于 device 状态的 ADB 设备。\n请确认已安装 ADB 驱动、设备已开启 ADB 调试，或设备已开启无线 ADB（本机网卡网关端口 5555 可达）。";
                         if (showLog) { AppendLog("检测失败：" + msg); }
                         this.Invoke(new MethodInvoker(delegate
@@ -2180,6 +2601,11 @@ namespace Z39Web
             sb.AppendLine("  --auto-uninstall   uninstall / restore stock files");
             sb.AppendLine("  Wireless ADB: when no USB ADB device is found, scans the IPv4 default");
             sb.AppendLine("  gateways of local NICs on TCP 5555 and runs adb connect <gateway>:5555.");
+            sb.AppendLine("  AT wake (last resort): if neither USB nor wireless ADB is available and a");
+            sb.AppendLine("  serial AT port exists, probes at+rkill=99999999 (OK => rkill, error => zkill),");
+            sb.AppendLine("  sends the nv set persist/service.adb.tcp.port=5555 + 'adbd &' backdoor commands,");
+            sb.AppendLine("  then waits for TCP 5555 and connects. In the GUI a serial port chooser is shown;");
+            sb.AppendLine("  the CLI auto-selects the AT Interface port.");
             sb.AppendLine();
             foreach (string l in Tools.LicenseLines) { sb.AppendLine(l); }
             string text = sb.ToString();
