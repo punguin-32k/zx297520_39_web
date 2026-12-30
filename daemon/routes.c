@@ -388,8 +388,10 @@ void handle_client(int cfd, const char *client_ip) {
         }
         if (seq(en, "0") != 0 && seq(en, "1") != 0) { send_err(cfd, "invalid_enabled"); sys_close(cfd); return; }
         if (mode == REMOTE_MODE_REMO) {
-            if (!lp_text_valid(name, 127, 0) || sfind(name, " ") >= 0) { send_err(cfd, "invalid_server_name"); sys_close(cfd); return; }
-            if (!lp_text_valid(uri, 127, 0) || sfind(uri, " ") >= 0) { send_err(cfd, "invalid_uri"); sys_close(cfd); return; }
+            /* REMO allows empty host / path / port (written as empty to NV);
+             * zte_ufi falls back or fails DM init itself when they are empty */
+            if (!lp_text_valid(name, 127, 1) || sfind(name, " ") >= 0) { send_err(cfd, "invalid_server_name"); sys_close(cfd); return; }
+            if (!lp_text_valid(uri, 127, 1) || sfind(uri, " ") >= 0) { send_err(cfd, "invalid_uri"); sys_close(cfd); return; }
         } else {
             if (!lp_text_valid(name, 128, 0) || sfind(name, " ") >= 0) { send_err(cfd, "invalid_server_name"); sys_close(cfd); return; }
             if (!lp_text_valid(uri, 160, 0) || sfind(uri, " ") >= 0) { send_err(cfd, "invalid_uri"); sys_close(cfd); return; }

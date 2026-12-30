@@ -136,8 +136,8 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     var name = $.trim($("#remoteName").val());
     var uri = $.trim($("#remoteUri").val());
     var port = $.trim($("#remotePort").val());
-    if (!name) { showMsg(ti("remote_invalid_name", "请输入服务器域名"), false); return; }
-    if (!uri) { showMsg(ti("remote_invalid_uri", "请输入服务器地址"), false); return; }
+    if (!name && curMode !== "remo") { showMsg(ti("remote_invalid_name", "请输入服务器域名"), false); return; }
+    if (!uri && curMode !== "remo") { showMsg(ti("remote_invalid_uri", "请输入服务器地址"), false); return; }
     if (port) {
       if (!/^[0-9]{1,5}$/.test(port) || parseInt(port, 10) < 1 || parseInt(port, 10) > 65535) {
         showMsg(ti("remote_invalid_port", "端口必须为 1-65535 的数字"), false); return;

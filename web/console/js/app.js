@@ -1399,8 +1399,8 @@
     var name = String($("remoteName").value || "").replace(/^\s+|\s+$/g, "");
     var uri = String($("remoteUri").value || "").replace(/^\s+|\s+$/g, "");
     var port = String($("remotePort").value || "").replace(/^\s+|\s+$/g, "");
-    if (!name) { remoteMsg("请输入服务器域名", false); return; }
-    if (!uri) { remoteMsg("请输入服务器地址", false); return; }
+    if (!name && state.remoteMode !== "remo") { remoteMsg("请输入服务器域名", false); return; }
+    if (!uri && state.remoteMode !== "remo") { remoteMsg("请输入服务器地址", false); return; }
     if (port) {
       if (!/^[0-9]{1,5}$/.test(port) || parseInt(port, 10) < 1 || parseInt(port, 10) > 65535) { remoteMsg("端口必须为 1-65535 的数字", false); return; }
     } else if (state.remoteMode !== "remo") {
