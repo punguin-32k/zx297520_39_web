@@ -87,9 +87,9 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     var remo = r.mode === "remo";
     curMode = r.mode ? String(r.mode) : "";
     if (r.available) {
-      $("#remoteProgram").text(remo ? ti("remote_prog_remo", "DM 服务可用（由 zte_ufi 提供）") : ti("remote_prog_ok", "远控程序可用，当前远控受到支持")).css("color", "#3f6b32");
+      $("#remoteProgram").text(remo ? ti("remote_prog_remo", "DM 服务可用") : ti("remote_prog_ok", "远控程序可用，当前远控受到支持")).css("color", "#3f6b32");
     } else {
-      $("#remoteProgram").text(remo ? ti("remote_prog_remo_missing", "未找到 zte_ufi，当前固件不支持 DM") : ti("remote_prog_missing", "远控文件不存在")).css("color", "#9b3d2e");
+      $("#remoteProgram").text(remo ? ti("remote_prog_remo_missing", "未找到 DM 服务程序，当前固件不支持 DM") : ti("remote_prog_missing", "远控文件不存在")).css("color", "#9b3d2e");
     }
     $("#remoteEnabled").val(r.enabled ? "1" : "0");
     $("#remoteName").val(r.server_name || "").attr("maxlength", remo ? 127 : 128);
@@ -111,7 +111,7 @@ define(["jquery", "knockout", "set", "service"], function ($, ko, set, service) 
     $("#remoteLog").text(r.log ? r.log : ti("remote_log_empty", "暂无输出"));
     $("#remoteLogRow").toggle(!remo);
     $("#remoteNoteSzxf").text(ti("remote_note", "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。")).toggle(!remo);
-    $("#remoteNoteRemo").text(ti("remote_note_remo", "保存后写入 NV（remo_dm_switch、remo_dm_main_enable、remo_dm_request_host、remo_dm_request_path、remo_dm_request_port）并持久化；DM 服务内置于 zte_ufi，按“是否启用”在设备重启后启动或停止。")).toggle(remo);
+    $("#remoteNoteRemo").text(ti("remote_note_remo", "保存后写入 NV（remo_dm_switch、remo_dm_main_enable、remo_dm_request_host、remo_dm_request_path、remo_dm_request_port）并持久化；旧版固件的 DM 服务内置于 zte_ufi，新版固件由 zte_mifi / zte_cpe / zte_dm 等提供（外部 remo_dm_main 存在时由 /etc/rc 启动），按“是否启用”在设备重启后启动或停止。")).toggle(remo);
     scheduleStartPoll(state);
   }
 

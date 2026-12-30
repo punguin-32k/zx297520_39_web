@@ -337,7 +337,10 @@ namespace Z39Web
             Shell(Dev.Serial, "nv get remo_board_sn", out o);
             string remoSn = FirstLine(o);
             Shell(Dev.Serial, "[ -d /etc_ro/web/tmpl ] && echo REMO_WEB_YES || echo REMO_WEB_NO", out o);
-            Dev.IsRemo = !Dev.IsSzxf && (remoSn.Length > 0 || o.IndexOf("REMO_WEB_YES") >= 0);
+            bool remoWeb = o.IndexOf("REMO_WEB_YES") >= 0;
+            Shell(Dev.Serial, "for p in /sbin/zte_ufi /bin/zte_ufi /sbin/zte_mifi /bin/zte_mifi /sbin/zte_cpe /bin/zte_cpe /sbin/zte_dm /bin/zte_dm; do [ -e \"$p\" ] && { echo REMO_HOST_YES; break; }; done", out o);
+            bool remoHost = o.IndexOf("REMO_HOST_YES") >= 0;
+            Dev.IsRemo = !Dev.IsSzxf && (remoSn.Length > 0 || remoWeb || remoHost);
             Dev.Sdk = Dev.IsSzxf ? "ZX297520 szxf SDK (zcgmi=SZXF)"
                 : (Dev.IsRemo ? "ZX297520 REMO/UFI SDK"
                 : (Dev.BandSelectionSdk ? "ZX297520 F231/band_selection SDK" : "ZX297520 MZ805 SDK"));

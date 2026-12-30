@@ -25,24 +25,88 @@
  *  - szxf (-o szxf): /bin/terminal_mgmt driven by
  *      terminal_mgmt_enable, TM_SERVER_NAME, URI_FIELD, TM_SERVER_PORT
  *    (started by /etc/rc when enabled; adopted by the pty supervisor).
- *  - remo (-o remo): the DM service built into zte_ufi:
- *      remo_dm_switch        documented DM switch (1=on, 0=off)
- *      remo_dm_main_enable   checked by the zte_ufi DM thread at boot:
- *                            anything other than "1" starts the DM main loop,
- *                            so it is written as 0=enabled / 1=disabled
- *      remo_dm_request_host  DM server domain
- *      remo_dm_request_path  DM server path
- *      remo_dm_request_port  DM server port
- *    The DM thread runs inside zte_ufi (SysV message queue key 5468) and
- *    (re)reads its configuration at boot, so changes take effect on reboot. */
+ *  - remo (-o remo): the REMO DM service. Two firmware generations exist:
+ *      old (e.g. zte_ufi): DM runs as a thread inside zte_ufi and reads
+ *        remo_dm_main_enable at boot; it starts unless the value is "1"
+ *        (default 0 means running). remo_dm_switch is not referenced by the
+ *        old binary, so it is written as 1/0 together with the inverted
+ *        remo_dm_main_enable (0=enabled / 1=disabled).
+ *      new (e.g. MZ32W / zte_mifi, zte_cpe, zte_dm): the host binary
+ *        references remo_dm_switch (e.g. remo_mtopt_read/write_dm_switch) and
+ *        /etc/rc starts /mnt/userdata/bin/remo_dm_main when
+ *        remo_dm_main_enable == "1". Here remo_dm_switch is authoritative
+ *        (1=enabled / 0=disabled), the value is mirrored to
+ *        /etc_rw/func_nv/remo_dm_switch (and host/path/port files), and
+ *        remo_dm_main_enable is set to 1 only when the external binary exists
+ *        (always 0 otherwise) so /etc/rc does not reset/reboot when absent.
+ *      remo_dm_request_host / remo_dm_request_path / remo_dm_request_port are
+ *      shared by both generations; changes take effect after a reboot. */
 
 #define REMO_DM_MSG_KEY 5468
+
+static const char *const REMO_BIN_PATHS[] = {
+    "/sbin/zte_ufi", "/bin/zte_ufi",
+    "/sbin/zte_mifi", "/bin/zte_mifi",
+    "/sbin/zte_cpe", "/bin/zte_cpe",
+    "/sbin/zte_dm", "/bin/zte_dm",
+    "/mnt/userdata/bin/remo_dm_main", "/mnt/userdata/bin/zte_dm",
+    0
+};
+
+static const char *const REMO_HOST_PROCS[] = { "zte_ufi", "zte_mifi", "zte_cpe", "zte_dm", 0 };
+static const char *const REMO_EXT_PROCS[] = { "remo_dm_main", 0 };
 
 static int remote_file_exists(const char *path) {
     int fd = (int)sc6(SYS_open, (long)path, 0, 0, 0, 0, 0);
     if (fd < 0) return 0;
     sys_close(fd);
     return 1;
+}
+
+static int remote_file_contains(const char *path, const char *needle) {
+    static char buf[4096 + 64];
+    int fd, nlen = (int)slen(needle), keep = 0;
+    if (nlen <= 0 || nlen > 63) return 0;
+    fd = sys_open(path, 0);
+    if (fd < 0) return 0;
+    for (;;) {
+        long n = sys_read(fd, buf + keep, 4096);
+        int total, i;
+        if (n <= 0) break;
+        total = keep + (int)n;
+        for (i = 0; i + nlen <= total; i++) {
+            if (memcmp(buf + i, needle, (unsigned)nlen) == 0) {
+                sys_close(fd);
+                return 1;
+            }
+        }
+        keep = nlen - 1;
+        if (keep > total) keep = total;
+        if (keep > 0) memcpy(buf, buf + total - keep, (unsigned)keep);
+    }
+    sys_close(fd);
+    return 0;
+}
+
+/* New generation REMO firmware: the host service binary references
+ * remo_dm_switch or /etc/rc launches the external remo_dm_main service. */
+static int remote_style_new(void) {
+    static int cache = -1;
+    int i;
+    if (cache >= 0) return cache;
+    for (i = 0; REMO_BIN_PATHS[i]; i++) {
+        if (remote_file_exists(REMO_BIN_PATHS[i]) &&
+            remote_file_contains(REMO_BIN_PATHS[i], "remo_dm_switch")) {
+            cache = 1;
+            return cache;
+        }
+    }
+    if (remote_file_contains("/etc/rc", "remo_dm_main")) {
+        cache = 1;
+        return cache;
+    }
+    cache = 0;
+    return cache;
 }
 
 /* Backend selection follows the explicit -o profile; no profile means the
@@ -124,6 +188,19 @@ static int remote_nv_save(void) {
     return 0;
 }
 
+static void remote_mirror_func_nv(const char *key, const char *val) {
+    char path[160], *p = path;
+    p = append(p, "/etc_rw/func_nv/");
+    p = append(p, key);
+    *p = 0;
+    write_file_all(path, val, (int)slen(val));
+}
+
+static int remote_ext_dm_exists(void) {
+    return remote_file_exists("/mnt/userdata/bin/remo_dm_main") ||
+           remote_file_exists("/mnt/userdata/bin/zte_dm");
+}
+
 int remote_set_all(const char *enabled, const char *name, const char *uri, const char *port) {
     int fails = 0;
     if (remote_nv_set("terminal_mgmt_enable", enabled) != 0) fails++;
@@ -134,36 +211,56 @@ int remote_set_all(const char *enabled, const char *name, const char *uri, const
 }
 
 int remote_remo_set(const char *enabled, const char *name, const char *uri, const char *port) {
-    int fails = 0;
+    int fails = 0, new_style = remote_style_new();
     const char *on = seq(enabled, "1") == 0 ? "1" : "0";
-    const char *main_val = seq(enabled, "1") == 0 ? "0" : "1";
     if (remote_nv_set("remo_dm_switch", on) != 0) fails++;
-    if (remote_nv_set("remo_dm_main_enable", main_val) != 0) fails++;
+    if (new_style) {
+        /* /etc/rc starts /mnt/userdata/bin/remo_dm_main only when the binary
+         * exists; never leave the flag at 1 without it because the stock rc
+         * resets it to 0, saves and reboots in that case. */
+        int ext_on = seq(on, "1") == 0 && remote_ext_dm_exists();
+        if (remote_nv_set("remo_dm_main_enable", ext_on ? "1" : "0") != 0) fails++;
+    } else {
+        if (remote_nv_set("remo_dm_main_enable", seq(on, "1") == 0 ? "0" : "1") != 0) fails++;
+    }
     if (remote_nv_set("remo_dm_request_host", name) != 0) fails++;
     if (remote_nv_set("remo_dm_request_path", uri) != 0) fails++;
     if (remote_nv_set("remo_dm_request_port", port) != 0) fails++;
+    if (new_style) {
+        remote_mirror_func_nv("remo_dm_switch", on);
+        remote_mirror_func_nv("remo_dm_request_host", name);
+        remote_mirror_func_nv("remo_dm_request_path", uri);
+        remote_mirror_func_nv("remo_dm_request_port", port);
+    }
     if (remote_nv_save() != 0) fails++;
     return fails == 0 ? 0 : -1;
 }
 
 int remote_remo_available(void) {
-    return remote_file_exists("/sbin/zte_ufi") || remote_file_exists("/bin/zte_ufi") ||
-           remote_file_exists("/sbin/zte_mifi") || remote_file_exists("/bin/zte_mifi");
+    int i;
+    for (i = 0; REMO_BIN_PATHS[i]; i++) {
+        if (remote_file_exists(REMO_BIN_PATHS[i])) return 1;
+    }
+    return 0;
 }
 
-/* zte_ufi DM thread: starts unless remo_dm_main_enable == "1".
- * If only remo_dm_switch exists (other builds), fall back to 1=enabled. */
 int remote_remo_enabled(void) {
     char m[16], s[16];
     m[0] = s[0] = 0;
-    nv_get("remo_dm_main_enable", m, (int)sizeof(m));
     nv_get("remo_dm_switch", s, (int)sizeof(s));
+    nv_get("remo_dm_main_enable", m, (int)sizeof(m));
+    if (remote_style_new()) {
+        if (s[0]) return seq(s, "1") == 0;
+        if (m[0]) return seq(m, "1") == 0;
+        return 0;
+    }
+    /* old zte_ufi DM thread: starts unless remo_dm_main_enable == "1" */
     if (m[0]) return seq(m, "1") != 0;
     if (s[0]) return seq(s, "1") == 0;
     return 0;
 }
 
-/* The DM thread calls msgget(5468, 0600|IPC_CREAT) before waiting for the
+/* The old DM thread calls msgget(5468, 0600|IPC_CREAT) before waiting for the
  * network; its queue is listed in /proc/sysvipc/msg while the thread ran. */
 static int remote_remo_dm_queue_active(void) {
     static char buf[8192];
@@ -216,25 +313,57 @@ static int remote_probe_proc(const char *name, char *psline, int psz, int *pid) 
     return 1;
 }
 
+static int remote_probe_any(const char *const *names, char *psline, int psz, int *pid) {
+    int i, p = 0;
+    for (i = 0; names[i]; i++) {
+        if (remote_probe_proc(names[i], psline, psz, &p)) {
+            if (pid) *pid = p;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* returns 1 when a terminal_mgmt process is found, fills the first ps line and its pid */
 int remote_probe(char *psline, int psz, int *pid) {
     return remote_probe_proc("terminal_mgmt", psline, psz, pid);
 }
 
-/* REMO: running when the DM thread created its message queue and the host
- * process (zte_ufi/zte_mifi) is alive; fills pid/psline with that process. */
-int remote_remo_dm_running(int *pid, char *psline, int psz) {
-    char line[256];
-    int p = 0, i;
-    if (pid) *pid = 0;
-    if (psz > 0 && psline) psline[0] = 0;
-    if (!remote_remo_dm_queue_active()) return 0;
-    if (!remote_probe_proc("zte_ufi", line, (int)sizeof(line), &p) &&
-        !remote_probe_proc("zte_mifi", line, (int)sizeof(line), &p)) return 0;
+static void remote_fill_proc(const char *line, int p, int *pid, char *psline, int psz) {
+    int i;
     if (pid) *pid = p;
     if (psz > 0 && psline) {
         for (i = 0; i < psz - 1 && line[i]; i++) psline[i] = line[i];
         psline[i] = 0;
     }
+}
+
+/* REMO running-state probe:
+ *  old firmware: the DM thread created its message queue (key 5468) and its
+ *    host process (zte_ufi / zte_mifi / zte_cpe / zte_dm) is alive.
+ *  new firmware: the external DM app (/mnt/userdata/bin/remo_dm_main) is
+ *    alive; otherwise DM is considered active when enabled via remo_dm_switch
+ *    and the host service process (which provides or supervises DM on builds
+ *    without the external app) is alive. */
+int remote_remo_dm_running(int *pid, char *psline, int psz) {
+    char line[256];
+    int p = 0;
+    if (pid) *pid = 0;
+    if (psz > 0 && psline) psline[0] = 0;
+    if (remote_style_new()) {
+        if (remote_probe_any(REMO_EXT_PROCS, line, (int)sizeof(line), &p)) {
+            remote_fill_proc(line, p, pid, psline, psz);
+            return 1;
+        }
+        if (!remote_remo_enabled()) return 0;
+        if (remote_probe_any(REMO_HOST_PROCS, line, (int)sizeof(line), &p)) {
+            remote_fill_proc(line, p, pid, psline, psz);
+            return 1;
+        }
+        return 0;
+    }
+    if (!remote_remo_dm_queue_active()) return 0;
+    if (!remote_probe_any(REMO_HOST_PROCS, line, (int)sizeof(line), &p)) return 0;
+    remote_fill_proc(line, p, pid, psline, psz);
     return 1;
 }

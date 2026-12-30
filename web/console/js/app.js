@@ -1357,10 +1357,10 @@
       if (elUriLabel) { elUriLabel.textContent = remo ? "服务器路径" : "服务器地址"; }
       var elProg = $("remoteProgram"), elState = $("remoteState"), elPs = $("remotePs"), elLog = $("remoteLog");
       if (r.available) {
-        elProg.textContent = remo ? "DM 服务可用（由 zte_ufi 提供）" : "远控程序可用，当前远控受到支持";
+        elProg.textContent = remo ? "DM 服务可用" : "远控程序可用，当前远控受到支持";
         elProg.style.color = "#3f6b32";
       } else {
-        elProg.textContent = remo ? "未找到 zte_ufi，当前固件不支持 DM" : "远控文件不存在";
+        elProg.textContent = remo ? "未找到 DM 服务程序，当前固件不支持 DM" : "远控文件不存在";
         elProg.style.color = "#9b3d2e";
       }
       if (st === "running") {
@@ -1386,7 +1386,7 @@
       var elNote = $("remoteNote");
       if (elNote) {
         elNote.textContent = remo
-          ? "保存后写入 NV（remo_dm_switch、remo_dm_main_enable、remo_dm_request_host、remo_dm_request_path、remo_dm_request_port）并持久化；DM 服务内置于 zte_ufi，按“是否启用”在设备重启后启动或停止。"
+          ? "保存后写入 NV（remo_dm_switch、remo_dm_main_enable、remo_dm_request_host、remo_dm_request_path、remo_dm_request_port）并持久化；旧版固件的 DM 服务内置于 zte_ufi，新版固件由 zte_mifi / zte_cpe / zte_dm 等提供（外部 remo_dm_main 存在时由 /etc/rc 启动），按“是否启用”在设备重启后启动或停止。"
           : "保存后写入 NV，并立即启动或停止远程控制程序（/bin/terminal_mgmt），同时展示其运行输出；重启后仍按“是否启用”自动启动。";
       }
       if (showOk !== false) { remoteMsg("读取成功", true); }
