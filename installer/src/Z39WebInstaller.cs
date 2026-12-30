@@ -703,6 +703,9 @@ namespace Z39Web
             string hook = "\n# z39webd: 39-port API helper (SquashFS NV path_sh/path_ro redirection)\n" +
                 "if [ ! -e /tmp/z39webd.boot.done ] && [ -x /etc_rw/sbin/z39webd ]; then\n" +
                 "    touch /tmp/z39webd.boot.done\n" +
+                "    if [ -f /etc_rw/z39_bak/default_parameter_user.z39 ] && [ -e /etc_ro/default/default_parameter_user ]; then\n" +
+                "        /bin/mount -o bind /etc_rw/z39_bak/default_parameter_user.z39 /etc_ro/default/default_parameter_user 2>/dev/null\n" +
+                "    fi\n" +
                 "    mkdir -p /etc_rw/orig_web\n" +
                 "    /bin/mount -o bind /etc_ro/web /etc_rw/orig_web 2>/dev/null\n" +
                 "    /bin/mount -o bind /etc_rw/etc_ro/web /etc_ro/web 2>/dev/null\n" +
@@ -711,6 +714,11 @@ namespace Z39Web
             string setup = "#!/bin/sh\n" +
                 "umount /etc_ro/web 2>/dev/null\n" +
                 "umount /etc_rw/orig_web 2>/dev/null\n" +
+                "umount /etc_ro/default/default_parameter_user 2>/dev/null\n" +
+                "if [ -f /etc_ro/default/default_parameter_user ]; then\n" +
+                "    cp /etc_ro/default/default_parameter_user /etc_rw/z39_bak/default_parameter_user.z39\n" +
+                "    printf '\\n# z39web_nv_override\\npath_sh=/etc_rw/sbin/\\npath_ro=/etc_rw/etc_ro/\\n' >> /etc_rw/z39_bak/default_parameter_user.z39\n" +
+                "fi\n" +
                 "rm -rf /etc_rw/sbin /etc_rw/etc_ro /etc_rw/orig_web\n" +
                 "mkdir -p /etc_rw/sbin /etc_rw/etc_ro/web/js /etc_rw/etc_ro/web/subpg /etc_rw/etc_ro/web/tmpl /etc_rw/orig_web\n" +
                 "chmod 755 /etc_rw/sbin /etc_rw/etc_ro /etc_rw/etc_ro/web /etc_rw/etc_ro/web/js /etc_rw/etc_ro/web/subpg /etc_rw/etc_ro/web/tmpl\n" +
@@ -723,7 +731,7 @@ namespace Z39Web
                 "for f in /etc_ro/*; do n=${f##*/}; [ \"$n\" = \"web\" ] && continue; ln -s \"$f\" \"/etc_rw/etc_ro/$n\"; done\n" +
                 "for f in /etc_ro/web/*; do n=${f##*/}; case \"$n\" in index.html|js|subpg|tmpl) ;; *) ln -s \"/etc_rw/orig_web/$n\" \"/etc_rw/etc_ro/web/$n\" ;; esac; done\n" +
                 "for f in /etc_ro/web/js/*; do n=${f##*/}; ln -s \"/etc_rw/orig_web/js/$n\" \"/etc_rw/etc_ro/web/js/$n\"; done\n" +
-                "for f in /etc_ro/web/subpg/*; do n=${f##*/}; ln -s \"/etc_rw/orig_web/subpg/$n\" \"/etc_rw/etc_ro/web/subpg/$n\"; done\n" +
+                "for f in /etc_ro/web/subpg/*; do [ -e \"$f\" ] || continue; n=${f##*/}; ln -s \"/etc_rw/orig_web/subpg/$n\" \"/etc_rw/etc_ro/web/subpg/$n\"; done\n" +
                 "for f in /etc_ro/web/tmpl/*; do [ -e \"$f\" ] || continue; n=${f##*/}; ln -s \"/etc_rw/orig_web/tmpl/$n\" \"/etc_rw/etc_ro/web/tmpl/$n\"; done\n" +
                 "cp /etc_ro/web/index.html /etc_rw/etc_ro/web/index.html\n" +
                 "chmod 644 /etc_rw/etc_ro/web/index.html\n" +
@@ -820,6 +828,8 @@ namespace Z39Web
                 "sleep 1\n" +
                 "umount /etc_ro/web 2>/dev/null\n" +
                 "umount /etc_rw/orig_web 2>/dev/null\n" +
+                "umount /etc_ro/default/default_parameter_user 2>/dev/null\n" +
+                "if [ -f /etc_rw/z39_bak/default_parameter_user.z39 ] && [ -e /etc_ro/default/default_parameter_user ]; then mount -o bind /etc_rw/z39_bak/default_parameter_user.z39 /etc_ro/default/default_parameter_user; fi\n" +
                 "rm -f /tmp/z39webd.lock /tmp/z39webd.log /tmp/terminal_mgmt.log /tmp/terminal_mgmt.time\n" +
                 "mount -o bind /etc_ro/web /etc_rw/orig_web\n" +
                 "mount -o bind /etc_rw/etc_ro/web /etc_ro/web\n" +
@@ -864,6 +874,8 @@ namespace Z39Web
                 return false;
             }
             Say("原版 Web 外挂校验通过 (http://<设备>/index.html 与 js/z39ext/hook.js)");
+            Shell(S, "grep -q z39web_nv_override /etc_ro/default/default_parameter_user 2>/dev/null && echo OVERRIDE_ACTIVE || true", out o);
+            if (o.IndexOf("OVERRIDE_ACTIVE") >= 0) { Say("恢复出厂固化已启用（default_parameter_user 覆盖 bind 挂载，恢复出厂后保留 path_sh/path_ro）"); }
             Shell(S, "sync", out o);
             Say("SquashFS 安装完成（重启后由 path_sh 下的启动脚本自动重新挂载并启动 z39webd）");
             return true;
@@ -878,6 +890,7 @@ namespace Z39Web
             string sh = "#!/bin/sh\n" +
                 "umount /etc_ro/web 2>/dev/null\n" +
                 "umount /etc_rw/orig_web 2>/dev/null\n" +
+                "umount /etc_ro/default/default_parameter_user 2>/dev/null\n" +
                 "pkill z39webd 2>/dev/null\n" +
                 "killall z39webd 2>/dev/null\n" +
                 "killall terminal_mgmt 2>/dev/null\n" +
