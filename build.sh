@@ -26,8 +26,12 @@ cd "$(dirname "$0")"
 CC="${CC:-arm-none-eabi-gcc}"
 SRC="daemon"
 OUT="build/z39webd"
-CFLAGS="-O2 -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -I$SRC -Wall"
-LDFLAGS="-T $SRC/link.ld -Wl,--build-id=none"
+# -Os + section garbage collection + strip: the daemon ships inside a single compressed
+# payload blob stored on a 384KB jffs2 userdata partition; dropping ~32KB (111KB -> ~79KB)
+# keeps enough free erase blocks for jffs2 GC after installation.
+CFLAGS="-Os -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -I$SRC -Wall"
+LDFLAGS="-T $SRC/link.ld -Wl,--build-id=none -Wl,--gc-sections"
+LIBGCC="$("$CC" -print-libgcc-file-name)"
 SRCS="util proc auth at baseband band cell debug nic http routes main web loginpage optimize ttl remote tm"
 OBJS=""
 
@@ -36,6 +40,7 @@ for f in $SRCS; do
     "$CC" $CFLAGS -c "$SRC/$f.c" -o "build/$f.o"
     OBJS="$OBJS build/$f.o"
 done
-"$CC" $CFLAGS $LDFLAGS -o "$OUT" $OBJS "$SRC/syscall.S"
+"$CC" $CFLAGS $LDFLAGS -o "$OUT" $OBJS "$SRC/syscall.S" "$LIBGCC"
+"${STRIP:-arm-none-eabi-strip}" "$OUT"
 ls -l "$OUT"
 

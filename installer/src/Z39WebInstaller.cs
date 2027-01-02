@@ -31,6 +31,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -297,13 +298,18 @@ namespace Z39Web
 
         public static int Run(string file, string args, out string output, int timeoutMs)
         {
+            return RunIn(BaseDir, file, args, out output, timeoutMs);
+        }
+
+        public static int RunIn(string workingDir, string file, string args, out string output, int timeoutMs)
+        {
             output = "";
             ProcessStartInfo psi = new ProcessStartInfo(file, args);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
-            psi.WorkingDirectory = BaseDir;
+            psi.WorkingDirectory = workingDir;
             StringBuilder sb = new StringBuilder();
             Process p = new Process();
             p.StartInfo = psi;
@@ -834,9 +840,9 @@ namespace Z39Web
                 // squashfs: everything lives under /etc_rw (jffs2) via NV path_sh/path_ro redirection
                 Shell(Dev.Serial, "grep z39webd /etc_rw/sbin/global.sh 2>/dev/null", out o);
                 bootHook = o.IndexOf("z39webd") >= 0;
-                Shell(Dev.Serial, "[ -x /etc_rw/sbin/z39webd ] && echo BIN_YES || echo BIN_NO", out o);
+                Shell(Dev.Serial, "if [ -x /etc_rw/sbin/z39webd ] || [ -f /etc_rw/z39blob.zip ]; then echo BIN_YES; else echo BIN_NO; fi", out o);
                 hasBin = o.IndexOf("BIN_YES") >= 0;
-                Shell(Dev.Serial, "[ -f /etc_rw/etc_ro/z39_web/index.html ] && echo CTL_YES || echo CTL_NO", out o);
+                Shell(Dev.Serial, "if [ -f /etc_rw/etc_ro/z39_web/index.html ] || [ -f /etc_rw/z39blob.zip ]; then echo CTL_YES; else echo CTL_NO; fi", out o);
                 hasConsole = o.IndexOf("CTL_YES") >= 0;
                 bool rawHasConsole = hasConsole;
                 ScanSquashMarkers(Dev.Serial, Dev);
@@ -945,6 +951,7 @@ namespace Z39Web
             string cmd2 = "echo \"PSH:$(nv get path_sh 2>/dev/null | tr -d '\\r\\n')\"; " +
                 "echo \"PRO:$(nv get path_ro 2>/dev/null | tr -d '\\r\\n')\"; " +
                 "[ -x /etc_rw/sbin/z39webd ] && echo RBIN; " +
+                "[ -f /etc_rw/z39blob.zip ] && echo RBLOB; " +
                 "[ -f /etc_rw/z39_bak/default_parameter_user.z39 ] && echo RBAK; " +
                 "grep -q z39webd /etc_rw/sbin/global.sh 2>/dev/null && echo RGLOBAL; " +
                 "grep -q z39webd /etc_rw/sbin/rm_dev.sh 2>/dev/null && echo RRMDEV; " +
@@ -952,12 +959,13 @@ namespace Z39Web
                 "[ -f /etc_rw/etc_ro/z39_web/index.html ] && echo RCTL; " +
                 "grep -q \" /etc_ro/web \" /proc/mounts 2>/dev/null && echo RMOUNT; true";
             Shell(S, cmd2, out o);
-            bool pshRw = false, proRw = false, rBin = false, rBak = false, rGlobal = false, rRmdev = false, rHook = false, rCtl = false, rMount = false;
+            bool pshRw = false, proRw = false, rBin = false, rBlob = false, rBak = false, rGlobal = false, rRmdev = false, rHook = false, rCtl = false, rMount = false;
             foreach (string ln in SplitOutputLines(o))
             {
                 if (ln.StartsWith("PSH:")) { pshRw = ln.IndexOf("/etc_rw", StringComparison.OrdinalIgnoreCase) >= 0; }
                 else if (ln.StartsWith("PRO:")) { proRw = ln.IndexOf("/etc_rw", StringComparison.OrdinalIgnoreCase) >= 0; }
                 else if (ln == "RBIN") { rBin = true; }
+                else if (ln == "RBLOB") { rBlob = true; }
                 else if (ln == "RBAK") { rBak = true; }
                 else if (ln == "RGLOBAL") { rGlobal = true; }
                 else if (ln == "RRMDEV") { rRmdev = true; }
@@ -968,6 +976,7 @@ namespace Z39Web
             if (pshRw || proRw) { redirect.Add("NV path_sh/path_ro 指向 /etc_rw 重定向目录"); }
             else if (rMount) { redirect.Add("/etc_ro/web 处于重定向 bind 挂载"); }
             if (rBin) { redirect.Add("/etc_rw/sbin/z39webd"); }
+            if (rBlob) { redirect.Add("/etc_rw/z39blob.zip（整包压缩安装）"); }
             if (rGlobal || rRmdev) { redirect.Add("/etc_rw 启动脚本（global.sh/rm_dev.sh 含 z39webd）"); }
             if (rHook) { redirect.Add("/etc_rw 重定向 Web 外挂（js/z39ext/hook.js）"); }
             if (rCtl) { redirect.Add("/etc_rw 重定向控制台（/etc_rw/etc_ro/z39_web）"); }
@@ -1377,12 +1386,17 @@ namespace Z39Web
 
         bool InjectIndexHook(string S, string remotePath, out string err)
         {
+            return InjectIndexHook(S, remotePath, remotePath, out err);
+        }
+
+        bool InjectIndexHook(string S, string remoteSrc, string remoteDst, out string err)
+        {
             err = "";
             string o;
-            Shell(S, "grep z39ext/hook.js " + remotePath, out o);
+            Shell(S, "grep z39ext/hook.js " + remoteDst, out o);
             if (o.IndexOf("z39ext/hook.js") >= 0)
             {
-                Say(remotePath + " 已包含 hook.js，跳过注入");
+                Say(remoteDst + " 已包含 hook.js，跳过注入");
                 return true;
             }
             string tmp = Path.Combine(Path.GetTempPath(), "z39idx_" + DateTime.Now.Ticks.ToString());
@@ -1390,7 +1404,7 @@ namespace Z39Web
             try
             {
                 string localIndex = Path.Combine(tmp, "index.html");
-                if (!Pull(S, remotePath, localIndex, out o)) { err = "拉取 " + remotePath + " 失败: " + o; return false; }
+                if (!Pull(S, remoteSrc, localIndex, out o)) { err = "拉取 " + remoteSrc + " 失败: " + o; return false; }
                 byte[] bytes = File.ReadAllBytes(localIndex);
                 string html = Encoding.GetEncoding(28591).GetString(bytes);
                 string tag = "<script src=\"js/z39ext/hook.js\"></script>";
@@ -1398,14 +1412,91 @@ namespace Z39Web
                 if (pos >= 0) { html = html.Substring(0, pos) + tag + html.Substring(pos); }
                 else { html = html + tag; }
                 File.WriteAllBytes(localIndex, Encoding.GetEncoding(28591).GetBytes(html));
-                if (!Push(S, localIndex, remotePath, out o)) { err = "写回 " + remotePath + " 失败: " + o; return false; }
-                Shell(S, "chmod 644 " + remotePath, out o);
-                Say(remotePath + " 已注入 hook.js");
+                if (!Push(S, localIndex, remoteDst, out o)) { err = "写回 " + remoteDst + " 失败: " + o; return false; }
+                Shell(S, "chmod 644 " + remoteDst, out o);
+                Say(remoteDst + " 已注入 hook.js");
                 return true;
             }
             finally
             {
                 try { Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        static void CopyTree(string srcDir, string dstDir)
+        {
+            if (!Directory.Exists(srcDir)) { return; }
+            Directory.CreateDirectory(dstDir);
+            foreach (string f in Directory.GetFiles(srcDir))
+            {
+                File.Copy(f, Path.Combine(dstDir, Path.GetFileName(f)), true);
+            }
+            foreach (string d in Directory.GetDirectories(srcDir))
+            {
+                CopyTree(d, Path.Combine(dstDir, Path.GetFileName(d)));
+            }
+        }
+
+        // Locate the bundled 7z.exe (7-Zip console, bundled because it runs on Windows 7 while
+        // modern .NET helpers do not). It is shipped next to Z39WebInstaller.exe in dist/.
+        public string Find7z(string payload)
+        {
+            string[] cands = new string[] {
+                Path.Combine(Tools.BaseDir, "7z.exe"),
+                Path.Combine(Path.Combine(Path.Combine(Tools.BaseDir, "tools"), "7z"), "7z.exe"),
+                Path.Combine(Path.Combine(Tools.BaseDir, "7z"), "7z.exe"),
+                Path.Combine(payload, "7z.exe")
+            };
+            foreach (string c in cands)
+            {
+                if (File.Exists(c)) { return c; }
+            }
+            return null;
+        }
+
+        // Rebuild payload/z39blob*.zip on the fly with the bundled 7z.exe when the prebuilt blob
+        // is absent. Produces the same layout as blobtool did (bin/z39webd, web/hook/..., web/console/...).
+        public bool PackBlob7z(string payload, bool hasTmpl, out string blobZip, out string err)
+        {
+            err = "";
+            blobZip = "";
+            string sevenZip = Find7z(payload);
+            if (sevenZip == null)
+            {
+                err = "缺少预构建压缩包 payload/" + (hasTmpl ? "z39blob_tmpl.zip" : "z39blob.zip") +
+                    "，且未找到外挂 7z.exe（应位于安装器目录或 tools/7z/ 下，请重新运行 installer/build.sh）";
+                return false;
+            }
+            string stage = Path.Combine(Path.GetTempPath(), "z39blobstage_" + DateTime.Now.Ticks.ToString());
+            try
+            {
+                CopyTree(Path.Combine(payload, "bin"), Path.Combine(stage, "bin"));
+                string hookSrc = Path.Combine(Path.Combine(payload, "web"), "hook");
+                string hookDst = Path.Combine(Path.Combine(stage, "web"), "hook");
+                CopyTree(Path.Combine(Path.Combine(hookSrc, "js"), "z39ext"), Path.Combine(Path.Combine(hookDst, "js"), "z39ext"));
+                CopyTree(Path.Combine(Path.Combine(hookSrc, "subpg"), "z39ext"), Path.Combine(Path.Combine(hookDst, "subpg"), "z39ext"));
+                if (hasTmpl) { CopyTree(Path.Combine(Path.Combine(hookSrc, "tmpl"), "z39ext"), Path.Combine(Path.Combine(hookDst, "tmpl"), "z39ext")); }
+                CopyTree(Path.Combine(Path.Combine(payload, "web"), "console"), Path.Combine(Path.Combine(stage, "web"), "console"));
+                string outZip = Path.Combine(Path.GetTempPath(), "z39blob_" + DateTime.Now.Ticks.ToString() + ".zip");
+                string outText;
+                int rc = Tools.RunIn(stage, sevenZip, "a -tzip -mx=9 -y \"" + outZip + "\" .", out outText, 120000);
+                if (rc != 0 || !File.Exists(outZip) || new FileInfo(outZip).Length < 1024)
+                {
+                    err = "7z.exe 打包 payload 失败 (rc=" + rc + "): " + outText.Trim();
+                    try { File.Delete(outZip); } catch { }
+                    return false;
+                }
+                blobZip = outZip;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                err = "7z.exe 打包 payload 异常: " + ex.Message;
+                return false;
+            }
+            finally
+            {
+                try { Directory.Delete(stage, true); } catch { }
             }
         }
 
@@ -1417,6 +1508,8 @@ namespace Z39Web
             Say("检测到 SquashFS rootfs：通过 NV path_sh/path_ro 重定向到 /etc_rw（jffs2 空间），原文件以软链接引用，仅复制需修改的文件");
             Shell(S, "[ -d /etc_rw ] && touch /etc_rw/.z39_rw && rm -f /etc_rw/.z39_rw && echo RW_OK", out o);
             if (o.IndexOf("RW_OK") < 0) { err = "设备 /etc_rw 不可写，无法在 squashfs 设备上安装"; return false; }
+            Shell(S, "[ -d /etc_ro/web/tmpl ] && echo HAS_TMPL || true", out o);
+            bool hasTmpl = o.IndexOf("HAS_TMPL") >= 0;
 
             // 1. back up original NV path values (keep the first backup when upgrading)
             string bak = "#!/bin/sh\n" +
@@ -1429,16 +1522,31 @@ namespace Z39Web
 
             // 2. build /etc_rw/sbin and /etc_rw/etc_ro mirror (symlinks to stock files, copies only for modified files)
             Say("正在构建 /etc_rw/sbin 与 /etc_rw/etc_ro 镜像（软链接原文件，仅复制需修改的文件）...");
+            // Boot hook: unpack the blob into tmpfs and build the js/subpg/tmpl mirrors in tmpfs too.
+            // The 37+ stock subpage symlinks are only needed at runtime by goahead, so keeping them in
+            // /tmp (tmpfs) instead of jffs2 saves ~8KB and leaves room for the blob on 384KB devices.
             string hook = "\n# z39webd: 39-port API helper (SquashFS NV path_sh/path_ro redirection)\n" +
-                "if [ ! -e /tmp/z39webd.boot.done ] && [ -x /etc_rw/sbin/z39webd ]; then\n" +
+                "if [ ! -e /tmp/z39webd.boot.done ] && [ -f /etc_rw/z39blob.zip ]; then\n" +
                 "    touch /tmp/z39webd.boot.done\n" +
+                "    rm -rf /tmp/z39unpack /tmp/z39web\n" +
+                "    mkdir -p /tmp/z39unpack /tmp/z39web/js /tmp/z39web/subpg /tmp/z39web/tmpl\n" +
+                "    unzip -oq /etc_rw/z39blob.zip -d /tmp/z39unpack\n" +
+                "    chmod 755 /tmp/z39unpack/bin/z39webd\n" +
                 "    if [ -f /etc_rw/z39_bak/default_parameter_user.z39 ] && [ -e /etc_ro/default/default_parameter_user ]; then\n" +
                 "        /bin/mount -o bind /etc_rw/z39_bak/default_parameter_user.z39 /etc_ro/default/default_parameter_user 2>/dev/null\n" +
                 "    fi\n" +
                 "    mkdir -p /etc_rw/orig_web\n" +
                 "    /bin/mount -o bind /etc_ro/web /etc_rw/orig_web 2>/dev/null\n" +
+                "    for f in /etc_rw/orig_web/js/*; do n=${f##*/}; ln -s \"$f\" \"/tmp/z39web/js/$n\"; done\n" +
+                "    for f in /etc_rw/orig_web/subpg/*; do [ -e \"$f\" ] || continue; n=${f##*/}; ln -s \"$f\" \"/tmp/z39web/subpg/$n\"; done\n" +
+                "    for f in /etc_rw/orig_web/tmpl/*; do [ -e \"$f\" ] || continue; n=${f##*/}; ln -s \"$f\" \"/tmp/z39web/tmpl/$n\"; done\n" +
+                "    ln -s /tmp/z39unpack/web/hook/js/z39ext /tmp/z39web/js/z39ext\n" +
+                "    ln -s /tmp/z39unpack/web/hook/subpg/z39ext /tmp/z39web/subpg/z39ext\n" +
+                "    ln -s /tmp/z39unpack/web/hook/tmpl/z39ext /tmp/z39web/tmpl/z39ext\n" +
+                "    cat /etc_rw/orig_web/index.html > /tmp/z39web/index.html 2>/dev/null\n" +
+                "    grep -q 'z39ext/hook.js' /tmp/z39web/index.html || echo '<script src=\"js/z39ext/hook.js\"></script>' >> /tmp/z39web/index.html\n" +
                 "    /bin/mount -o bind /etc_rw/etc_ro/web /etc_ro/web 2>/dev/null\n" +
-                "    (sh -c 'trap \"\" HUP; /etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web" + optArg + " >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
+                "    (sh -c 'trap \"\" HUP; /tmp/z39unpack/bin/z39webd -s /tmp/z39unpack/web/console" + optArg + " >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
                 "fi\n";
             string setup = "#!/bin/sh\n" +
                 "umount /etc_ro/web 2>/dev/null\n" +
@@ -1449,8 +1557,8 @@ namespace Z39Web
                 "    printf '\\n# z39web_nv_override\\npath_sh=/etc_rw/sbin/\\npath_ro=/etc_rw/etc_ro/\\n' >> /etc_rw/z39_bak/default_parameter_user.z39\n" +
                 "fi\n" +
                 "rm -rf /etc_rw/sbin /etc_rw/etc_ro /etc_rw/orig_web\n" +
-                "mkdir -p /etc_rw/sbin /etc_rw/etc_ro/web/js /etc_rw/etc_ro/web/subpg /etc_rw/etc_ro/web/tmpl /etc_rw/orig_web\n" +
-                "chmod 755 /etc_rw/sbin /etc_rw/etc_ro /etc_rw/etc_ro/web /etc_rw/etc_ro/web/js /etc_rw/etc_ro/web/subpg /etc_rw/etc_ro/web/tmpl\n" +
+                "mkdir -p /etc_rw/sbin /etc_rw/etc_ro/web /etc_rw/orig_web\n" +
+                "chmod 755 /etc_rw/sbin /etc_rw/etc_ro /etc_rw/etc_ro/web\n" +
                 "for f in /sbin/*; do n=${f##*/}; case \"$n\" in global.sh|rm_dev.sh) ;; *) ln -s \"$f\" \"/etc_rw/sbin/$n\" ;; esac; done\n" +
                 "cp /sbin/rm_dev.sh /etc_rw/sbin/rm_dev.sh\n" +
                 "cat >> /etc_rw/sbin/rm_dev.sh <<'HOOK_EOF'\n" + hook + "HOOK_EOF\n" +
@@ -1459,83 +1567,49 @@ namespace Z39Web
                 "chmod 755 /etc_rw/sbin/rm_dev.sh /etc_rw/sbin/global.sh\n" +
                 "for f in /etc_ro/*; do n=${f##*/}; [ \"$n\" = \"web\" ] && continue; ln -s \"$f\" \"/etc_rw/etc_ro/$n\"; done\n" +
                 "for f in /etc_ro/web/*; do n=${f##*/}; case \"$n\" in index.html|js|subpg|tmpl) ;; *) ln -s \"/etc_rw/orig_web/$n\" \"/etc_rw/etc_ro/web/$n\" ;; esac; done\n" +
-                "for f in /etc_ro/web/js/*; do n=${f##*/}; ln -s \"/etc_rw/orig_web/js/$n\" \"/etc_rw/etc_ro/web/js/$n\"; done\n" +
-                "for f in /etc_ro/web/subpg/*; do [ -e \"$f\" ] || continue; n=${f##*/}; ln -s \"/etc_rw/orig_web/subpg/$n\" \"/etc_rw/etc_ro/web/subpg/$n\"; done\n" +
-                "for f in /etc_ro/web/tmpl/*; do [ -e \"$f\" ] || continue; n=${f##*/}; ln -s \"/etc_rw/orig_web/tmpl/$n\" \"/etc_rw/etc_ro/web/tmpl/$n\"; done\n" +
-                "cp /etc_ro/web/index.html /etc_rw/etc_ro/web/index.html\n" +
-                "chmod 644 /etc_rw/etc_ro/web/index.html\n" +
-                "mkdir -p /etc_rw/etc_ro/web/js/z39ext /etc_rw/etc_ro/web/subpg/z39ext /etc_rw/etc_ro/web/tmpl/z39ext\n" +
-                "chmod 755 /etc_rw/etc_ro/web/js/z39ext /etc_rw/etc_ro/web/subpg/z39ext /etc_rw/etc_ro/web/tmpl/z39ext\n" +
+                "rm -rf /etc_rw/etc_ro/web/js /etc_rw/etc_ro/web/subpg /etc_rw/etc_ro/web/tmpl /etc_rw/etc_ro/web/index.html\n" +
+                "ln -s /tmp/z39web/js /etc_rw/etc_ro/web/js\n" +
+                "ln -s /tmp/z39web/subpg /etc_rw/etc_ro/web/subpg\n" +
+                "ln -s /tmp/z39web/tmpl /etc_rw/etc_ro/web/tmpl\n" +
+                "ln -s /tmp/z39web/index.html /etc_rw/etc_ro/web/index.html\n" +
                 "echo SETUP_OK\n";
             if (!RunRemoteScript(S, "z39sqsetup.sh", setup, out o) || o.IndexOf("SETUP_OK") < 0) { err = "构建 SquashFS 重定向目录失败: " + o; return false; }
             Say("重定向目录镜像已建立（软链接回原 /sbin 与 /etc_ro 文件）");
 
-            // 3. push z39webd
-            Say("正在推送 z39webd...");
-            if (!Push(S, Path.Combine(Path.Combine(payload, "bin"), "z39webd"), "/etc_rw/sbin/z39webd", out o)) { err = "推送 z39webd 失败: " + o; return false; }
-            Shell(S, "chmod 755 /etc_rw/sbin/z39webd", out o);
-            Say("z39webd 已推送 (/etc_rw/sbin/z39webd)");
-            Shell(S, "if [ -f /etc_rw/sbin/terminal_mgmt ]; then rm -f /etc_rw/sbin/terminal_mgmt; echo Z39_TMWRAP_CLEANED; fi", out o);
-            if (o.IndexOf("Z39_TMWRAP_CLEANED") >= 0) { Say("已移除旧版 terminal_mgmt 包装脚本（保留设备自带 /bin/terminal_mgmt）"); }
-
-            // 4. push web hook files into redirected /etc_rw/etc_ro/web
-            string jsDir = Path.Combine(Path.Combine(Path.Combine(payload, "web"), "hook"), "js");
-            if (Directory.Exists(Path.Combine(jsDir, "z39ext")))
+            // 3. push the single-file compressed payload blob (contains z39webd + web hook + console).
+            //    It is prebuilt by installer/build.sh with the bundled 7-Zip (tools/7z/7z.exe); when
+            //    payload/z39blob*.zip is missing the installer rebuilds it on the fly through the
+            //    bundled 7z.exe fallback (no modern .NET runtime required, keeps Windows 7 support).
+            //    The 384KB jffs2 userdata partition cannot hold 20+ separate files (inode overhead +
+            //    fragmentation fills it before the per-file writes finish), but a single ~184KB
+            //    compressed blob fits; the boot hook unpacks it into /tmp (tmpfs) at startup.
+            string blobName = hasTmpl ? "z39blob_tmpl.zip" : "z39blob.zip";
+            string blobLocal = Path.Combine(payload, blobName);
+            bool blobIsTemp = false;
+            if (!File.Exists(blobLocal))
             {
-                foreach (string f in Directory.GetFiles(Path.Combine(jsDir, "z39ext")))
-                {
-                    string name = Path.GetFileName(f);
-                    Say("推送 js/z39ext/" + name + " ...");
-                    if (!Push(S, f, "/etc_rw/etc_ro/web/js/z39ext/" + name, out o)) { err = "推送 " + name + " 失败: " + o; return false; }
-                }
+                Say("未找到预构建压缩包 payload/" + blobName + "，改用外挂 7z.exe 现场打包...");
+                if (!PackBlob7z(payload, hasTmpl, out blobLocal, out err)) { return false; }
+                blobIsTemp = true;
+                Say("已用 7z.exe 打包整包压缩包（" + new FileInfo(blobLocal).Length + " 字节）");
             }
-            string subDir = Path.Combine(Path.Combine(Path.Combine(payload, "web"), "hook"), "subpg");
-            if (Directory.Exists(Path.Combine(subDir, "z39ext")))
+            try
             {
-                foreach (string f in Directory.GetFiles(Path.Combine(subDir, "z39ext")))
-                {
-                    string name = Path.GetFileName(f);
-                    Say("推送 subpg/z39ext/" + name + " ...");
-                    if (!Push(S, f, "/etc_rw/etc_ro/web/subpg/z39ext/" + name, out o)) { err = "推送 " + name + " 失败: " + o; return false; }
-                }
+                Say("正在推送整包压缩包 (" + Path.GetFileName(blobLocal) + "，" + new FileInfo(blobLocal).Length + " 字节)...");
+                if (!Push(S, blobLocal, "/etc_rw/z39blob.zip", out o)) { err = "推送整包压缩包失败: " + o; return false; }
+                Say("整包压缩包已推送 (/etc_rw/z39blob.zip)");
+                Shell(S, "if [ -e /etc_rw/sbin/z39webd ]; then rm -f /etc_rw/sbin/z39webd; echo Z39_OLD_BIN_CLEANED; fi", out o);
+                if (o.IndexOf("Z39_OLD_BIN_CLEANED") >= 0) { Say("已清理旧版逐文件安装残留 (/etc_rw/sbin/z39webd)"); }
+                Shell(S, "if [ -f /etc_rw/sbin/terminal_mgmt ]; then rm -f /etc_rw/sbin/terminal_mgmt; echo Z39_TMWRAP_CLEANED; fi", out o);
+                if (o.IndexOf("Z39_TMWRAP_CLEANED") >= 0) { Say("已移除旧版 terminal_mgmt 包装脚本（保留设备自带 /bin/terminal_mgmt）"); }
             }
-            Shell(S, "[ -d /etc_ro/web/tmpl ] && echo HAS_TMPL || true", out o);
-            if (o.IndexOf("HAS_TMPL") >= 0)
+            finally
             {
-                string tmplDir = Path.Combine(Path.Combine(Path.Combine(payload, "web"), "hook"), "tmpl");
-                if (Directory.Exists(Path.Combine(tmplDir, "z39ext")))
-                {
-                    foreach (string f in Directory.GetFiles(Path.Combine(tmplDir, "z39ext")))
-                    {
-                        string name = Path.GetFileName(f);
-                        Say("推送 tmpl/z39ext/" + name + " ...");
-                        if (!Push(S, f, "/etc_rw/etc_ro/web/tmpl/z39ext/" + name, out o)) { err = "推送 " + name + " 失败: " + o; return false; }
-                    }
-                    Say("REMO/UFI 页面模板已推送 (/etc_rw/etc_ro/web/tmpl/z39ext)");
-                }
-            }
-            Say("Web 外挂文件已推送 (/etc_rw/etc_ro/web)");
-
-            // 4b. push standalone console to redirected /etc_rw/etc_ro/z39_web
-            {
-                string feDir = Path.Combine(Path.Combine(payload, "web"), "console");
-                Shell(S, "mkdir -p /etc_rw/etc_ro/z39_web/css /etc_rw/etc_ro/z39_web/js /etc_rw/etc_ro/z39_web/assets; chmod 755 /etc_rw/etc_ro/z39_web /etc_rw/etc_ro/z39_web/css /etc_rw/etc_ro/z39_web/js /etc_rw/etc_ro/z39_web/assets", out o);
-                string[] feFiles = new string[] { "index.html", "favicon.svg", "css/style.css", "js/app.js", "assets/head_cyan.png" };
-                foreach (string rel in feFiles)
-                {
-                    string src = Path.Combine(feDir, rel.Replace('/', Path.DirectorySeparatorChar));
-                    Say("推送 web/console/" + rel + " ...");
-                    if (!Push(S, src, "/etc_rw/etc_ro/z39_web/" + rel, out o)) { err = "推送控制台文件 " + rel + " 失败: " + o; return false; }
-                }
-                Shell(S, "chmod 644 /etc_rw/etc_ro/z39_web/index.html /etc_rw/etc_ro/z39_web/favicon.svg /etc_rw/etc_ro/z39_web/css/style.css /etc_rw/etc_ro/z39_web/js/app.js /etc_rw/etc_ro/z39_web/assets/head_cyan.png", out o);
-                Say("ZX297520 控制台已推送 (/etc_rw/etc_ro/z39_web)");
+                if (blobIsTemp) { try { File.Delete(blobLocal); } catch { } }
             }
 
-            // 5. inject index.html hook
-            if (!InjectIndexHook(S, "/etc_rw/etc_ro/web/index.html", out err)) { return false; }
-
-            // 5b. final permissions
-            Shell(S, "chmod 644 /etc_rw/etc_ro/web/js/z39ext/* /etc_rw/etc_ro/web/subpg/z39ext/* /etc_rw/etc_ro/web/tmpl/z39ext/* 2>/dev/null; chmod 755 /etc_rw/sbin/z39webd /etc_rw/sbin/global.sh /etc_rw/sbin/rm_dev.sh; true", out o);
+            // index.html is generated in tmpfs at boot/start from the stock squashfs copy + hook tag
+            // (symlinked as /etc_rw/etc_ro/web/index.html), so no jffs2 write is needed here.
 
             // 6. apply NV path redirection (persisted across reboots with nv save)
             Say("正在设置 NV 重定向路径（path_sh/path_ro）...");
@@ -1555,14 +1629,26 @@ namespace Z39Web
                 "pkill z39webd 2>/dev/null\n" +
                 "killall z39webd 2>/dev/null\n" +
                 "sleep 1\n" +
+                "rm -rf /tmp/z39unpack /tmp/z39web\n" +
+                "mkdir -p /tmp/z39unpack /tmp/z39web/js /tmp/z39web/subpg /tmp/z39web/tmpl\n" +
+                "unzip -oq /etc_rw/z39blob.zip -d /tmp/z39unpack\n" +
+                "chmod 755 /tmp/z39unpack/bin/z39webd\n" +
                 "umount /etc_ro/web 2>/dev/null\n" +
                 "umount /etc_rw/orig_web 2>/dev/null\n" +
                 "umount /etc_ro/default/default_parameter_user 2>/dev/null\n" +
                 "if [ -f /etc_rw/z39_bak/default_parameter_user.z39 ] && [ -e /etc_ro/default/default_parameter_user ]; then mount -o bind /etc_rw/z39_bak/default_parameter_user.z39 /etc_ro/default/default_parameter_user; fi\n" +
                 "rm -f /tmp/z39webd.lock /tmp/z39webd.log /tmp/terminal_mgmt.log /tmp/terminal_mgmt.time\n" +
                 "mount -o bind /etc_ro/web /etc_rw/orig_web\n" +
+                "for f in /etc_rw/orig_web/js/*; do n=${f##*/}; ln -s \"$f\" \"/tmp/z39web/js/$n\"; done\n" +
+                "for f in /etc_rw/orig_web/subpg/*; do [ -e \"$f\" ] || continue; n=${f##*/}; ln -s \"$f\" \"/tmp/z39web/subpg/$n\"; done\n" +
+                "for f in /etc_rw/orig_web/tmpl/*; do [ -e \"$f\" ] || continue; n=${f##*/}; ln -s \"$f\" \"/tmp/z39web/tmpl/$n\"; done\n" +
+                "ln -s /tmp/z39unpack/web/hook/js/z39ext /tmp/z39web/js/z39ext\n" +
+                "ln -s /tmp/z39unpack/web/hook/subpg/z39ext /tmp/z39web/subpg/z39ext\n" +
+                "ln -s /tmp/z39unpack/web/hook/tmpl/z39ext /tmp/z39web/tmpl/z39ext\n" +
+                "cat /etc_rw/orig_web/index.html > /tmp/z39web/index.html 2>/dev/null\n" +
+                "grep -q 'z39ext/hook.js' /tmp/z39web/index.html || echo '<script src=\"js/z39ext/hook.js\"></script>' >> /tmp/z39web/index.html\n" +
                 "mount -o bind /etc_rw/etc_ro/web /etc_ro/web\n" +
-                "(sh -c 'trap \"\" HUP; /etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web" + optArg + " >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
+                "(sh -c 'trap \"\" HUP; /tmp/z39unpack/bin/z39webd -s /tmp/z39unpack/web/console" + optArg + " >/tmp/z39webd.log 2>&1 </dev/null &')\n" +
                 "sync\n" +
                 "sleep 1\n" +
                 "echo STARTED\n";
@@ -1625,6 +1711,7 @@ namespace Z39Web
                 "killall terminal_mgmt 2>/dev/null\n" +
                 "sleep 1\n" +
                 "rm -f /tmp/z39webd.log /tmp/z39webd.lock /tmp/z39webd.boot.done /tmp/terminal_mgmt.log /tmp/terminal_mgmt.time\n" +
+                "rm -rf /tmp/z39unpack /tmp/z39web /tmp/z39stage_*\n" +
                 "psh=/sbin; pro=/etc_ro\n" +
                 "if [ -f /etc_rw/z39_bak/path_sh.orig ]; then psh=$(cat /etc_rw/z39_bak/path_sh.orig | tr -d '\\r\\n'); fi\n" +
                 "if [ -f /etc_rw/z39_bak/path_ro.orig ]; then pro=$(cat /etc_rw/z39_bak/path_ro.orig | tr -d '\\r\\n'); fi\n" +
@@ -1633,6 +1720,7 @@ namespace Z39Web
                 "nv set path_sh=$psh\n" +
                 "nv set path_ro=$pro\n" +
                 "nv save\n" +
+                "rm -f /etc_rw/z39blob.zip\n" +
                 "rm -rf /etc_rw/sbin /etc_rw/etc_ro /etc_rw/orig_web /etc_rw/z39_bak\n" +
                 "sync\n" +
                 "echo UNINSTALLED\n";
@@ -1664,7 +1752,40 @@ namespace Z39Web
 
         public bool Push(string serial, string local, string remote, out string output)
         {
-            return Adb("-s " + serial + " push \"" + local + "\" " + remote, out output, 30000) == 0;
+            // Stage to /tmp (tmpfs) first, then move to the final destination on-device.
+            // Direct adb push onto the small jffs2 userdata partition can stall in the
+            // sync handshake while jffs2 GC runs (observed as "1 file pushed" + [timeout]
+            // on low-space devices). Staging in RAM avoids the GC-sensitive adb write path;
+            // the device-side mv (cp+unlink across filesystems) is not bound by adb's timeout.
+            string stage = "/tmp/z39stage_" + DateTime.Now.Ticks.ToString() + "_" + Path.GetFileName(remote);
+            int rc = Adb("-s " + serial + " push \"" + local + "\" " + stage, out output, 60000);
+            if (rc != 0) return false;
+            // adb shell always exits 0 even when the remote command fails, so verify
+            // the landing via md5sum (device busybox supports md5sum) against the local
+            // file hash. This catches truncated writes on nearly-full jffs2 partitions
+            // where mv/cp reports success but silently writes fewer bytes.
+            string localMd5 = "";
+            try
+            {
+                using (MD5 md5 = MD5.Create())
+                using (FileStream fs = File.OpenRead(local))
+                {
+                    byte[] hash = md5.ComputeHash(fs);
+                    StringBuilder sb = new StringBuilder();
+                    foreach (byte b in hash) sb.Append(b.ToString("x2"));
+                    localMd5 = sb.ToString();
+                }
+            }
+            catch { }
+            Shell(serial, "mv -f " + stage + " " + remote + " 2>&1; md5sum " + remote + " 2>&1", out output, 60000);
+            if (localMd5.Length > 0 && output.IndexOf(localMd5, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                string rmOut;
+                Shell(serial, "rm -f " + stage, out rmOut, 8000);
+                output = "落地校验失败(md5不匹配): " + output.Trim();
+                return false;
+            }
+            return true;
         }
 
         public bool Pull(string serial, string remote, string local, out string output)
@@ -1780,7 +1901,7 @@ namespace Z39Web
         public string GreetHighlight = "";
         public string SubText = "等待连接设备";
         public string SmallText = "ZX297520 · -- · --";
-        public string MetaLine = "ZX297520 控制台 · z39webd 1.0.2";
+        public string MetaLine = "ZX297520 控制台 · z39webd 1.0.3";
         public string VersionLine = "安装器";
         public string UpdateLine = "";
 

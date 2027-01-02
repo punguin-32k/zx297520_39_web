@@ -76,7 +76,7 @@
 | `daemon/z39.h` | 公共类型、系统调用号、结构体与跨模块声明 |
 | `daemon/util.c` | 原始系统调用封装、内存/字符串/路径工具、JSON 转义、参数解析 |
 | `daemon/proc.c` | 子进程执行与输出捕获（超时/输出上限/进程组清理） |
-| `daemon/auth.c` | 复用原厂 goahead NV 登录态鉴权；`auth_peek` 被动检查（`/auth/status` 轮询不续期），`auth_ok` 在受保护请求成功时刷新 `user_login_timemark` 实现 600 秒滑动空闲超时；原厂同款登录失败记次与锁定（NV `psw_fail_num_str` 从 5 递减、`last_login_time` 记录尝试时间，5 次失败后锁定 300 秒，运行时 NV 不 `nv save`） |
+| `daemon/auth.c` | 复用原厂 goahead NV 登录态鉴权；`auth_peek` 被动检查（`/auth/status` 轮询不续期），`auth_ok` 在受保护请求成功时刷新 `user_login_timemark` 实现 600 秒滑动空闲超时（会话时间戳按 epoch / uptime 双时钟有效性判定，不依赖 1e9 阈值，RTC 未 SNTP 同步的 1987/2000 年时钟同样有效）；原厂同款登录失败记次与锁定（NV `psw_fail_num_str` 从 5 递减、`last_login_time` 记录尝试时间，5 次失败后锁定 300 秒，运行时 NV 不 `nv save`） |
 | `daemon/baseband.c` | SN/IMEI/MAC 读写、`/dev/cpnv` 与 nvrofs 操作 |
 | `daemon/band.c` | AT 辅助、频段锁定 |
 | `daemon/cell.c` | 小区锁定、邻区扫描后台任务与缓存 |
@@ -187,7 +187,9 @@ squashfs 设备（如部分 MZ805 / UZ901 机型，`/dev/root on / type squashfs
   - `/etc_rw/etc_ro/`：原 `/etc_ro` 顶层条目软链接到 `/etc_ro/*`（`web` 除外）；`/etc_rw/etc_ro/web/` 为真实目录，`index.html` 为复制并注入 `hook.js` 的副本，其余条目软链接到 `/etc_rw/orig_web/*`；`js/`、`subpg/`、`tmpl/` 为真实目录（原有条目逐个软链接到 `/etc_rw/orig_web/{js,subpg,tmpl}/*`，并放入 `z39ext/` 外挂文件）；原版 Web 为 REMO/UFI 结构（存在 `tmpl/`）时额外推送 `tmpl/z39ext/*.html` 页面模板；独立控制台放在 `/etc_rw/etc_ro/z39_web/`。
 - 开机启动：安装器把启动段追加到 `/etc_rw/sbin/global.sh`（固件脚本通过 `$path_sh` 在开机时加载）以及 `/etc_rw/sbin/rm_dev.sh`（兼容通过 `$path_sh/rm_dev.sh` 启动的固件），由 `/tmp/z39webd.boot.done` 保证只执行一次：先 `mount -o bind /etc_ro/default/default_parameter_user` 挂载恢复出厂固化覆盖文件，再 `mount -o bind /etc_ro/web /etc_rw/orig_web` 保留原始 squashfs Web 文件路径（避免软链接指回被覆盖的 `/etc_ro/web` 形成循环），再 `mount -o bind /etc_rw/etc_ro/web /etc_ro/web` 让原版 goahead（Web 根硬编码 `/etc_ro/web`，不读取 `path_ro`）提供重定向后的 Web 目录，最后启动 `/etc_rw/sbin/z39webd -s /etc_rw/etc_ro/z39_web`（szxf SDK 自动加 `-o szxf`，REMO/UFI SDK 自动加 `-o remo`，QRZL SDK 自动加 `-o qrzl`，ALK SDK 自动加 `-o alk`）。
 - 恢复出厂固化：恢复出厂由 `zte_ufi` 执行 `cfg_reset()`（清空 `cfg` 并从 `/etc_ro/default/default_parameter_sys`、`default_parameter_user` 重新加载默认值，其中 `path_sh=/sbin`、`path_ro=/etc_ro`），`/mnt/userdata` 与 nvrofs 本身不会被清除。安装器把原 `default_parameter_user` 复制到 `/etc_rw/z39_bak/default_parameter_user.z39` 并在末尾追加 `# z39web_nv_override`、`path_sh=/etc_rw/sbin/`、`path_ro=/etc_rw/etc_ro/`，开机钩子与安装完成时将其 bind 挂载到 `/etc_ro/default/default_parameter_user`；恢复出厂时 nvserver 重读该文件即得到覆盖后的路径值并写回 `nv/main/cfg` 与备份，重启后重定向与安装自动恢复（已实测连续多次恢复出厂仍保持安装）。nvrofs（`/mnt/nvrofs/nvroall.bin`）在恢复出厂前后字节一致，但固件没有通用的 nvrofs→cfg 加载器（仅 `nv_init` 读取固定的少数 item），因此不用于保存 `path_sh`/`path_ro`。
-- 安装器安装后会立即挂载并启动 z39webd，校验 39 端口 `/auth/status`、控制台首页及 80 端口原版 Web 的 `hook.js` 注入；卸载时取消 default_parameter_user 与 Web 的 bind 挂载、停止 z39webd、从 `/etc_rw/z39_bak` 恢复原 `path_sh`/`path_ro` 并 `nv save`，删除 `/etc_rw/{sbin,etc_ro,orig_web,z39_bak}`，squashfs 原始文件不变。
+- 整包压缩安装（小分区设备）：payload 由 `installer/build.sh` 经随包 7-Zip（`installer/tools/7z/7z.exe`，Windows 7 x64 可运行）预打包成单个压缩包（`payload/z39blob.zip`，含 tmpl 版本为 `z39blob_tmpl.zip`，约 141KB）并推送至 `/etc_rw/z39blob.zip`，推送经 `/tmp` 中转 + 落地后 `md5sum` 校验（防止 jffs2 写满截断却报成功）。`/etc_rw` 只保留 blob 与少量软链接（`z39webd`、Web 外挂、控制台均不在 jffs2 落盘）；开机钩子/安装启动脚本把 blob 解压到 tmpfs `/tmp/z39unpack`，并在 `/tmp/z39web/{js,subpg,tmpl}` 建立原版 Web 子目录镜像（含 `z39ext` 链接），`index.html` 也由原版副本在 tmpfs 中加 hook 标签生成（`/etc_rw/etc_ro/web/index.html` 为符号链接）；`z39webd` 从 `/tmp/z39unpack/bin/z39webd -s /tmp/z39unpack/web/console` 运行，约 384KB 的 `/mnt/userdata` 也能装下。
+
+- 安装器安装后会立即挂载并启动 z39webd，校验 39 端口 `/auth/status`、控制台首页及 80 端口原版 Web 的 `hook.js` 注入；卸载时取消 default_parameter_user 与 Web 的 bind 挂载、停止 z39webd、从 `/etc_rw/z39_bak` 恢复原 `path_sh`/`path_ro` 并 `nv save`，删除 `/etc_rw/{sbin,etc_ro,orig_web,z39_bak}` 与 `/etc_rw/z39blob.zip`，squashfs 原始文件不变。
 
 #### 可选：离线解包重打包（将文件真正写入 squashfs 镜像）
 
@@ -283,13 +285,13 @@ python web/hook/install_hook.py <原版 web 根目录>
 - 「卸载 / 恢复」：杀掉 z39webd 与 terminal_mgmt，删除推送文件（含旧版 `/sbin/terminal_mgmt`、`/etc_ro/z39_web` 控制台与 `/tmp/terminal_mgmt.*`）并用备份还原 `index.html`、`/sbin/rm_dev.sh`。
 - 命令行模式：`Z39WebInstaller.exe --help | --auto-detect | --auto-install | --auto-uninstall`（`--help` / `-h` 输出用法、版本与许可证声明；所有命令行模式都会在 `installer.log` 开头写入版权与 GNU AGPL-3.0 许可证声明并同时输出到控制台；结果 `RESULT=OK/FAIL`，退出码 0/1；多设备时仍使用第一台设备，建议用 GUI 选择）。`--auto-install` 安装前会同步检查远端 `version`，发现新版本时直接拒绝安装并记录 GitHub Releases 地址（`RESULT=FAIL`）；squashfs 设备自动改用 NV path_sh/path_ro 重定向方式安装；其他未知 rootfs 类型直接拒绝安装（不改动设备）。
 
-构建：先在仓库根执行 `./build.sh` 生成 `build/z39webd`，再 `cd installer && ./build.sh`（读取根目录 `version` 生成 `src/BuildInfo.g.cs`，.NET SDK，`TargetFramework=net35`，自动从 PATH 中的 platform-tools 或 `ADB_SRC` 复制 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 到 `dist/adb/`，这些文件不提交仓库）；发布目录 `installer/dist/` 包含 `LICENSE`（从仓库根目录复制）与 `payload/`（布局为 `bin/z39webd`、`web/hook/{js,subpg}/z39ext/*`、`web/console/*`，详见 `installer/README.md`）。当前版本支持 jffs2（可 `remount,rw`）、UBIFS（尚未真机实测）与 squashfs（经 NV `path_sh`/`path_ro` 重定向安装，见「部署运行 → squashfs rootfs」）设备。
+构建：先在仓库根执行 `./build.sh` 生成 `build/z39webd`（`-Os` + 段回收 + strip，约 79KB），再 `cd installer && ./build.sh`（读取根目录 `version` 生成 `src/BuildInfo.g.cs`，.NET SDK，`TargetFramework=net35`，自动从 PATH 中的 platform-tools 或 `ADB_SRC` 复制 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 到 `dist/adb/`，这些文件不提交仓库；用随包的 `tools/7z/7z.exe` 生成 `payload/z39blob.zip` / `z39blob_tmpl.zip`，并把 `7z.exe`/`7z.dll` 复制到 `dist/` 作为运行时兜底打包工具——若 `payload/z39blob*.zip` 缺失，安装器会用 7z 现场打包，不再依赖 .NET 10 的 `blobtool`；构建机装有 `terser` 或设置 `TERSER` 时额外对 payload 内 JS 做仅去注释/空白的格式化压缩，可再省约 11KB）；发布目录 `installer/dist/` 包含 `LICENSE`（从仓库根目录复制）与 `payload/`（布局为 `bin/z39webd`、`web/hook/{js,subpg}/z39ext/*`、`web/console/*`，详见 `installer/README.md`）。当前版本支持 jffs2（可 `remount,rw`）、UBIFS（尚未真机实测）与 squashfs（经 NV `path_sh`/`path_ro` 重定向安装，见「部署运行 → squashfs rootfs」）设备。
 
 ## 鉴权
 
 复用设备原厂 goahead 写入 NV 的登录状态，不校验 Cookie：
 
-- `loginfo == "ok"` 且 `user_ip_addr == 客户端 IP` 且会话未超过 600 秒：`user_login_timemark` 兼容两种时钟基准——epoch 秒时按 `sys_time()` 比较，uptime 秒时按 `/proc/uptime` 比较（DEMO SDK 原厂 goahead 的 `SET_LGOIN_TIME`（页面 `bodyclick()`）会把该值写成 uptime 秒）；普通受保护接口通过 `auth_ok` 校验成功时会把 `user_login_timemark` 刷新为当前时间（保持原时钟基准，运行时 NV，不 `nv save`），实现与 ZTE goahead 一致的 600 秒滑动空闲超时；`GET /auth/status` 使用不续期的 `auth_peek`，因此控制台每秒轮询不会延长会话；
+- `loginfo == "ok"` 且 `user_ip_addr == 客户端 IP` 且会话未超过 600 秒：`user_login_timemark` 兼容两种时钟基准——epoch 秒按 `sys_time()` 比较、uptime 秒按 `/proc/uptime` 比较（DEMO SDK 原厂 goahead 的 `SET_LGOIN_TIME`（页面 `bodyclick()`）会把该值写成 uptime 秒）；判定改为对两个时钟逐一代入校验（epoch 差值 ≤ 600 秒即有效；否则检查是否满足 uptime 窗口 `tm ≤ up+5 且 up-tm ≤ 600`），不再用时间戳大小阈值（`tm >= 1e9`）猜时钟基准，从而避免未 SNTP 同步的 1987/2000 年 epoch 值被误判成 uptime 导致永远未登录；普通受保护接口通过 `auth_ok` 校验成功时会把 `user_login_timemark` 刷新为当前时间（保持原时钟基准，运行时 NV，不 `nv save`），实现与 ZTE goahead 一致的 600 秒滑动空闲超时；`GET /auth/status` 使用不续期的 `auth_peek`，因此控制台每秒轮询不会延长会话；
 - 或 `data_card == "1"`。
 
 否则返回 `{"result":"failure","error":"not_login"}`。可通过原厂 Web 登录接口（`/reqproc/proc_post`，`goformId=LOGIN`）登录，
@@ -308,7 +310,7 @@ python web/hook/install_hook.py <原版 web 根目录>
 
 | 接口 | 参数 | 说明 / 返回 |
 |---|---|---|
-| `GET /auth/status` | — | 无需登录；被动检查登录态（不刷新 `user_login_timemark`）；`{"result":"success","login":true/false,"timeout":600,"attempts_left":5,"locked":false,"lock_remaining":0,"psw_fail_num_str":"5","login_lock_time":"-1","version":"1.0.2","project":"...","banner":"zx297520_39_webd By punguin-32k"}`：`attempts_left`/`psw_fail_num_str` 为剩余尝试次数（0-5），`locked` 为当前是否处于 5 次失败后的 300 秒锁定，`lock_remaining` 为锁定剩余秒数（未锁定为 0），`login_lock_time` 为原厂语义（距 `last_login_time` 300 秒内的剩余秒数，否则 `"-1"`） |
+| `GET /auth/status` | — | 无需登录；被动检查登录态（不刷新 `user_login_timemark`）；`{"result":"success","login":true/false,"timeout":600,"attempts_left":5,"locked":false,"lock_remaining":0,"psw_fail_num_str":"5","login_lock_time":"-1","version":"1.0.3","project":"...","banner":"zx297520_39_webd By punguin-32k"}`：`attempts_left`/`psw_fail_num_str` 为剩余尝试次数（0-5），`locked` 为当前是否处于 5 次失败后的 300 秒锁定，`lock_remaining` 为锁定剩余秒数（未锁定为 0），`login_lock_time` 为原厂语义（距 `last_login_time` 300 秒内的剩余秒数，否则 `"-1"`） |
 | `POST /auth/login` | `password=<管理密码>` | 校验 NV `admin_Password` 并写入 goahead 登录态（`loginfo=ok`/`user_ip_addr`/`user_login_timemark`，并把 `psw_fail_num_str` 复位为 5）；成功 `{"result":"success","login":true,"timeout":600,"attempts_left":5}`；密码错误 `{"result":"failure","error":"invalid_password","locked":false,"attempts_left":4,"lock_remaining":0}`（第 5 次错误 `locked:true`,`attempts_left:0`,`lock_remaining:300`）；锁定期间 `{"result":"failure","error":"account_locked","locked":true,"attempts_left":0,"lock_remaining":N}`；其他错误 `missing_password` / `write_failed` |
 | `POST /auth/logout` | — | 清除登录态并返回 `{"result":"success"}` |
 | `GET /optimize/status` | — | 无需登录；返回当前 `-o/--optimize` 生效的 profile 与远控/升级能力：`{"result":"success","profile":"szxf","remote":"szxf","fota":false}`（`profile` 为 `"szxf"` / `"remo"` / `"qrzl"` / `"alk"` / `""`；`remote` 为 `"szxf"`（`-o szxf`）、`"remo"`（`-o remo`）、`"qrzl"`（`-o qrzl`）、`"alk"`（`-o alk`）或 `""`（未带对应 profile）；`fota` 仅在 `-o remo*` 且检测到 REMO FOTA 服务时为 true；两套前端的“远控配置”入口在 `profile`/`remote` 为 `szxf`/`remo`/`qrzl`/`alk` 时显示，“升级控制”入口在 `fota` 为 true 时显示在“远控配置”前方） |

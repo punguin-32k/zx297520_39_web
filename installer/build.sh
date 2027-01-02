@@ -85,6 +85,48 @@ cp -f ../web/console/css/style.css dist/payload/web/console/css/
 cp -f ../web/console/js/app.js dist/payload/web/console/js/
 cp -f ../web/console/assets/head_cyan.png dist/payload/web/console/assets/
 
+# Optional format-only JS minification: terser's AST printer drops comments/blank lines/indent
+# without --compress or --mangle, so behaviour is unchanged. Saves ~11KB inside the compressed
+# blob, keeping two free jffs2 erase blocks (~64KB) on 384KB userdata devices after install.
+# Skipped harmlessly when terser is not installed (set TERSER=/path/to/terser to enable).
+TERSER_BIN="${TERSER:-}"
+if [ -z "$TERSER_BIN" ] && command -v terser >/dev/null 2>&1; then TERSER_BIN="terser"; fi
+if [ -n "$TERSER_BIN" ] && [ -x "$TERSER_BIN" ]; then
+    for f in dist/payload/web/console/js/app.js dist/payload/web/hook/js/z39ext/*.js; do
+        if "$TERSER_BIN" "$f" -b comments=false -o "$f.min"; then mv -f "$f.min" "$f"; else rm -f "$f.min"; fi
+    done
+    echo "JS minified with terser (format-only, comments/whitespace)"
+else
+    echo "note: terser not found; JS copied as-is (set TERSER=/path/to/terser to shrink blob by ~11KB)" >&2
+fi
+
+# Build the pre-compressed single-file payload blobs (without/with tmpl).
+# They are packed with the bundled 7-Zip (tools/7z/7z.exe, runs on Windows 7 x64 as well)
+# instead of a .NET 10 helper: .NET 3.5's DeflateStream compresses too weakly
+# (243KB vs ~184KB), overflowing small jffs2 userdata partitions on the device,
+# while blobtool needed the .NET 10 runtime which Windows 7 cannot run.
+SEVENZIP="$PWD/tools/7z/7z.exe"
+if [ ! -f "$SEVENZIP" ]; then
+    echo "error: $SEVENZIP not found (bundle 7z.exe + 7z.dll under installer/tools/7z/)" >&2
+    exit 1
+fi
+BLOBSTAGE="$PWD/dist/.blobstage"
+rm -rf "$BLOBSTAGE"
+mkdir -p "$BLOBSTAGE"
+cp -r dist/payload/bin dist/payload/web "$BLOBSTAGE/"
+# full blob (includes web/hook/tmpl/z39ext)
+( cd "$BLOBSTAGE" && "$SEVENZIP" a -tzip -mx=9 -y ../payload/z39blob_tmpl.zip . >/dev/null )
+# slim blob used by devices without /etc_ro/web/tmpl
+rm -rf "$BLOBSTAGE/web/hook/tmpl"
+( cd "$BLOBSTAGE" && "$SEVENZIP" a -tzip -mx=9 -y ../payload/z39blob.zip . >/dev/null )
+rm -rf "$BLOBSTAGE"
+echo "blob sizes: $(wc -c < dist/payload/z39blob.zip) (slim) / $(wc -c < dist/payload/z39blob_tmpl.zip) (tmpl) bytes"
+
+# Bundle the standalone 7z.exe with the installer: Z39WebInstaller can rebuild the blob
+# on the fly (packing payload/ with 7z) when payload/z39blob*.zip is missing.
+cp -f tools/7z/7z.exe tools/7z/7z.dll dist/
+cp -f tools/7z/License.txt dist/7z-License.txt
+
 ADB_SRC="${ADB_SRC:-}"
 if [ -z "$ADB_SRC" ] && command -v adb >/dev/null 2>&1; then
     ADB_SRC="$(dirname "$(command -v adb)")"

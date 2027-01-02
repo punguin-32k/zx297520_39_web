@@ -68,7 +68,7 @@ extern long syscall6(long n, long a, long b, long c, long d, long e, long f);
 #define LOCK_EX 2
 #define LOCK_NB 4
 
-#define Z39_VERSION "1.0.2"
+#define Z39_VERSION "1.0.3"
 #define Z39_PROJECT_URL "https://github.com/punguin-32k/zx297520_39_web"
 #define Z39_BANNER "zx297520_39_webd By punguin-32k"
 

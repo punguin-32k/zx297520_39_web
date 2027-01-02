@@ -44,14 +44,37 @@ static long uptime_sec(void) {
     return v;
 }
 
+/* Decide whether a stored login timemark is still inside the session window
+ * and which clock base it uses. goahead stores user_login_timemark either as
+ * epoch seconds (most builds) or as uptime seconds (DEMO SDK build writes
+ * /proc/uptime). A magnitude threshold (>= 1e9) cannot tell them apart: an
+ * RTC that never got SNTP-synced reports 1987/2000 epoch values that are far
+ * below 1e9 and were misread as uptime, so every session looked stale. Check
+ * the value against both clocks instead; epoch is preferred when both could
+ * match (only possible while the wall clock is near 1970). *is_uptime
+ * (optional) receives the matched base: 0 = epoch, 1 = uptime. */
+static int tm_fresh(long tm, int *is_uptime) {
+    long now, up;
+    if (is_uptime) *is_uptime = 0;
+    if (tm <= 0) return 0;
+    now = sys_time();
+    /* Epoch base. Negative delta means the clock was stepped backwards after
+     * login (e.g. RTC reset while a session was open): keep the session, like
+     * goahead's (now - tm > timeout) check does. */
+    if (now > 0 && now - tm <= AUTH_TIMEOUT_SEC) return 1;
+    up = uptime_sec();
+    if (up > 0 && tm <= up + 5 && up - tm <= AUTH_TIMEOUT_SEC) {
+        if (is_uptime) *is_uptime = 1;
+        return 1;
+    }
+    return 0;
+}
+
 /* Passive session check: does not refresh user_login_timemark (used by the
- * /auth/status polling endpoint so that polling never keeps a session alive).
- * goahead stores user_login_timemark either as epoch seconds (most builds) or
- * as uptime seconds (DEMO SDK build: bodyclick() -> SET_LGOIN_TIME writes
- * /proc/uptime), so accept both formats. */
+ * /auth/status polling endpoint so that polling never keeps a session alive). */
 int auth_peek(const char *client_ip) {
     char loginfo[32], ip[64], tm_s[32], card[8];
-    long tm, now;
+    long tm;
     if (nv_get("loginfo", loginfo, sizeof(loginfo)) < 0) return 0;
     if (nv_get("data_card", card, sizeof(card)) == 0 && seq(card, "1") == 0) return 1;
     if (seq(loginfo, "ok") != 0) return 0;
@@ -59,15 +82,7 @@ int auth_peek(const char *client_ip) {
     if (seq(ip, client_ip) != 0) return 0;
     if (nv_get("user_login_timemark", tm_s, sizeof(tm_s)) < 0) return 0;
     tm = parse_dec(tm_s);
-    if (tm <= 0) return 0;
-    if (tm >= 1000000000L) {
-        now = sys_time();
-        if (now - tm > AUTH_TIMEOUT_SEC) return 0;
-    } else {
-        long up = uptime_sec();
-        if (up <= 0 || tm > up + 5 || up - tm > AUTH_TIMEOUT_SEC) return 0;
-    }
-    return 1;
+    return tm_fresh(tm, 0);
 }
 
 /* Authenticated API request: valid session sliding idle timeout like ZTE
@@ -76,15 +91,18 @@ int auth_peek(const char *client_ip) {
 int auth_ok(const char *client_ip) {
     char tm_s[32];
     long tm, now;
+    int up_base = 0;
     if (!auth_peek(client_ip)) return 0;
     if (nv_get("user_login_timemark", tm_s, sizeof(tm_s)) == 0) {
         tm = parse_dec(tm_s);
-        now = (tm >= 1000000000L) ? sys_time() : uptime_sec();
-        if (tm > 0 && now > 0 && now != tm) {
-            char t[24], *p = t;
-            p = append_int(p, (int)now);
-            *p = 0;
-            nv_set("user_login_timemark", t);
+        if (tm_fresh(tm, &up_base)) {
+            now = up_base ? uptime_sec() : sys_time();
+            if (now > 0 && now != tm) {
+                char t[24], *p = t;
+                p = append_int(p, (int)now);
+                *p = 0;
+                nv_set("user_login_timemark", t);
+            }
         }
     }
     return 1;

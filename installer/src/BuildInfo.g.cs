@@ -21,6 +21,6 @@ namespace Z39Web
 {
     internal static class BuildInfo
     {
-        public const string Version = "1.0.2";
+        public const string Version = "1.0.3";
     }
 }
