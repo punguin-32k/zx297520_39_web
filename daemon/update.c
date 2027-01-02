@@ -623,7 +623,13 @@ static long upd_spawn_ota(const char *newv, const char *cur, const char *vurl, c
             sc6(SYS_dup2, fd, 2, 0, 0, 0, 0);
             if (fd > 2) sys_close(fd);
         }
-        upd_close_fds_except(g_worker_lock_fd);
+        /* Keep only stdio. Do NOT hand the update lock fd to ota.sh: the script
+         * spawns the restarted z39webd, which would inherit the fd and hold the
+         * flock forever, making every later /update/check return busy until
+         * reboot. The worker process keeps its own copy of the lock fd until it
+         * has written the final state. */
+        g_worker_lock_fd = -1;
+        upd_close_fds_except(-1);
         argv[n++] = "/bin/sh";
         argv[n++] = UPD_OTA;
         argv[n++] = (char *)newv;

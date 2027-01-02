@@ -105,6 +105,37 @@ blob_ok() {
     return 0
 }
 
+# Fetch a specific blob variant (z39blob.zip or z39blob_tmpl.zip): prefer the
+# release asset, fall back to payload/<name> inside the installer archive.
+get_blob() {
+    _name="$1"
+    _out="$2"
+    log "downloading $REL/$_name"
+    if dl "$REL/$_name" "$_out" && blob_ok "$_out"; then
+        return 0
+    fi
+    log "$_name asset unavailable, falling back to installer archive"
+    _iz="$TMPDIR/z39_ota_inst.zip"
+    rm -f "$_iz"
+    if ! dl "$REL/Z39WebInstaller-v$NEW-win.zip" "$_iz" || [ ! -s "$_iz" ]; then
+        log "installer archive unavailable"
+        rm -f "$_iz"
+        return 1
+    fi
+    if ! unzip -p "$_iz" "payload/$_name" > "$_out" 2>/dev/null; then
+        log "payload/$_name not found in installer archive"
+        rm -f "$_iz" "$_out"
+        return 1
+    fi
+    rm -f "$_iz"
+    if ! blob_ok "$_out"; then
+        log "payload/$_name from installer archive is invalid"
+        rm -f "$_out"
+        return 1
+    fi
+    return 0
+}
+
 restart_blob_mode() {
     log "unpacking new blob"
     rm -rf /tmp/z39unpack /tmp/z39web
@@ -164,15 +195,26 @@ REL="$REPO/releases/download/v$NEW"
 
 if [ "$MODE" = "blob" ]; then
     NB="$TMPDIR/z39_ota_blob.zip"
-    log "downloading $REL/z39blob.zip"
-    if ! dl "$REL/z39blob.zip" "$NB" || ! blob_ok "$NB"; then
-        log "z39blob.zip asset unavailable, falling back to installer archive"
-        IZ="$TMPDIR/z39_ota_inst.zip"
-        dl "$REL/Z39WebInstaller-v$NEW-win.zip" "$IZ" || fail "download_failed"
-        [ -s "$IZ" ] || fail "empty_installer_archive"
-        unzip -p "$IZ" payload/z39blob.zip > "$NB" 2>/dev/null || fail "extract_blob_failed"
-        rm -f "$IZ"
-        blob_ok "$NB" || fail "invalid_blob_archive"
+    # Keep the installed blob variant: firmware with stock /etc_ro/web/tmpl
+    # (REMO / UFI) is installed with z39blob_tmpl.zip, so OTA must fetch the
+    # tmpl blob or the web/hook/tmpl/z39ext pages disappear. Detect from the
+    # installed blob itself (the installer always creates the /tmp/z39web/tmpl
+    # symlink, so directory checks on /etc_ro/web/tmpl are not reliable),
+    # falling back to the stock web mirror when the zip cannot be listed.
+    TMPL=0
+    if unzip -l /etc_rw/z39blob.zip 2>/dev/null | grep -q "web/hook/tmpl/"; then
+        TMPL=1
+    elif [ -d /etc_rw/orig_web/tmpl ] && ls /etc_rw/orig_web/tmpl 2>/dev/null | grep -q .; then
+        TMPL=1
+    fi
+    if [ "$TMPL" = "1" ]; then BLOB_NAME="z39blob_tmpl.zip"; else BLOB_NAME="z39blob.zip"; fi
+    log "installed blob variant: $BLOB_NAME (tmpl=$TMPL)"
+    if ! get_blob "$BLOB_NAME" "$NB"; then
+        if [ "$TMPL" = "1" ] && get_blob "z39blob.zip" "$NB"; then
+            log "WARN: $BLOB_NAME unavailable, installed slim z39blob.zip (tmpl pages will be missing)"
+        else
+            fail "download_failed"
+        fi
     fi
     log "new blob downloaded: $(wc -c < "$NB") bytes"
     log "stopping z39webd"
