@@ -510,6 +510,22 @@ void handle_client(int cfd, const char *client_ip) {
         sys_close(cfd); return;
     }
 
+    if (seq(method, "GET") == 0 && seq(path, "/update/status") == 0) {
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        send_json(cfd, 200, update_status_json());
+        sys_close(cfd); return;
+    }
+
+    if (seq(method, "POST") == 0 && seq(path, "/update/check") == 0) {
+        int r;
+        if (!auth_ok(client_ip)) { send_err(cfd, "not_login"); sys_close(cfd); return; }
+        r = update_trigger_check();
+        if (r == -2) { send_err(cfd, "busy"); }
+        else if (r != 0) { send_err(cfd, "trigger_failed"); }
+        else { send_json(cfd, 200, "{\"result\":\"success\",\"state\":\"checking\"}"); }
+        sys_close(cfd); return;
+    }
+
     if (seq(method, "GET") == 0 && seq(path, "/remote/status") == 0) {
         static char rlog[4097];
         static char rjson[32768];

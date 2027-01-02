@@ -33,7 +33,7 @@ if [ ! -f ../version ]; then
     exit 1
 fi
 
-VERSION="$(tr -d ' \r\n\t' < ../version)"
+VERSION="$(head -n1 ../version | tr -d ' \r\n\t')"
 VERSION="${VERSION#v}"
 if [ -z "$VERSION" ]; then
     echo "error: ../version is empty" >&2
@@ -85,17 +85,17 @@ cp -f ../web/console/css/style.css dist/payload/web/console/css/
 cp -f ../web/console/js/app.js dist/payload/web/console/js/
 cp -f ../web/console/assets/head_cyan.png dist/payload/web/console/assets/
 
-# Optional format-only JS minification: terser's AST printer drops comments/blank lines/indent
-# without --compress or --mangle, so behaviour is unchanged. Saves ~11KB inside the compressed
-# blob, keeping two free jffs2 erase blocks (~64KB) on 384KB userdata devices after install.
+# Optional JS minification (terser --compress --mangle --comments false): drops comments,
+# whitespace and shortens locals, saving ~16KB inside the compressed blob so 384KB jffs2
+# userdata keeps enough free erase blocks for GC after install.
 # Skipped harmlessly when terser is not installed (set TERSER=/path/to/terser to enable).
 TERSER_BIN="${TERSER:-}"
 if [ -z "$TERSER_BIN" ] && command -v terser >/dev/null 2>&1; then TERSER_BIN="terser"; fi
 if [ -n "$TERSER_BIN" ] && [ -x "$TERSER_BIN" ]; then
     for f in dist/payload/web/console/js/app.js dist/payload/web/hook/js/z39ext/*.js; do
-        if "$TERSER_BIN" "$f" -b comments=false -o "$f.min"; then mv -f "$f.min" "$f"; else rm -f "$f.min"; fi
+        if "$TERSER_BIN" "$f" --compress --mangle --comments false -o "$f.min"; then mv -f "$f.min" "$f"; else rm -f "$f.min"; fi
     done
-    echo "JS minified with terser (format-only, comments/whitespace)"
+    echo "JS minified with terser (--compress --mangle)"
 else
     echo "note: terser not found; JS copied as-is (set TERSER=/path/to/terser to shrink blob by ~11KB)" >&2
 fi

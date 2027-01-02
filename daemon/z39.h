@@ -396,6 +396,13 @@ void send_err(int fd, const char *err);
 /* routes.c */
 void handle_client(int cfd, const char *client_ip);
 
+/* update.c */
+#define Z39_UPDATE_VERSION_URL "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/Build/version"
+int update_trigger_check(void);
+void update_tick(void);
+const char *update_status_json(void);
+int update_cli_fetch(const char *url, const char *dest);
+
 /* main.c */
 extern int g_listen_fd;
 extern int g_lock_fd;

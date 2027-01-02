@@ -41,7 +41,7 @@ namespace Z39Web
     public static class Tools
     {
         public const string Version = BuildInfo.Version;
-        public const string VersionUrl = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version";
+        public const string VersionUrl = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/Build/version";
         public const string ReleasesUrl = "https://github.com/punguin-32k/zx297520_39_web/releases";
         public const string ProjectUrl = "https://github.com/punguin-32k/zx297520_39_web";
         public const string LicenseUrl = "https://github.com/punguin-32k/zx297520_39_web/blob/main/LICENSE";
@@ -1720,8 +1720,9 @@ namespace Z39Web
                 "nv set path_sh=$psh\n" +
                 "nv set path_ro=$pro\n" +
                 "nv save\n" +
-                "rm -f /etc_rw/z39blob.zip\n" +
+                "rm -f /etc_rw/z39blob.zip /etc_rw/ota.sh /etc_rw/ota.sh.tmp /etc_rw/z39_update.conf\n" +
                 "rm -rf /etc_rw/sbin /etc_rw/etc_ro /etc_rw/orig_web /etc_rw/z39_bak\n" +
+                "rm -f /tmp/z39_update.state /tmp/z39_update.lock /tmp/z39_ota.log /tmp/z39_ota.result /tmp/z39_upd.dl\n" +
                 "sync\n" +
                 "echo UNINSTALLED\n";
             if (!RunRemoteScript(S, "z39squninst.sh", sh, out o) || o.IndexOf("UNINSTALLED") < 0) { err = "卸载失败: " + o; return false; }

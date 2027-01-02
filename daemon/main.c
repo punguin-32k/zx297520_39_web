@@ -66,6 +66,7 @@ static void show_help(void) {
     logmsg("  -s, --s <dir>           Run web files separately: serve static web files from\n");
     logmsg("                          <dir> on the listening port (default: /etc_ro/z39_web;\n");
     logmsg("                          alias: --serve)\n");
+    logmsg("      --fetch <url> <file> Download <url> to <file> (helper for ota.sh)\n");
     logmsg("  -i, --ignore-lock       Ignore the single-instance lock\n");
     logmsg("  -f, --lock-file <path>  Lock file path (default: /tmp/z39webd.lock)\n");
     logmsg("  -o, --optimize <profile> Apply the runtime profile and web NV overrides\n");
@@ -150,6 +151,10 @@ void c_main(long *sp) {
     if (argc >= 2 && seq(argv[1], "--tm-supervise") == 0) {
         tm_supervise_main();
         sys_exit(0);
+    }
+    /* internal helper mode: fetch <url> <outfile> (used by ota.sh on firmware without wget) */
+    if (argc >= 4 && seq(argv[1], "--fetch") == 0) {
+        sys_exit(update_cli_fetch(argv[2], argv[3]));
     }
 
     for (i = 1; i < argc; i++) {
@@ -286,8 +291,16 @@ void c_main(long *sp) {
         struct sockaddr_in cli;
         int clen = sizeof(cli);
         int cfd;
+        struct dbg_pollfd pfd;
+        int pr;
         char ip[32], *p = ip;
         u8 *b;
+        pfd.fd = sfd;
+        pfd.events = 1; /* POLLIN */
+        pfd.revents = 0;
+        pr = (int)sc6(SYS_poll, (long)&pfd, 1, 1000, 0, 0, 0);
+        update_tick();
+        if (pr <= 0) continue;
         cfd = (int)sc6(SYS_accept, sfd, (long)&cli, (long)&clen, 0, 0, 0);
         if (cfd < 0) continue;
         b = (u8 *)&cli.addr;

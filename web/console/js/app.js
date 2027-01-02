@@ -24,7 +24,7 @@
   var loginView = $("loginView");
   var appView = $("appView");
   var meta = { version: "1.0.3", project: "https://github.com/punguin-32k/zx297520_39_web", banner: "zx297520_39_webd By punguin-32k" };
-  var VERSION_URL = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/main/version";
+  var VERSION_URL = "https://raw.githubusercontent.com/punguin-32k/zx297520_39_web/Build/version";
   var latestVersionLoaded = false;
 
   var state = {
@@ -465,6 +465,73 @@
     });
   }
 
+  /* ---------- device auto update (z39webd ota.sh) ---------- */
+  var UPDATE_STATE_TEXT = {
+    idle: "空闲", checking: "正在检查更新...", up_to_date: "已是最新版本",
+    no_link: "发现新版本，但版本文件缺少更新链接", started: "正在执行更新脚本...",
+    done: "更新完成", failed: "更新失败"
+  };
+  var UPDATE_MSG_TEXT = {
+    https_requires_wget: "设备缺少 wget/curl，无法访问 HTTPS 更新源",
+    dns_failed: "解析更新服务器失败", connect_failed: "连接更新服务器失败",
+    http_error: "更新服务器返回错误", timeout: "下载超时", too_big: "更新文件过大",
+    unsupported_url: "更新链接格式不支持", missing_update_link: "版本文件缺少更新链接",
+    empty_version_file: "版本文件为空", invalid_version_file: "版本文件格式错误",
+    invalid_update_script: "更新脚本内容无效", write_script_failed: "写入更新脚本失败",
+    spawn_failed: "启动更新脚本失败", ota_no_result: "更新脚本未返回结果",
+    download_failed: "下载失败", missing_new_version: "缺少目标版本号",
+    unknown_install_mode: "未识别的安装方式", invalid_blob_archive: "更新包无效",
+    restart_failed: "重启 z39webd 失败", extract_blob_failed: "解压更新包失败",
+    replace_blob_failed: "替换更新包失败", blob_size_mismatch: "更新包写入不完整",
+    invalid_webd_binary: "下载的 z39webd 无效", install_binary_failed: "安装 z39webd 失败",
+    empty_installer_archive: "下载的安装包为空", download_script_failed: "下载更新脚本失败"
+  };
+  function updateMsgText(code) {
+    var c = String(code || "");
+    return UPDATE_MSG_TEXT[c] || c;
+  }
+  function stopUpdatePoll() {
+    if (state.updateTimer) { clearInterval(state.updateTimer); state.updateTimer = null; }
+  }
+  function refreshUpdate() {
+    var stEl = $("aboutUpdate");
+    if (!stEl) { return Promise.resolve(); }
+    return api("/update/status").then(function (r) {
+      if (!r || r.result !== "success") { return; }
+      if (r.latest && $("aboutLatest")) { $("aboutLatest").textContent = "v" + r.latest; }
+      var txt = UPDATE_STATE_TEXT[r.state] || r.state || "--";
+      if (r.message) { txt += "：" + updateMsgText(r.message); }
+      if (r.ota_result && r.ota_result !== "ok" && r.message !== "ota_no_result") {
+        txt += "（" + updateMsgText(String(r.ota_result).replace(/^fail:\s*/, "")) + "）";
+      }
+      stEl.textContent = txt;
+      var lg = $("aboutUpdateLog");
+      var row = $("rowUpdateLog");
+      if (lg && row) {
+        var log = String(r.log || "").replace(/\s+$/, "");
+        if (log) { lg.textContent = log; row.style.display = ""; }
+        else { lg.textContent = "--"; row.style.display = "none"; }
+      }
+      if (r.state === "checking" || r.state === "started") {
+        if (!state.updateTimer) { state.updateTimer = setInterval(refreshUpdate, 1500); }
+      } else {
+        stopUpdatePoll();
+      }
+      return r;
+    }).catch(function () {});
+  }
+  $("btnUpdateCheck").addEventListener("click", function () {
+    var btn = this;
+    btn.disabled = true;
+    api("/update/check", {}).then(function (r) {
+      if (r && r.result === "success") { toast("已开始检查更新"); refreshUpdate(); }
+      else if (r && r.error === "busy") { toast("更新正在进行中"); refreshUpdate(); }
+      else { toast(errText(r)); }
+    }).catch(function (e) { if (!e.authLost) { toast("触发更新检查失败"); } }).then(function () {
+      btn.disabled = false;
+    });
+  });
+
   /* ZTE-style login failure counting: 5 attempts, then locked for 300 s with
    * the remaining time shown above the password field. */
   var loginLockTimer = null;
@@ -585,6 +652,7 @@
   function switchTab(name, force) {
     if (!force && state.tab === name) { return; }
     if (name !== "remote") { stopRemotePoll(); }
+    if (name !== "about") { stopUpdatePoll(); }
     state.tab = name;
     var tabs = document.querySelectorAll("#tabs .tab");
     for (var i = 0; i < tabs.length; i++) {
@@ -605,7 +673,7 @@
     if (name === "fota") { refreshFota(); }
     if (name === "remote") { refreshRemote(); }
     if (name === "loginpage") { loadLoginCfg(); }
-    if (name === "about") { loadLatestVersion(false); }
+    if (name === "about") { loadLatestVersion(false); refreshUpdate(); }
   }
   $("tabs").addEventListener("click", function (e) {
     var btn = e.target.closest ? e.target.closest(".tab") : null;
@@ -620,7 +688,7 @@
     else if (state.tab === "remote") { refreshRemote(true); }
     else if (state.tab === "debug") { toast("命令调试页无需刷新"); }
     else if (state.tab === "loginpage") { loadLoginCfg().then(function () { toast("已刷新"); }); }
-    else if (state.tab === "about") { loadLatestVersion(true).then(function () { toast("已刷新"); }); }
+    else if (state.tab === "about") { loadLatestVersion(true).then(function () { refreshUpdate(); toast("已刷新"); }); }
     else { toast("当前页面无需刷新"); }
   });
 

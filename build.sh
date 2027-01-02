@@ -32,7 +32,7 @@ OUT="build/z39webd"
 CFLAGS="-Os -mthumb -march=armv7-a -mfloat-abi=soft -nostdlib -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -I$SRC -Wall"
 LDFLAGS="-T $SRC/link.ld -Wl,--build-id=none -Wl,--gc-sections"
 LIBGCC="$("$CC" -print-libgcc-file-name)"
-SRCS="util proc auth at baseband band cell debug nic http routes main web loginpage optimize ttl remote tm"
+SRCS="util proc auth at baseband band cell debug nic http routes main web loginpage optimize ttl remote tm update"
 OBJS=""
 
 mkdir -p build

@@ -626,12 +626,14 @@
           <div class="form-row"><label>程序名称</label><div class="val">ZX297520 控制台</div></div>
           <div class="form-row"><label>当前版本</label><div class="val" id="aboutVersion">v1.0.3</div></div>
           <div class="form-row"><label>最新版本</label><div class="val" id="aboutLatest">--</div></div>
+          <div class="form-row"><label>设备更新</label><div class="val"><span id="aboutUpdate">--</span><button type="button" class="btn" id="btnUpdateCheck" style="margin-left:8px;">检查更新</button></div></div>
+          <div class="form-row" id="rowUpdateLog" style="display:none;"><label>更新日志</label><div class="val" id="aboutUpdateLog" style="white-space:pre-wrap;font-size:12px;">--</div></div>
           <div class="form-row"><label>作者</label><div class="val">punguin-32k</div></div>
           <div class="form-row"><label>项目说明</label><div class="val">ZX297520 独立 Web 控制台与设备端助手</div></div>
           <div class="form-row"><label>开源项目</label><div class="val"><a id="aboutProject" href="https://github.com/punguin-32k/zx297520_39_web" target="_blank" rel="noopener">GitHub</a></div></div>
           <div class="form-row"><label>开源协议</label><div class="val"><a id="aboutLicense" href="https://github.com/punguin-32k/zx297520_39_web/blob/main/LICENSE" target="_blank" rel="noopener">GNU Affero General Public License v3.0 (AGPL-3.0)</a></div></div>
           <div class="form-row"><label>问题反馈</label><div class="val">有问题请直接前往作者仓库提<a id="aboutIssues" href="https://github.com/punguin-32k/zx297520_39_web/issues" target="_blank" rel="noopener">issues</a></div></div>
-          <div class="form-note"><span class="help-icon">?</span><div>独立前端由 z39webd 通过 -s / --s &lt;dir&gt; 静态提供，所有设备操作需登录后使用；登录页配置保存在设备本地。当前版本为设备端 z39webd 版本，最新版本来自开源仓库的 version 文件，是否更新由用户自行决定。</div></div>
+          <div class="form-note"><span class="help-icon">?</span><div>独立前端由 z39webd 通过 -s / --s &lt;dir&gt; 静态提供，所有设备操作需登录后使用；登录页配置保存在设备本地。当前版本为设备端 z39webd 版本，最新版本来自开源仓库的 version 文件。点击「检查更新」后设备会读取 version 文件：若远端版本更新且提供更新链接，会下载更新脚本 ota.sh 到 /etc_rw 并执行自动更新（设备需具备 wget/curl，或更新源为 HTTP 地址）；版本相同则不做任何操作。</div></div>
         </div>
       </section>
 
